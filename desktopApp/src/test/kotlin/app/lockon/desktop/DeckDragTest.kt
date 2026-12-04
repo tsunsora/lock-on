@@ -28,7 +28,7 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** Drags a deck box onto a folder in the desktop rail with the mouse, and checks the deck moved. */
+/** Drags a deck box onto a folder in the desktop folder list with the mouse, and checks the deck moved. */
 @OptIn(ExperimentalComposeUiApi::class)
 class DeckDragTest {
     private val out = File("build/screenshots").apply { mkdirs() }
@@ -99,9 +99,9 @@ class DeckDragTest {
             // Past the boot screen, which shows for at least 2.5 s of real time.
             settle(70)
             shot("deck-drag-before")
-            // From the Beta box to the Testing folder in the rail, at this size and density.
-            val from = Offset(500f, 260f)
-            val to = Offset(150f, 213f)
+            // From the Beta box to the Testing folder in the folder list, at this size and density.
+            val from = Offset(800f, 260f)
+            val to = Offset(280f, 216f)
             val held = PointerButtons(isPrimaryPressed = true)
             scene.sendPointerEvent(PointerEventType.Move, from, type = PointerType.Mouse)
             scene.sendPointerEvent(PointerEventType.Press, from, type = PointerType.Mouse, buttons = held, button = PointerButton.Primary)
