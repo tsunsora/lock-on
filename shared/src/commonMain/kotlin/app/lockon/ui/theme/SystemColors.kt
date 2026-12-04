@@ -9,6 +9,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
@@ -114,7 +115,31 @@ data class LockOnTones(
     val track: Color,
     /** The chosen option's text on [softThumb]; null for the action colour. */
     val softThumbInk: Color? = null,
+    /**
+     * Wide windows' frosted panels (UX rule V1): the panel colour let partly through to the sky, as
+     * opaque as it needs to be for [mutedInk] to keep 4.5:1 over the sky's darkest stop. Phones keep [panelFill].
+     */
+    val frost: Color = panelFill,
+    /** The frosted panel's edge: a lighter line than [line], which reads as the rim of frosted glass. */
+    val frostEdge: Color = line,
+    /** The desktop rail's strip down the window's left side. */
+    val rail: Color = panelFill,
 )
+
+/**
+ * The tones with [frost] made from the panel colour [panel]: at least [FrostAlpha] see-through, and
+ * more opaque only where quiet text would otherwise drop under 4.5:1 on the darkest part of the sky.
+ */
+internal fun LockOnTones.frosted(panel: Color, edge: Color, rail: Color): LockOnTones {
+    val darkest = sky.minBy { it.luminance() }
+    val behind = if (panel.luminance() > 0.5f) darkest else sky.maxBy { it.luminance() }
+    var alpha = FrostAlpha
+    while (alpha < 1f && contrast(mutedInk, panel.copy(alpha = alpha).compositeOver(behind)) < 4.5f) alpha += 0.05f
+    return copy(frost = panel.copy(alpha = alpha.coerceAtMost(1f)), frostEdge = edge, rail = rail)
+}
+
+/** How see-through a frosted panel is at most: the share of the sky that shows through is 1 minus this. */
+internal const val FrostAlpha = 0.7f
 
 internal val DayTones = LockOnTones(
     sky = listOf(Color(0xFFD8E0E7), Color(0xFFDFE7EE), Color(0xFFE6EDF4)),
@@ -125,7 +150,7 @@ internal val DayTones = LockOnTones(
     mutedInk = MutedInkDay,
     softThumb = Color.White,
     track = Color(0xFFD3DEEA),
-)
+).let { it.frosted(Color.White, edge = Color.White.copy(alpha = 0.7f), rail = Color.White.copy(alpha = 0.55f)) }
 
 internal val TwilightTones = LockOnTones(
     sky = listOf(Color(0xFF1E2331), Color(0xFF1A1F2D), Color(0xFF171B28)),
@@ -136,7 +161,7 @@ internal val TwilightTones = LockOnTones(
     mutedInk = MutedInkTwilight,
     softThumb = Color(0xFF3E4868),
     track = Color(0xFFEEF2FB).copy(alpha = 0.12f),
-)
+).let { it.frosted(Color(0xFF232836), edge = Color(0xFFDCE6FF).copy(alpha = 0.14f), rail = Color(0xFF232836).copy(alpha = 0.6f)) }
 
 /** The current theme's [LockOnTones], provided by [LockOnTheme]. */
 val LocalTones = staticCompositionLocalOf { DayTones }
@@ -230,7 +255,14 @@ fun materialTones(c: ColorScheme, dark: Boolean): LockOnTones {
         softThumb = c.secondaryContainer,
         track = if (dark) c.onSurface.copy(alpha = 0.12f) else c.surfaceContainerHighest,
         softThumbInk = c.onSecondaryContainer,
-    )
+    ).let {
+        val panel = if (dark) c.surfaceContainerHigh else c.surfaceContainerLowest
+        it.frosted(
+            panel,
+            edge = if (dark) c.onSurface.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.7f),
+            rail = panel.copy(alpha = if (dark) 0.6f else 0.55f),
+        )
+    }
 }
 
 /** Quiet text: from the outline toward [ColorScheme.onSurfaceVariant] until it reads at 4.5:1 on [on]. */

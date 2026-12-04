@@ -1,5 +1,6 @@
 package app.lockon.ui.sync
 
+import app.lockon.ui.components.panelSurface
 import app.lockon.ui.components.HairlineWidth
 import app.lockon.ui.components.glassColors
 import androidx.compose.ui.unit.sp
@@ -201,7 +202,8 @@ fun SyncScreen(
 /** A panel on this screen: the solid fill of the other screens, in the phone's tile shape or the given wider one. */
 @Composable
 private fun Modifier.syncPanel(wide: androidx.compose.ui.graphics.Shape): Modifier =
-    clip(if (app.lockon.ui.components.LocalTopBand.current.height == 0.dp) LockOnShapes.tile else wide).background(panelFill())
+    if (app.lockon.ui.components.LocalTopBand.current.height == 0.dp) clip(LockOnShapes.tile).background(panelFill())
+    else panelSurface(wide)
 
 /** Windows at least this wide, or wide and too short for a tray, group the page into panels. */
 private val SideBySide = 840.dp
@@ -267,7 +269,7 @@ private fun SyncFrame(
             Box(Modifier.fillMaxSize().verticalScroll(scrollState), contentAlignment = Alignment.TopCenter) {
                 Column(Modifier.widthIn(max = GroupedWidth).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp + clearance)) {
                     if (top != null) Column(
-                        Modifier.fillMaxWidth().padding(top = 16.dp).dealIn("sync-controls", 0).clip(LockOnShapes.tile).background(panelFill())
+                        Modifier.fillMaxWidth().padding(top = 16.dp).dealIn("sync-controls", 0).syncPanel(LockOnShapes.tile)
                             .animateContentSize(glide()).padding(PanelPad),
                         content = top,
                     )
@@ -284,13 +286,13 @@ private fun SyncFrame(
         val roomy = maxHeight >= 420.dp
         Column(Modifier.fillMaxSize()) {
             DeviceList(Modifier.weight(1f).fillMaxWidth(), PaddingValues(start = TrayInset, end = TrayInset, top = 16.dp, bottom = RowGap), fromBottom = false) {
-                if (top != null && !roomy) Column(Modifier.fillMaxWidth().padding(bottom = SectionGap).clip(LockOnShapes.tile).background(panelFill()).padding(TrayInset), content = top)
+                if (top != null && !roomy) Column(Modifier.fillMaxWidth().padding(bottom = SectionGap).syncPanel(LockOnShapes.tile).padding(TrayInset), content = top)
                 list()
                 if (bottom != null && !roomy) Column(Modifier.fillMaxWidth().padding(top = SectionGap), content = bottom)
             }
             if (roomy && (bottom != null || top != null)) Column(
                 Modifier.fillMaxWidth().padding(start = TrayInset, end = TrayInset, top = 8.dp, bottom = clearance + 12.dp).dealIn("sync-controls", 0)
-                    .then(if (bottomPanel) Modifier.clip(LockOnShapes.tile).background(panelFill()).padding(TrayInset) else Modifier)
+                    .then(if (bottomPanel) Modifier.syncPanel(LockOnShapes.tile).padding(TrayInset) else Modifier)
                     .animateContentSize(glide()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -325,7 +327,7 @@ private fun SyncSection(title: String, count: Int, first: Boolean, dealKey: Stri
     if (LocalGrouped.current) {
         val scheme = MaterialTheme.colorScheme
         Column(
-            Modifier.padding(top = PanelGap).fillMaxWidth().dealIn(dealKey, 1).clip(LockOnShapes.tile).background(panelFill())
+            Modifier.padding(top = PanelGap).fillMaxWidth().dealIn(dealKey, 1).syncPanel(LockOnShapes.tile)
                 .animateContentSize(glide()).padding(PanelPad),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -338,7 +340,7 @@ private fun SyncSection(title: String, count: Int, first: Boolean, dealKey: Stri
     } else Column(Modifier.fillMaxWidth().padding(top = if (first) 0.dp else SectionGap)) {
         SectionHeader(title, readout = "$count")
         Column(
-            Modifier.padding(top = 8.dp).fillMaxWidth().dealIn(dealKey, 1).clip(LockOnShapes.tile).background(panelFill())
+            Modifier.padding(top = 8.dp).fillMaxWidth().dealIn(dealKey, 1).syncPanel(LockOnShapes.tile)
                 .border(HairlineWidth, glassColors().line, LockOnShapes.tile).animateContentSize(glide()).padding(bottom = 4.dp),
             content = content,
         )
@@ -374,7 +376,7 @@ private fun ThisDevice(deviceName: String, status: SyncStatus) {
     val scheme = MaterialTheme.colorScheme
     val grouped = LocalGrouped.current
     Column(
-        Modifier.fillMaxWidth().dealIn("sync-device", 0).clip(LockOnShapes.tile).background(panelFill())
+        Modifier.fillMaxWidth().dealIn("sync-device", 0).syncPanel(LockOnShapes.tile)
             .border(HairlineWidth, glassColors().line, LockOnShapes.tile).animateContentSize(glide())
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {

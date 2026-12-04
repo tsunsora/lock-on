@@ -60,7 +60,28 @@ class SystemColorsTest {
             assertTrue(contrast(ink, t.softThumb) >= 4.5f, "$where: chosen option on its thumb ${contrast(ink, t.softThumb)}")
             assertTrue(contrast(c.onPrimaryContainer, c.primaryContainer) >= 4.5f, "$where: container text")
             assertTrue(contrast(c.onSecondaryContainer, c.secondaryContainer) >= 4.5f, "$where: chip text")
+            frostedStaysReadable(where, c.onSurface, c.onSurfaceVariant, c.inverseSurface, c.inverseOnSurface, t)
         }
+    }
+
+    /** Wide windows' frosted panels and rail (UX rules N5, V1): text on them reads over every part of the sky. */
+    @Test
+    fun skyAndTwilightFrostedStayReadable() {
+        frostedStaysReadable("sky", lightScheme.onSurface, lightScheme.onSurfaceVariant, lightScheme.inverseSurface, lightScheme.inverseOnSurface, app.lockon.ui.theme.DayTones)
+        frostedStaysReadable("twilight", darkScheme.onSurface, darkScheme.onSurfaceVariant, darkScheme.inverseSurface, darkScheme.inverseOnSurface, app.lockon.ui.theme.TwilightTones)
+    }
+
+    private fun frostedStaysReadable(where: String, text: Color, secondary: Color, tile: Color, tileInk: Color, t: app.lockon.ui.theme.LockOnTones) {
+        for (behind in t.sky) {
+            val panel = t.frost.compositeOver(behind)
+            assertTrue(contrast(t.mutedInk, panel) >= 4.5f, "$where: quiet text on a frosted panel ${contrast(t.mutedInk, panel)}")
+            assertTrue(contrast(secondary, panel) >= 4.5f, "$where: secondary text on a frosted panel")
+            assertTrue(contrast(text, panel) >= 4.5f, "$where: text on a frosted panel")
+            val rail = t.rail.compositeOver(behind)
+            assertTrue(contrast(secondary, rail) >= 4.5f, "$where: rail label ${contrast(secondary, rail)}")
+            assertTrue(contrast(tile, rail) >= 3f, "$where: the chosen rail item against the rail ${contrast(tile, rail)}")
+        }
+        assertTrue(contrast(tileInk, tile) >= 4.5f, "$where: the chosen rail item's label")
     }
 
     /** Tonal spot, the default, keeps the sky quiet under the cards (UX rules V3, V3a). */

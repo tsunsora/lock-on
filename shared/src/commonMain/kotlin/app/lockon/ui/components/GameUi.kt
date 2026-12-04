@@ -99,6 +99,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
@@ -287,10 +290,50 @@ fun Modifier.glass(shape: Shape = LockOnShapes.panel, strong: Boolean = false): 
 fun Modifier.glassFrame(shape: Shape = LockOnShapes.panel): Modifier =
     border(BorderStroke(HairlineWidth, glassColors().line), shape)
 
-/** A large solid panel (UX rule V1). */
+/**
+ * Whether panels are frosted (UX rule V1): true in wide windows, the desktop layout, where large panels
+ * let a little of the sky through. Phones keep their solid panels.
+ */
+val LocalFrosted = compositionLocalOf { false }
+
+/**
+ * A large panel over the sky (UX rule V1). In wide windows it is frosted: the panel colour let partly
+ * through, a lighter rim, and by day a soft wide shadow under it. Elsewhere it is [glass].
+ */
+@Composable
+fun Modifier.panelSurface(shape: Shape = LockOnShapes.panel, strong: Boolean = false): Modifier {
+    if (!LocalFrosted.current) return glass(shape, strong)
+    val tones = LocalTones.current
+    // A shadow is lost on a dark ground (V1), so at night the rim alone sets the panel off.
+    val shadow = if (isTwilight()) Modifier else softShadow(shape, tones.shade.copy(alpha = 0.12f))
+    return then(shadow).clip(shape).background(tones.frost).border(BorderStroke(HairlineWidth, tones.frostEdge), shape)
+}
+
+/**
+ * A soft, wide shadow just outside [shape], a little below it, drawn as stacked rings that fade out
+ * over [spread]. It is never drawn under the shape itself, so it can't cloud a see-through fill, and it
+ * costs a few flat fills rather than a blur.
+ */
+fun Modifier.softShadow(shape: Shape, color: Color, spread: Dp = 20.dp, drop: Dp = 6.dp): Modifier = drawBehind {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val inside = Path().apply { addOutline(outline) }
+    val steps = 10
+    val reach = spread.toPx()
+    val down = drop.toPx()
+    clipPath(inside, ClipOp.Difference) {
+        for (i in steps downTo 1) {
+            val grow = reach * i / steps
+            val ring = shape.createOutline(Size(size.width + grow * 2, size.height + grow * 2), layoutDirection, this)
+            // Each ring adds a little, so the shade is deepest at the edge and fades out evenly.
+            translate(-grow, -grow + down * i / steps) { drawOutline(ring, color.copy(alpha = color.alpha / steps)) }
+        }
+    }
+}
+
+/** A large panel (UX rule V1): solid on phones, frosted in wide windows ([panelSurface]). */
 @Composable
 fun GlassPanel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Column(modifier.glass()) { content() }
+    Column(modifier.panelSurface()) { content() }
 }
 
 /** The shape of tabs, stamps and menu rows: a button's rounded rectangle, named for the pill it once was. */

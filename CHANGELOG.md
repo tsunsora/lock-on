@@ -1,5 +1,14 @@
 # Changelog
 
+## 26.12.1 (2026-12-04)
+
+A softer, frosted look on computers, with the destinations in a rail down the left side. Phones are unchanged.
+
+- **Rail:** Decks, Cards, Sync and Settings now sit in a slim rail on the left of the window, each with its icon and name. The screen you're on is a dark tile (a light one in the dark theme). Ctrl+1 to Ctrl+4 jump to them.
+- **Breadcrumb:** inside a deck, the top reads *Decks ›* before the deck's name, next to the back button.
+- **Frosted panels:** the big panels in the deck editor, Cards, Decks, Sync and Settings let a little of the background through, with a light edge and, by day, a soft shadow. Text on them stays as readable as before, and with Pure black on they stay solid.
+- **Folders:** the open folder in Decks is a dark tile like the rail, and teal is kept for buttons you press.
+
 ## 26.11.34 (2026-11-15)
 
 A cobalt blue app icon, an easier fanned test hand, art you can pick before adding a card, and sharp card art after changing the interface size.

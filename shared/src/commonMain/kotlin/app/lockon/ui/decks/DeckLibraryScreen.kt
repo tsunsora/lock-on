@@ -1,4 +1,5 @@
 package app.lockon.ui.decks
+import app.lockon.ui.components.panelSurface
 import app.lockon.ui.components.Reveal
 import app.lockon.ui.components.RevealValue
 import app.lockon.ui.components.FadeSwap
@@ -551,7 +552,7 @@ private fun FolderRail(
     val over = drag.over
     Column(
         Modifier.padding(start = 12.dp, top = 4.dp, end = 4.dp, bottom = 12.dp).width(232.dp)
-            .glass(LockOnShapes.panel, strong = true).verticalScroll(rememberScrollState()).padding(10.dp),
+            .panelSurface(LockOnShapes.panel, strong = true).verticalScroll(rememberScrollState()).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         FolderItem("All decks", total, selected == FolderFilter.All, dropOver = false, Modifier, icon = LineIcons.Decks) { onSelect(FolderFilter.All) }
@@ -591,17 +592,21 @@ private fun FolderItem(
     val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    // The open folder is where you are, so it takes the rail's ink tile (UX rule V3); a deck held over a
+    // folder lights it teal, since dropping there is an action.
     val fill by animateColorAsState(
         when {
-            selected || dropOver -> Accent
+            dropOver -> Accent
+            selected -> scheme.inverseSurface
             hovered -> scheme.onSurface.copy(alpha = 0.07f)
             else -> Color.Transparent
         },
         motion(Motion.SHORT), label = "folder",
     )
+    val litInk = if (dropOver) OnAccent else scheme.inverseOnSurface
     val lit = selected || dropOver
-    val ink by animateColorAsState(if (lit) OnAccent else scheme.onSurface, motion(Motion.SHORT), label = "folder-ink")
-    val quiet by animateColorAsState(if (lit) OnAccent else scheme.onSurfaceVariant, motion(Motion.SHORT), label = "folder-count")
+    val ink by animateColorAsState(if (lit) litInk else scheme.onSurface, motion(Motion.SHORT), label = "folder-ink")
+    val quiet by animateColorAsState(if (lit) litInk else scheme.onSurfaceVariant, motion(Motion.SHORT), label = "folder-count")
     Row(
         modifier.fillMaxWidth().height(ControlSize).clip(LockOnShapes.button).background(fill)
             .hoverable(interaction)

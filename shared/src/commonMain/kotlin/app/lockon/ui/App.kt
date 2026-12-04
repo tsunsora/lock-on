@@ -1,5 +1,10 @@
 package app.lockon.ui
 
+import app.lockon.ui.components.LocalFrosted
+import app.lockon.ui.components.selectionEdge
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.ui.geometry.Offset
 import app.lockon.ui.components.takeThemeFrame
 import app.lockon.ui.components.turnTheme
 import app.lockon.ui.components.DialogStage
@@ -345,6 +350,10 @@ fun LockOnApp(
                             state.requestSearchFocus(); true
                         }
                         event.key == Key.Escape && state.canGoBack -> { state.goBack(); true }
+                        // Ctrl+1 to Ctrl+4 go to the four destinations, in the rail's order (UX rule R2).
+                        (event.isCtrlPressed || event.isMetaPressed) && event.key in DestinationKeys -> {
+                            state.select(Tab.entries[DestinationKeys.indexOf(event.key)]); true
+                        }
                         else -> false
                     }
                 }
@@ -387,8 +396,10 @@ fun LockOnApp(
                 contentWindowInsets = ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
             ) { padding ->
                 Row(Modifier.fillMaxSize().padding(padding)) {
-                    Box(Modifier.fillMaxSize()) {
-                    CompositionLocalProvider(LocalTopBand provides if (wide) band else TopBand(end = if (chrome != null) controlsWidth else 0.dp), LocalNavClearance provides if (wide) 0.dp else navClearance(), app.lockon.ui.components.LocalToastShowing provides (app.lockon.ui.components.LocalToastShowing.current || snackbars.currentSnackbarData != null)) {
+                    // Wide windows: the destinations in a slim rail down the left side (UX rule N5).
+                    if (wide) DesktopRail(state.tab, state::select, icon = { TabIcon(it) }, brand = !titleBar)
+                    Box(Modifier.fillMaxSize().then(if (wide) Modifier.padding(start = 4.dp) else Modifier)) {
+                    CompositionLocalProvider(LocalFrosted provides wide, LocalTopBand provides if (wide) band else TopBand(end = if (chrome != null) controlsWidth else 0.dp), LocalNavClearance provides if (wide) 0.dp else navClearance(), app.lockon.ui.components.LocalToastShowing provides (app.lockon.ui.components.LocalToastShowing.current || snackbars.currentSnackbarData != null)) {
                         // Tabs are built once and kept: switching only shows a screen that's already laid
                         // out, with its cards drawn. They fade through each other (UX rule V5).
                         KeptScreens(Tab.entries, if (state.current == null) state.tab else null, state.booted, warmed, warmSettled) { tab ->
@@ -478,7 +489,7 @@ fun LockOnApp(
                         FloatingTopNav(
                             state.tab, state::select, icon = { TabIcon(it) },
                             back = when (state.current) { null -> null; is Screen.Conflict -> "Back"; else -> "Decks" }, onBack = state::goBack,
-                            trailing = chrome?.controls, brand = !titleBar) { start, end, height ->
+                            trailing = chrome?.controls) { start, end, height ->
                             band = with(density) { TopBand(height.toDp(), start.toDp(), end.toDp()) }
                         }
                     }
@@ -605,22 +616,21 @@ fun ArtworkProvider(container: AppContainer, artworkDir: String, content: @Compo
 }
 
 /**
- * Desktop navigation floats over each screen's header (UX rules N5, V9): the player card at the
- * top-left and a glass tray of destination medallions at the top-right, as on a game's home screen.
+ * The top band of wide windows (UX rule N5): inside a deck, the back button and the way back as a
+ * breadcrumb ("Decks ›") before the screen's own header; at the top level it is empty, since the lit
+ * rail item names the screen. Where Lock On has no title bar of its own, the window controls sit at its end.
  */
 @Composable
 private fun FloatingTopNav(
     selected: Tab,
     onSelect: (Tab) -> Unit,
     icon: @Composable (Tab) -> Unit,
-    /** Inside a deck: what the player card goes back to; null shows the brand. */
+    /** Inside a deck: what the back button goes back to; null at the top level. */
     back: String?,
     onBack: () -> Unit,
-    /** The window controls on desktop, just right of the pill, so the band keeps clear of them too. */
+    /** The window controls on desktop, at the band's end, so the band keeps clear of them too. */
     trailing: (@Composable () -> Unit)?,
-    /** False where the window's title bar already names the app: the corner then holds only the way back. */
-    brand: Boolean,
-    /** Reports, in pixels, the room the plates take at the start and end, and the band's height. */
+    /** Reports, in pixels, the room the band's pieces take at the start and end, and the band's height. */
     onMeasured: (start: Int, end: Int, height: Int) -> Unit,
 ) {
     var start by remember { mutableStateOf(IntSize.Zero) }
@@ -628,28 +638,114 @@ private fun FloatingTopNav(
     val style = previewHeader ?: if (app.lockon.ui.components.desktopControls) HeaderStyle.Compact else HeaderStyle.Roomy
     val margin = with(LocalDensity.current) { 12.dp.roundToPx() }
     LaunchedEffect(start, end) {
-        if (start != IntSize.Zero && end != IntSize.Zero) {
-            onMeasured(start.width + margin * 2, end.width + margin * 2, maxOf(start.height, end.height) + margin * 2)
+        if (start != IntSize.Zero) {
+            onMeasured(start.width + margin * 2, if (end == IntSize.Zero) margin else end.width + margin * 2, maxOf(start.height, end.height) + margin * 2)
         }
     }
     Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(12.dp)) {
-        // As tall as the nav pill, so the brand or the smaller back button lines up with its middle.
-        Box(Modifier.align(Alignment.TopStart).height(style.pill).onSizeChanged { start = it }, contentAlignment = Alignment.CenterStart) {
-            PlayerCard(back, onBack, style, brand)
-        }
         Row(
+            Modifier.align(Alignment.TopStart).height(style.pill).onSizeChanged { start = it },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PlayerCard(back, onBack, style, brand = false)
+            Breadcrumb(back)
+        }
+        if (trailing != null) Row(
             Modifier.align(Alignment.TopEnd).onSizeChanged { end = it },
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            PillNavBar(
-                Tab.entries.map { tab -> BottomItem(tab.label) { icon(tab) } }, Tab.entries.indexOf(selected), { onSelect(Tab.entries[it]) },
-                labels = true, height = style.pill, itemHeight = style.item, iconSize = style.icon,
-            )
-            trailing?.invoke()
-        }
+        ) { trailing() }
     }
 }
+
+/**
+ * Where the back button goes, as the first step of a breadcrumb: the place in the quiet ink and a
+ * chevron, with the screen's own header (a deck's name, colours and stamp) as the bold last step.
+ * It takes its width at once and fades in, so the header beside it moves only once.
+ */
+@Composable
+private fun Breadcrumb(back: String?) {
+    var last by remember { mutableStateOf("Decks") }
+    if (back != null) last = back
+    val shown by animateFloatAsState(if (back != null) 1f else 0f, motion(Motion.MEDIUM), label = "breadcrumb")
+    Row(
+        Modifier.layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            layout(if (back != null) placeable.width else 0, placeable.height) { placeable.place(0, 0) }
+        }.graphicsLayer { alpha = shown }.padding(start = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(last, style = MaterialTheme.typography.titleMedium, color = app.lockon.ui.components.mutedInk(), maxLines = 1)
+        Icon(LineIcons.Chev, contentDescription = null, tint = app.lockon.ui.components.mutedInk(), modifier = Modifier.size(16.dp))
+    }
+}
+
+/**
+ * Wide windows' navigation (UX rule N5): a slim strip down the window's left side holding the four
+ * destinations, each an icon with its label under it (I5). Where Lock On draws no title bar of its own,
+ * the brand tops the rail ([brand], V9). The chosen destination is an ink tile, the theme's inverse
+ * surface, so ink means "where you are" and teal stays for what you can act on (V3).
+ */
+@Composable
+private fun DesktopRail(selected: Tab, onSelect: (Tab) -> Unit, icon: @Composable (Tab) -> Unit, brand: Boolean) {
+    val tones = app.lockon.ui.theme.LocalTones.current
+    Column(
+        Modifier.fillMaxHeight().width(RailWidth)
+            .background(tones.rail)
+            .drawBehind { drawLine(tones.line, Offset(size.width - 0.5.dp.toPx(), 0f), Offset(size.width - 0.5.dp.toPx(), size.height), 1.dp.toPx()) }
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .padding(vertical = 12.dp)
+            .selectableGroup(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (brand) {
+            BrandTile(40.dp)
+            Spacer(Modifier.height(8.dp))
+        }
+        Tab.entries.forEachIndexed { i, tab -> RailItem(tab.label, i + 1, tab == selected, { onSelect(tab) }) { icon(tab) } }
+    }
+}
+
+@Composable
+private fun RailItem(label: String, number: Int, selected: Boolean, onClick: () -> Unit, icon: @Composable () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedHeld()
+    val focused by interaction.collectIsFocusedAsState()
+    val fill by animateColorAsState(
+        if (selected) scheme.inverseSurface else app.lockon.ui.components.neutralWash(hovered, pressed).takeIf { hovered || pressed } ?: Color.Transparent,
+        motion(Motion.SHORT), label = "rail-fill",
+    )
+    val ink by animateColorAsState(if (selected) scheme.inverseOnSurface else scheme.onSurfaceVariant, motion(Motion.SHORT), label = "rail-ink")
+    Column(
+        Modifier.size(RailItemWidth, RailItemHeight)
+            .selectionEdge(RailItemShape, scheme.primary, focused)
+            .clip(RailItemShape).background(fill)
+            .hoverable(interaction)
+            .selectable(selected, interaction, indication = null, role = Role.Tab, onClick = onClick)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .semantics { contentDescription = "$label, Ctrl $number" },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        CompositionLocalProvider(LocalContentColor provides ink) {
+            Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) { icon() }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = ink, maxLines = 1)
+    }
+}
+
+/** The rail's width, and the size and shape of its items (UX rule N5). */
+private val RailWidth = 88.dp
+private val RailItemWidth = 68.dp
+private val RailItemHeight = 56.dp
+private val RailItemShape = RoundedCornerShape(16.dp)
+
+/** Ctrl and these keys go to the destinations, in order. */
+private val DestinationKeys = listOf(Key.One, Key.Two, Key.Three, Key.Four)
 
 /** The title bar's own row on desktop windows too narrow for the top band. */
 /** How far down the drag area reaches on narrow windows: the screen header's row. */

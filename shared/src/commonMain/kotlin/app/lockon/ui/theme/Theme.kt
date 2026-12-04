@@ -216,7 +216,8 @@ fun LockOnTheme(
         val built = seed?.let { materialYouScheme(it, dark, style, systemContrast, own) }
         val scheme = (built ?: if (dark) DarkColors else LightColors).let { if (dark && pureBlack) it.pureBlack() else it }
         val tones = if (built != null) materialTones(scheme, dark) else if (dark) TwilightTones else DayTones
-        scheme to if (dark && pureBlack) tones.copy(sky = List(3) { Color.Black }) else tones
+        // On black a see-through panel would lose its raised step, so frosted panels and the rail go solid.
+        scheme to if (dark && pureBlack) tones.copy(sky = List(3) { Color.Black }, frost = tones.panelFill.copy(alpha = 1f), rail = tones.panelFill.copy(alpha = 1f)) else tones
     }
     MaterialTheme(colorScheme = colors, shapes = MaterialShapes, typography = lockOnTypography()) {
         // Every plain clickable answers with the flat wash (UX rule V5), and Material's own controls show no ripple.

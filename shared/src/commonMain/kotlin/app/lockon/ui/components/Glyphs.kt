@@ -196,8 +196,10 @@ fun panelFill(): Color = if (isTwilight()) MaterialTheme.colorScheme.surfaceCont
 @Composable
 fun SoftTile(modifier: Modifier = Modifier, solid: Boolean = false, padding: Dp = 16.dp, content: @Composable ColumnScope.() -> Unit) {
     val fill = if (solid) panelFill() else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)
+    // A tile on the sky in a wide window is one of its frosted panels (UX rule V1).
+    val surface = if (solid && LocalFrosted.current) Modifier.panelSurface() else Modifier.clip(LockOnShapes.tile).background(fill)
     Column(
-        modifier.clip(LockOnShapes.tile).background(fill).padding(padding),
+        modifier.then(surface).padding(padding),
         verticalArrangement = Arrangement.spacedBy(8.dp), content = content,
     )
 }
