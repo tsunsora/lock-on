@@ -526,8 +526,9 @@ fun neutralFill(hovered: Boolean = false, pressed: Boolean = false): Color = neu
 @Composable
 fun PillTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, fill: Boolean = false, soft: Boolean = false, icons: List<ImageVector>? = null, flush: Boolean = false, itemHeight: Dp = ControlSize, bare: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
-    // Icons give way to the words when the row gets too narrow for both.
-    val iconRoom = with(androidx.compose.ui.platform.LocalDensity.current) { 440.dp.toPx() }
+    // Icons give way to the words when the row gets too narrow for both: about 112 dp a tab, which
+    // keeps the longest label, Versions, whole beside its icon.
+    val iconRoom = with(androidx.compose.ui.platform.LocalDensity.current) { (112.dp * labels.size).toPx() }
     var showIcons by remember { mutableStateOf(true) }
     val accent = if (soft) softThumb() else Accent
     val onAccent = if (soft) softThumbInk() else OnAccent
