@@ -21,6 +21,12 @@ enum class ColorStyle(val label: String) {
 /** [rgb] as six hex digits, such as "6750A4". */
 fun hexRgb(rgb: Int): String = (rgb and 0xFFFFFF).toString(16).padStart(6, '0').uppercase()
 
+/**
+ * The theme colour until another is picked: Material's baseline purple, the seed Metrolist defaults to,
+ * so Lock On starts in the same Material colours wherever the system has no accent of its own.
+ */
+const val DEFAULT_THEME_COLOR: Int = 0x6750A4
+
 /** A colour written as six hex digits, with or without a leading #, as 0xRRGGBB; null for anything else. */
 fun parseHexRgb(text: String?): Int? = text?.trim()?.removePrefix("#")
     ?.takeIf { it.length == 6 && it.all { c -> c.isDigit() || c.lowercaseChar() in 'a'..'f' } }?.toInt(16)
@@ -77,7 +83,7 @@ class SettingsRepository(private val meta: MetaDao) {
     private val _systemColors = MutableStateFlow(true)
     private val _colorStyle = MutableStateFlow(ColorStyle.TONAL_SPOT)
     private val _pureBlack = MutableStateFlow(false)
-    private val _themeColor = MutableStateFlow<Int?>(null)
+    private val _themeColor = MutableStateFlow<Int?>(DEFAULT_THEME_COLOR)
     private val _syncShown = MutableStateFlow(true)
 
     val theme: StateFlow<ThemeChoice> = _theme.asStateFlow()
@@ -109,7 +115,8 @@ class SettingsRepository(private val meta: MetaDao) {
     val pureBlack: StateFlow<Boolean> = _pureBlack.asStateFlow()
     /**
      * The colour, as 0xRRGGBB, that Material colours are built from when the system's accent isn't in use
-     * (Material You colours off, or none on this device); null for Sky and Twilight's own.
+     * (Material You colours off, or none on this device); null for Sky and Twilight's own. Until one is
+     * picked it is [DEFAULT_THEME_COLOR]; picking Sky and Twilight is kept as an empty value.
      */
     val themeColor: StateFlow<Int?> = _themeColor.asStateFlow()
     /**
@@ -133,7 +140,7 @@ class SettingsRepository(private val meta: MetaDao) {
         _systemColors.value = meta.get(KEY_SYSTEM_COLORS) != "false"
         _colorStyle.value = enumOr(meta.get(KEY_COLOR_STYLE), ColorStyle.TONAL_SPOT)
         _pureBlack.value = meta.get(KEY_PURE_BLACK) == "true"
-        _themeColor.value = parseHexRgb(meta.get(KEY_THEME_COLOR))
+        _themeColor.value = meta.get(KEY_THEME_COLOR).let { if (it == null) DEFAULT_THEME_COLOR else parseHexRgb(it) }
         _syncShown.value = meta.get(KEY_SYNC_SHOWN) != "false"
         _moreHidden.value = meta.get(KEY_MORE_HIDDEN).orEmpty().split(',')
             .mapNotNull { name -> EditorMoreItem.entries.firstOrNull { it.name == name } }.toSet()

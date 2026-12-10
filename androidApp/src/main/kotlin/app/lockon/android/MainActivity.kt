@@ -224,7 +224,7 @@ class MainActivity : ComponentActivity() {
     /**
      * The wallpaper's colours for Material You colours (UX rule V3a), on Android 12 and later: its accent,
      * the system's own light and dark Material You schemes, and on Android 14 and later the contrast
-     * setting. Older versions have none, and Lock On's own Sky and Twilight show. Read on every start,
+     * setting. Older versions have none, and the theme colour shows. Read on every start,
      * since the wallpaper or the contrast may have changed while Lock On was away.
      */
     private fun readSystemAccent() {
