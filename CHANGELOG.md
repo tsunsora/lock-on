@@ -1,5 +1,17 @@
 # Changelog
 
+## 26.12.2 (2026-12-10)
+
+Motion you can see on a phone, and fluid enough to change its mind: a tab bar that travels, tabs that drift, and Android's predictive back.
+
+- **Tab bar on phones:** the teal plate travels to the tab you tap. Its front edge gets there first and the back catches up, so it stretches toward the tab and gathers there.
+- **Switching tabs:** the new screen drifts in from the side of the tab you picked, and the old one moves away the other way.
+- **Opening things:** a deck grows out of the tile you tapped, and card details and dialogs grow out of the spot you pressed, from further away than before, so you can see where they came from.
+- **Pressing:** tiles, cards and buttons squeeze in while you hold them and spring back when you let go.
+- **Fluid motion:** screens, dialogs, pills and the tab bar move on springs, so tapping again halfway through turns them around smoothly instead of starting over.
+- **Predictive back (Android):** as you swipe back from a deck, it shrinks and follows your finger and the tab beneath shows through. Let go to finish, or change your mind and it springs back.
+- **Reduced motion:** turns all of this off.
+
 ## 26.12.1 (2026-12-10)
 
 Lock On moves with more intent: things gather, then go, opening from where you pressed, and the app's busy moments glow with a working light.
