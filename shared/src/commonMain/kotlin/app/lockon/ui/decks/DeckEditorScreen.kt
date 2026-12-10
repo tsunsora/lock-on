@@ -1,4 +1,9 @@
 package app.lockon.ui.decks
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.animation.core.spring
+import app.lockon.ui.components.Springs
+import app.lockon.ui.components.LocalReduceMotion
+import androidx.compose.foundation.shape.CircleShape
 import app.lockon.ui.components.CardTagFill
 import app.lockon.ui.components.CardTagInk
 import app.lockon.ui.components.CardTagLine
@@ -1188,6 +1193,22 @@ private fun BoxScope.EditorNav(
             },
             widest = EDITOR_NAV_WIDTH,
         )
+        // Phones: the menu rises out of the docked bar as a sheet of its own surface (MoreSheet).
+        if (isMobile) {
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = navClearance())) {
+                MoreSheet(moreOpen, onDismiss = { moreOpen = false }) {
+                    inMenu.chunked(MORE_COLUMNS).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            row.forEach { item ->
+                                MoreTile(item, selected = tab == item.tab, Modifier.weight(1f), filled = true) { moreOpen = false; onSelect(item.tab) }
+                            }
+                            repeat(if (inMenu.size > MORE_COLUMNS) MORE_COLUMNS - row.size else 0) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+            }
+            return@BoxWithConstraints
+        }
         // As wide as the pill and opening 8 dp above it, so every section is a short thumb move away.
         val pillWidth = floatingPillWidth(maxWidth, EDITOR_NAV_WIDTH)
         Box(Modifier.align(Alignment.BottomCenter).padding(bottom = navClearance() + 1.dp).width(pillWidth)) {
@@ -1236,7 +1257,7 @@ private fun MoreIcon(tab: Int) {
 
 /** One section in the More menu: its icon over its name, teal while it is the open one, washed on hover and press like a menu row. */
 @Composable
-private fun MoreTile(item: EditorMoreItem, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun MoreTile(item: EditorMoreItem, selected: Boolean, modifier: Modifier, filled: Boolean = false, onClick: () -> Unit) {
     val tone = if (selected) Accent else MaterialTheme.colorScheme.onSurface
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -1248,8 +1269,10 @@ private fun MoreTile(item: EditorMoreItem, selected: Boolean, modifier: Modifier
         else -> 0f
     }
     val fill by animateColorAsState(tone.copy(alpha = wash), motion(Motion.SHORT), label = "more-tile")
+    // In the phone's sheet each tile is a card a step above the sheet, so the grid reads at a glance.
+    val ground = if (filled) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent
     Column(
-        modifier.heightIn(min = 72.dp).clip(LockOnShapes.tile).background(fill)
+        modifier.heightIn(min = 72.dp).clip(LockOnShapes.tile).background(ground).background(fill)
             .hoverable(interaction)
             .selectable(selected, interaction, indication = null, role = Role.Tab, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 12.dp),
@@ -1261,6 +1284,49 @@ private fun MoreTile(item: EditorMoreItem, selected: Boolean, modifier: Modifier
             CompositionLocalProvider(LocalContentColor provides tone) { MoreIcon(item.tab) }
         }
         Text(item.label, color = tone, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 2)
+    }
+}
+
+/**
+ * The phone's More menu: a sheet that rises out of the docked bar, as wide as the screen, on the bar's own
+ * surface, its top corners rounded and its foot flush with the bar, so it reads as the bar opening upward
+ * (after Material's bottom sheet and Metrolist's menus). It sits in a popup just above the bar, so Back and
+ * a tap outside close it, and it slides up from the bar's edge and back down into it.
+ */
+@Composable
+private fun MoreSheet(open: Boolean, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val shown = remember { androidx.compose.animation.core.MutableTransitionState(false) }
+    shown.targetState = open
+    if (!shown.currentState && !shown.targetState && shown.isIdle) return
+    val reduce = LocalReduceMotion.current
+    val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    androidx.compose.ui.window.Popup(
+        alignment = Alignment.BottomCenter,
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.PopupProperties(focusable = true),
+    ) {
+        // Clipped at the bar's edge, so the sheet comes out of the bar rather than floating in.
+        Box(Modifier.fillMaxWidth().clipToBounds()) {
+            androidx.compose.animation.AnimatedVisibility(
+                visibleState = shown,
+                enter = if (reduce) androidx.compose.animation.fadeIn(tween(90))
+                    else androidx.compose.animation.slideInVertically(spring(Springs.DAMPING, Springs.DEFAULT)) { it },
+                exit = if (reduce) androidx.compose.animation.fadeOut(tween(90))
+                    else androidx.compose.animation.slideOutVertically(tween(Motion.SHORT, easing = Motion.emphasizedAccelerate)) { it },
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surfaceContainer)
+                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    // The sheet's handle, as Material draws it: a short bar centred at the top.
+                    Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(width = 32.dp, height = 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)))
+                    }
+                    content()
+                }
+            }
+        }
     }
 }
 
