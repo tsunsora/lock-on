@@ -1,5 +1,14 @@
 # Changelog
 
+## 26.12.4 (2026-12-10)
+
+The phone bar has its labels back and reaches the bottom edge, Sync's button is easier to hide, the welcome tour fits on phones, and new installs start in Material's purple.
+
+- **Bottom bar on phones:** each item has its name under its icon again, and the bar runs on under the gesture area, so there's no dark strip beneath it.
+- **Sync button:** Show Sync has its own Navigation bar section near the top of Settings. Turn it off and an Open row there still takes you to Sync.
+- **Welcome tour:** it keeps clear of the status bar and gesture area, and its pictures shrink to fit smaller screens instead of being cut off.
+- **Default colours:** without a system accent colour, or with Material You colours off, Lock On now starts in Material's baseline purple. A theme colour you've already picked stays, and Sky and Twilight are still there under Settings > Appearance > Theme color.
+
 ## 26.12.3 (2026-12-10)
 
 A white app icon with a smaller blue mark, a bar docked to the bottom of your phone, and a setting to hide Sync's button.
