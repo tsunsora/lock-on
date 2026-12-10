@@ -147,13 +147,6 @@ fun SettingsScreen(container: AppContainer, state: AppState, files: FileBridge) 
                 SettingRow("Open on", wideControl = true) {
                     Segmented(StartChoice.entries, start, { it.label }) { scope.launch { settings.setStart(it) } }
                 }
-                // Sync keeps running either way; hidden, this row is the way in.
-                Toggle("Sync button", syncShown, detail = if (syncShown) null else "Sync still runs and opens from here") {
-                    scope.launch { settings.setSyncShown(it) }
-                }
-                if (!syncShown) SettingRow("Sync") {
-                    GameButton("Open", onClick = { state.select(Tab.SYNC) }, style = GameButtonStyle.SECONDARY, compact = true)
-                }
                 SettingRow("Sort cards by") {
                     MenuChip(selected = false, label = { Text(cardSort.label) }) { close ->
                         CardSort.entries.forEach { sort ->
@@ -173,6 +166,16 @@ fun SettingsScreen(container: AppContainer, state: AppState, files: FileBridge) 
                 }
                 SettingRow("Welcome tour") {
                     GameButton("Show again", onClick = { state.tourStop = 0; state.touring = true }, style = GameButtonStyle.SECONDARY, compact = true)
+                }
+            },
+            // A section of its own near the top, so it's found at a glance (it hid among General's rows before).
+            SettingsSection("Navigation bar") {
+                // Sync keeps running either way; hidden, the row under it is the way in.
+                Toggle("Show Sync", syncShown, detail = if (syncShown) "Turn off to hide Sync from the bar" else "Sync still runs and opens from here") {
+                    scope.launch { settings.setSyncShown(it) }
+                }
+                if (!syncShown) SettingRow("Sync") {
+                    GameButton("Open", onClick = { state.select(Tab.SYNC) }, style = GameButtonStyle.SECONDARY, compact = true)
                 }
             },
             SettingsSection("Appearance") {
@@ -266,7 +269,7 @@ fun SettingsScreen(container: AppContainer, state: AppState, files: FileBridge) 
                         horizontalArrangement = Arrangement.spacedBy(20.dp),
                         verticalAlignment = Alignment.Top,
                     ) {
-                        val left = setOf("General", "Appearance")
+                        val left = setOf("General", "Navigation bar", "Appearance")
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             sections.filter { it.title in left }.forEach { SettingsGroup(it) }
                         }

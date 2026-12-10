@@ -104,7 +104,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        // No scrim over the navigation bar, even with three-button navigation: the app's bottom bar runs on
+        // under it in its own colour, as Metrolist's does.
+        enableEdgeToEdge(navigationBarStyle = androidx.activity.SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
         val app = application as LockOnApplication
         readSystemAccent()
