@@ -242,6 +242,7 @@ fun DeckEditorScreen(container: AppContainer, state: AppState, files: FileBridge
     val ruleset by container.catalog.ruleset.collectAsState()
     val autoDeckColors by container.settings.autoDeckColors.collectAsState()
     val barOrder by container.settings.editorBar.collectAsState()
+    val barExtras by container.settings.barExtras.collectAsState()
     val moreHidden by container.settings.moreHidden.collectAsState()
     val devices by container.devices.pairedDevices.collectAsState(initial = emptyList())
     var history by remember(deckId) { mutableStateOf<List<DeckVersion>>(emptyList()) }
@@ -687,7 +688,7 @@ fun DeckEditorScreen(container: AppContainer, state: AppState, files: FileBridge
             // The sections float in a pill over the content, which scrolls underneath it.
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 // Pages slide in the bar's order, as Settings sets it.
-                val pages = phonePages(barSlots(barOrder, EditorMoreItem.entries - moreHidden))
+                val pages = phonePages(barSlots(barOrder, EditorMoreItem.entries - moreHidden, barExtras))
                 if (stage >= 1) SlidingPages(pages.indexOf(phoneTab), Modifier.fillMaxSize()) { position ->
                     when (pages.getOrElse(position) { 0 }) {
                         0 -> deckList(Modifier.fillMaxSize())
@@ -701,7 +702,7 @@ fun DeckEditorScreen(container: AppContainer, state: AppState, files: FileBridge
                     }
                 }
                 EditorNav(
-                    phoneTab, barOrder, EditorMoreItem.entries - moreHidden, cardView,
+                    phoneTab, barOrder, EditorMoreItem.entries - moreHidden, barExtras, cardView,
                     onSelect = {
                         when {
                             it != phoneTab -> phoneTab = it
@@ -1024,12 +1025,13 @@ private fun FitTags(card: GameCard, quantity: Int, side: Int, addingToSide: Bool
  * rule N5): Deck, Add and More in the [order] Settings sets, with Analysis and Test just before More
  * unless Settings leaves them out of [more].
  */
-private fun barSlots(order: EditorBarOrder, more: List<EditorMoreItem>): List<Int?> = order.items.flatMap {
+private fun barSlots(order: EditorBarOrder, more: List<EditorMoreItem>, extras: Boolean): List<Int?> = order.items.flatMap {
     when (it) {
         EditorBarItem.DECK -> listOf(0)
         EditorBarItem.ADD -> listOf(1)
+        // Analysis and Test sit in the More menu unless Settings gives them buttons of their own here.
         EditorBarItem.MORE -> listOfNotNull(
-            2.takeIf { EditorMoreItem.ANALYSIS in more }, 3.takeIf { EditorMoreItem.TEST in more },
+            2.takeIf { extras && EditorMoreItem.ANALYSIS in more }, 3.takeIf { extras && EditorMoreItem.TEST in more },
         ) + listOf(null)
     }
 }
@@ -1101,10 +1103,10 @@ private fun SplitHandle(onDragStart: () -> Unit, onDrag: (Float) -> Unit, onDrag
 }
 
 /**
- * The editor's sections on phones, at the bottom in thumb reach (UX rules N5, R3): Deck, Add, Analysis,
- * Test and More by default; Settings can put Deck, Add and More in any [order], and Analysis and Test sit
- * just before More. More opens a grid of the rest of the [more] sections (Matches, Versions, Export and
- * Edit as text, less any Settings leaves out), and lights while one of them is open. Holding Deck switches the deck list between cards and a list.
+ * The editor's sections on phones, at the bottom in thumb reach (UX rules N5, R3): Deck, Add and More by
+ * default; Settings can put them in any [order], and with [extras] Analysis and Test get buttons of their own
+ * just before More. More opens a grid of the rest of the [more] sections (Analysis and Test unless they're on
+ * the bar, Matches, Versions, Export and Edit as text, less any Settings leaves out), and lights while one of them is open. Holding Deck switches the deck list between cards and a list.
  * Swiping along the bar moves between Add cards and Deck. [tab] and [onSelect] use the editor's tab numbers (0 Deck, 1 Add cards).
  */
 @Composable
@@ -1112,13 +1114,14 @@ private fun BoxScope.EditorNav(
     tab: Int,
     order: EditorBarOrder,
     more: List<EditorMoreItem>,
+    extras: Boolean,
     cardView: Boolean,
     onSelect: (Int) -> Unit,
     onCardView: (Boolean) -> Unit,
 ) {
     var moreOpen by remember { mutableStateOf(false) }
     val currentTab by rememberUpdatedState(tab)
-    val slots = remember(order, more) { barSlots(order, more) }
+    val slots = remember(order, more, extras) { barSlots(order, more, extras) }
     val currentSlots by rememberUpdatedState(slots)
     // Sections with a button of their own leave the More menu.
     val inMenu = more.filter { it.tab !in slots }
