@@ -338,7 +338,7 @@ fun GameButton(
         style == GameButtonStyle.PRIMARY -> { fillTarget = lighten(accent, if (on) 0.1f else 0f); contentTarget = onAccent }
         // A soft fill in the ink colour; hover deepens it.
         style == GameButtonStyle.SECONDARY -> {
-            fillTarget = if (desktopControls) neutralFill(hovered, pressed) else scheme.onSurface.copy(alpha = if (on) 0.12f else if (isTwilight()) 0.07f else 0.10f)
+            fillTarget = if (desktopControls) neutralFill(hovered, pressed) else scheme.onSurface.copy(alpha = if (on) (if (isTwilight()) 0.12f else 0.16f) else if (isTwilight()) 0.07f else 0.115f)
             contentTarget = ink ?: scheme.onSurface
         }
         else -> { fillTarget = accent.copy(alpha = if (on) 0.10f else 0f); contentTarget = accent }
@@ -466,9 +466,9 @@ internal val InsetControlShape = RoundedCornerShape(8.dp)
 fun neutralWash(hovered: Boolean = false, pressed: Boolean = false): Color {
     val dark = isTwilight()
     val alpha = when {
-        pressed -> if (dark) 0.18f else 0.17f
-        hovered -> if (dark) 0.14f else 0.13f
-        else -> if (dark) 0.08f else 0.09f
+        pressed -> if (dark) 0.18f else 0.20f
+        hovered -> if (dark) 0.14f else 0.16f
+        else -> if (dark) 0.08f else 0.115f
     }
     return MaterialTheme.colorScheme.onSurface.copy(alpha = alpha)
 }
@@ -491,7 +491,7 @@ fun PillTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modif
     val onAccent = if (soft) softThumbInk() else OnAccent
     val thumbShape = if (desktopControls) InsetControlShape else LockOnShapes.button
     val thumbRadius = if (desktopControls) 8.dp else 10.dp
-    val trackFill = if (desktopControls) neutralWash() else scheme.onSurface.copy(alpha = if (isTwilight()) 0.09f else 0.11f)
+    val trackFill = if (desktopControls) neutralWash() else scheme.onSurface.copy(alpha = if (isTwilight()) 0.09f else 0.13f)
     val track = if (fill) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState())
     // Where each tab sits in the row, so one teal pill can slide between them (the tabs differ in width).
     // Only the draw reads them, so a resize moves the pill with its tab instead of recomposing the
@@ -1432,7 +1432,7 @@ fun PillChip(
         when {
             selected -> Accent.copy(alpha = if (pressed) 0.24f else if (hovered) 0.18f else 0.13f).compositeOver(base)
             desktopControls -> neutralFill(hovered, pressed)
-            else -> scheme.onSurface.copy(alpha = if (pressed) 0.14f else if (hovered) 0.11f else if (isTwilight()) 0.07f else 0.09f).compositeOver(base)
+            else -> scheme.onSurface.copy(alpha = if (pressed) 0.14f else if (hovered) 0.11f else if (isTwilight()) 0.07f else 0.11f).compositeOver(base)
         },
         motion(Motion.SHORT), label = "chip-fill",
     )
