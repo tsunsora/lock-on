@@ -223,6 +223,7 @@ fun LockOnApp(
     val settings = container.settings
     val themeChoice by settings.theme.collectAsState()
     val motionChoice by settings.motion.collectAsState()
+    val navLabels by settings.navLabels.collectAsState()
     val interfaceSize by settings.size.collectAsState()
     // Open where the person asked to, unless the caller already chose a place.
     remember {
@@ -264,7 +265,7 @@ fun LockOnApp(
             stage.turnTheme { shownDark = useDark; shownLook = look }
         } else { shownDark = useDark; shownLook = look }
     }
-    CompositionLocalProvider(LocalReduceMotion provides reduce, LocalDensity provides density, LocalDialogStage provides stage) {
+    CompositionLocalProvider(LocalReduceMotion provides reduce, LocalDensity provides density, LocalDialogStage provides stage, app.lockon.ui.components.LocalNavLabels provides navLabels) {
     ArtworkProvider(container, artworkDir) {
     LockOnTheme(shownDark, shownLook) {
         val background = MaterialTheme.colorScheme.background
