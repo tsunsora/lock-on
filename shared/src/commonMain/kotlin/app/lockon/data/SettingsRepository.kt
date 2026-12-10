@@ -78,6 +78,7 @@ class SettingsRepository(private val meta: MetaDao) {
     private val _colorStyle = MutableStateFlow(ColorStyle.TONAL_SPOT)
     private val _pureBlack = MutableStateFlow(false)
     private val _themeColor = MutableStateFlow<Int?>(null)
+    private val _syncShown = MutableStateFlow(true)
 
     val theme: StateFlow<ThemeChoice> = _theme.asStateFlow()
     val motion: StateFlow<MotionChoice> = _motion.asStateFlow()
@@ -111,6 +112,11 @@ class SettingsRepository(private val meta: MetaDao) {
      * (Material You colours off, or none on this device); null for Sky and Twilight's own.
      */
     val themeColor: StateFlow<Int?> = _themeColor.asStateFlow()
+    /**
+     * Whether Sync has its own button in the navigation. On unless turned off; when off, Sync still
+     * runs in the background and opens from Settings. Kept per device, like where Lock On was left.
+     */
+    val syncShown: StateFlow<Boolean> = _syncShown.asStateFlow()
 
     suspend fun load() {
         _theme.value = enumOr(meta.get(KEY_THEME), ThemeChoice.SYSTEM)
@@ -128,6 +134,7 @@ class SettingsRepository(private val meta: MetaDao) {
         _colorStyle.value = enumOr(meta.get(KEY_COLOR_STYLE), ColorStyle.TONAL_SPOT)
         _pureBlack.value = meta.get(KEY_PURE_BLACK) == "true"
         _themeColor.value = parseHexRgb(meta.get(KEY_THEME_COLOR))
+        _syncShown.value = meta.get(KEY_SYNC_SHOWN) != "false"
         _moreHidden.value = meta.get(KEY_MORE_HIDDEN).orEmpty().split(',')
             .mapNotNull { name -> EditorMoreItem.entries.firstOrNull { it.name == name } }.toSet()
             .takeIf { it.size < EditorMoreItem.entries.size }.orEmpty()
@@ -170,6 +177,7 @@ class SettingsRepository(private val meta: MetaDao) {
         _themeColor.value = color
         meta.put(MetaEntity(KEY_THEME_COLOR, color?.let(::hexRgb).orEmpty()))
     }
+    suspend fun setSyncShown(on: Boolean) { _syncShown.value = on; meta.put(MetaEntity(KEY_SYNC_SHOWN, on.toString())) }
     suspend fun setAutoDeckColors(on: Boolean) { _autoDeckColors.value = on; meta.put(MetaEntity(KEY_AUTO_DECK_COLORS, on.toString())) }
 
     /** The preferences a device takes on when it's made to match this one. Where Lock On was left and the welcome tour stay per device. */
@@ -224,5 +232,6 @@ class SettingsRepository(private val meta: MetaDao) {
         const val KEY_COLOR_STYLE = "settings.colorStyle"
         const val KEY_PURE_BLACK = "settings.pureBlack"
         const val KEY_THEME_COLOR = "settings.themeColor"
+        const val KEY_SYNC_SHOWN = "settings.syncShown"
     }
 }

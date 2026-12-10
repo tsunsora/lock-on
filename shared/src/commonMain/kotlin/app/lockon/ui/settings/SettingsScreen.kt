@@ -70,6 +70,7 @@ import app.lockon.io.BackupFormat
 import app.lockon.platform.FileBridge
 import app.lockon.platform.isMobile
 import app.lockon.ui.AppState
+import app.lockon.ui.Tab
 import app.lockon.ui.components.Accent
 import app.lockon.ui.components.GameButton
 import app.lockon.ui.components.GameButtonStyle
@@ -126,6 +127,7 @@ fun SettingsScreen(container: AppContainer, state: AppState, files: FileBridge) 
     val editorBar by settings.editorBar.collectAsState()
     val moreHidden by settings.moreHidden.collectAsState()
     val catalogChecks by settings.catalogChecks.collectAsState()
+    val syncShown by settings.syncShown.collectAsState()
     val autoDeckColors by settings.autoDeckColors.collectAsState()
     val deckAsCards by settings.deckAsCards.collectAsState()
     val editorSplit by settings.editorSplit.collectAsState()
@@ -144,6 +146,13 @@ fun SettingsScreen(container: AppContainer, state: AppState, files: FileBridge) 
             SettingsSection("General") {
                 SettingRow("Open on", wideControl = true) {
                     Segmented(StartChoice.entries, start, { it.label }) { scope.launch { settings.setStart(it) } }
+                }
+                // Sync keeps running either way; hidden, this row is the way in.
+                Toggle("Sync button", syncShown, detail = if (syncShown) null else "Sync still runs and opens from here") {
+                    scope.launch { settings.setSyncShown(it) }
+                }
+                if (!syncShown) SettingRow("Sync") {
+                    GameButton("Open", onClick = { state.select(Tab.SYNC) }, style = GameButtonStyle.SECONDARY, compact = true)
                 }
                 SettingRow("Sort cards by") {
                     MenuChip(selected = false, label = { Text(cardSort.label) }) { close ->

@@ -6,7 +6,7 @@ How screens connect, what each one is for, and what you can do there. The rules 
 
 ```mermaid
 flowchart LR
-    subgraph Top["Top level (floating tray on desktop, floating dock on phones)"]
+    subgraph Top["Top level (floating tray on desktop, docked bar on phones)"]
         D[Decks]
         C[Cards]
         S[Sync]
