@@ -21,7 +21,7 @@ import kotlin.math.hypot
 
 /**
  * While [active], a band of light runs round the tile's rim, so a transfer in progress shows on the
- * tile itself and not only in its bar. With reduced motion the rim is lit evenly instead.
+ * tile itself and not only in its bar. The band is solid at its head and fades along its tail. With reduced motion the rim is lit evenly instead.
  */
 fun Modifier.workingRim(active: Boolean, shape: Shape, color: Color? = null): Modifier = if (!active) this else composed {
     val tint = color ?: MaterialTheme.colorScheme.primary
@@ -34,8 +34,9 @@ fun Modifier.workingRim(active: Boolean, shape: Shape, color: Color? = null): Mo
             addOutline(shape.createOutline(Size(size.width - width * 2, size.height - width * 2), layoutDirection, this@drawWithCache))
             translate(Offset(width, width))
         }
+        // Gemini's directional light: a long tail that diffuses behind, and a head that is solid up to a sharp edge.
         val band = Brush.sweepGradient(
-            0f to Color.Transparent, 0.62f to Color.Transparent, 0.86f to tint.copy(alpha = 0.55f), 0.97f to tint, 1f to Color.Transparent,
+            0f to Color.Transparent, 0.45f to Color.Transparent, 0.8f to tint.copy(alpha = 0.4f), 0.985f to tint, 1f to Color.Transparent,
             center = Offset(size.width / 2, size.height / 2),
         )
         val radius = hypot(size.width, size.height) / 2

@@ -420,7 +420,7 @@ fun CardSearchPanel(
             fun Modifier.dealt(): Modifier {
                 val delay = Motion.STAGGER * line++
                 return if (reduce) this else animateEnterExit(
-                    enter = slideInVertically(tween(Motion.LONG, delay, Motion.emphasizedDecelerate)) { -it / 2 } +
+                    enter = slideInVertically(tween(Motion.LONG, delay, Motion.release)) { -it / 2 } +
                         fadeIn(tween(Motion.MEDIUM, delay)),
                     exit = ExitTransition.None,
                 )
@@ -618,7 +618,7 @@ private fun FilterSheet(
                     Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(8.dp)
                         .widthIn(max = 480.dp).fillMaxWidth()
                         .then(if (reduce) Modifier else Modifier.animateEnterExit(
-                            enter = slideInVertically(tween(Motion.LONG, easing = Motion.emphasizedDecelerate)) { it / 2 },
+                            enter = slideInVertically(tween(Motion.LONG, easing = Motion.release)) { it / 2 },
                             exit = slideOutVertically(tween(Motion.MEDIUM, easing = Motion.emphasizedAccelerate)) { it / 2 },
                         ))
                         .clip(LockOnShapes.panel)

@@ -18,7 +18,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.DurationBasedAnimationSpec
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -98,11 +97,22 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import androidx.compose.foundation.interaction.InteractionSource
 import kotlin.time.TimeSource
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionOnScreen
 
 /**
- * The motion system (UX rule V5). Durations and easings follow Material 3's emphasized curves.
- * Motion is quiet: short distances, small scales, no bounce or overshoot, so it confirms a change
- * without drawing the eye away from the cards. Everything here checks [LocalReduceMotion] and
+ * The motion system (UX rule V5). Durations and easings follow Material 3's emphasized curves, with
+ * one more taken from Google's Gemini work: [release], anticipation then release, for things that
+ * travel. Motion starts where the action that caused it did ([TouchOrigin]) and ends where it is
+ * going. It stays quiet: short distances, small scales, no bounce or overshoot, so it confirms a
+ * change without drawing the eye away from the cards. Everything here checks [LocalReduceMotion] and
  * becomes an instant change or a short fade.
  */
 object Motion {
@@ -116,6 +126,51 @@ object Motion {
     val emphasized = CubicBezierEasing(0.2f, 0f, 0f, 1f)
     val emphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
     val emphasizedAccelerate = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
+
+    /**
+     * Anticipation, then release (after Gemini's motion): a short gather at the start, then a decisive
+     * move that settles softly, with no overshoot. For things that travel or open from a point: pages,
+     * dialogs, dealt cards and the sweep of anything that is working.
+     */
+    val release = CubicBezierEasing(0.45f, 0f, 0f, 1f)
+}
+
+/**
+ * Where on screen the last press landed, so what it opens can grow out of that point rather than out
+ * of nowhere (Gemini: every animation has a start that mirrors the action). Pointer presses only:
+ * something opened from the keyboard grows from its own centre. UI thread only.
+ */
+object TouchOrigin {
+    private var position: Offset = Offset.Unspecified
+    private var at = TimeSource.Monotonic.markNow()
+
+    internal fun record(onScreen: Offset) {
+        if (!onScreen.isSpecified) return
+        position = onScreen
+        at = TimeSource.Monotonic.markNow()
+    }
+
+    /** The last press, if it was recent enough to have caused what is opening now. */
+    fun fresh(): Offset? = position.takeIf { it.isSpecified && at.elapsedNow().inWholeMilliseconds < 700 }
+}
+
+/**
+ * Notes every press inside this, without taking it, for [TouchOrigin]. Put it once on the root of each
+ * window's content.
+ */
+fun Modifier.recordTouchOrigin(): Modifier = composed {
+    val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    onPlaced { coordinates[0] = it }.pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.type != PointerEventType.Press) continue
+                val at = event.changes.firstOrNull()?.position ?: continue
+                val placed = coordinates[0]?.takeIf { it.isAttached } ?: continue
+                TouchOrigin.record(placed.localToScreen(at))
+            }
+        }
+    }
 }
 
 /** True when the system asks for less motion (Android's "Remove animations"). */
@@ -250,7 +305,7 @@ fun LockIndicator(locked: Boolean, modifier: Modifier = Modifier, size: Dp = 40.
     LaunchedEffect(locked) {
         val target = if (locked) 1f else 0f
         if (reduce) progress.snapTo(target)
-        else progress.animateTo(target, tween(if (locked) Motion.SIGNATURE else Motion.MEDIUM, easing = Motion.emphasized))
+        else progress.animateTo(target, tween(if (locked) Motion.SIGNATURE else Motion.MEDIUM, easing = if (locked) Motion.release else Motion.emphasized))
     }
     val idle = MaterialTheme.colorScheme.outline
     Canvas(modifier.size(size)) {
@@ -278,18 +333,32 @@ fun LockIndicator(locked: Boolean, modifier: Modifier = Modifier, size: Dp = 40.
     }
 }
 
-/** A reticle that sweeps while work is in progress; used instead of a plain spinner. */
+/**
+ * A reticle that sweeps while work is in progress; used instead of a plain spinner. Its arc is
+ * Gemini's directional gradient, sharp and solid at the head and fading out along the tail, and it
+ * turns with [Motion.release], gathering at the top of each turn and then letting go.
+ */
 @Composable
 fun ReticleSpinner(modifier: Modifier = Modifier, size: Dp = 20.dp, color: Color = MaterialTheme.colorScheme.primary) {
     // Read only while drawing, so each frame redraws the reticle without recomposing it.
-    val angle = loopingFloat(0f, 360f, tween(1100, easing = LinearEasing), "spinner")
+    val turn = loopingFloat(0f, 360f, tween(1200, easing = Motion.release), "spinner")
     Canvas(modifier.size(size)) {
-        val angle = angle?.value ?: 0f
+        val angle = turn?.value ?: 0f
         val stroke = this.size.minDimension * 0.12f
         val inset = stroke / 2
-        drawCircle(color.copy(alpha = 0.25f), radius = this.size.minDimension / 2 - inset, style = Stroke(stroke))
-        drawArc(color, startAngle = angle, sweepAngle = 90f, useCenter = false,
-            topLeft = Offset(inset, inset), size = Size(this.size.width - stroke, this.size.height - stroke), style = Stroke(stroke, cap = StrokeCap.Round))
+        val sweep = 150f
+        val head = sweep / 360f
+        drawCircle(color.copy(alpha = 0.16f), radius = this.size.minDimension / 2 - inset, style = Stroke(stroke))
+        rotate(angle, pivot = center) {
+            // The brush turns with the arc: clear at the tail (0°), solid at the head, and clear again
+            // just past the head's round cap so the tail's cap doesn't show.
+            val comet = Brush.sweepGradient(
+                0f to color.copy(alpha = 0f), head * 0.55f to color.copy(alpha = 0.45f), head to color,
+                (head + 0.04f) to color, 1f to color.copy(alpha = 0f), center = center,
+            )
+            drawArc(comet, startAngle = 0f, sweepAngle = sweep, useCenter = false,
+                topLeft = Offset(inset, inset), size = Size(this.size.width - stroke, this.size.height - stroke), style = Stroke(stroke, cap = StrokeCap.Round))
+        }
         drawCircle(color, radius = stroke * 0.8f)
     }
 }
@@ -401,7 +470,7 @@ fun Modifier.dealIn(key: Any, index: Int): Modifier = composed {
     LaunchedEffect(key) {
         // The stagger is the tween's own delay, timed by the frame clock. A separate delay() can
         // resume on another thread and deadlock against the renderer's frame lock.
-        if (!reduce) progress.animateTo(1f, tween(Motion.LONG, index * Motion.STAGGER, Motion.emphasizedDecelerate))
+        if (!reduce) progress.animateTo(1f, tween(Motion.LONG, index * Motion.STAGGER, Motion.release))
     }
     graphicsLayer {
         val p = progress.value
@@ -415,10 +484,12 @@ fun Modifier.dealIn(key: Any, index: Int): Modifier = composed {
  * Read it in [arrive] (the draw phase), so the arrival never recomposes the dialog.
  */
 @Composable
-fun rememberArrival(durationMillis: Int = Motion.MEDIUM): State<Float> {
+fun rememberArrival(durationMillis: Int = Motion.LONG): State<Float> {
     val reduce = LocalReduceMotion.current
     val progress = remember { Animatable(if (reduce) 1f else 0f) }
-    LaunchedEffect(Unit) { if (!reduce) progress.animateTo(1f, tween(durationMillis, easing = Motion.emphasizedDecelerate)) }
+    // Small, quick things like menus answer at once; anything longer gathers, then releases.
+    val easing = if (durationMillis < Motion.MEDIUM) Motion.emphasizedDecelerate else Motion.release
+    LaunchedEffect(Unit) { if (!reduce) progress.animateTo(1f, tween(durationMillis, easing = easing)) }
     return progress.asState()
 }
 
@@ -523,12 +594,31 @@ fun <T> FadeSwap(
     ) { content(it) }
 }
 
-/** Fades in and grows from just under its size as [progress] runs, so a panel arrives rather than appears. */
-fun Modifier.arrive(progress: State<Float>, from: Float = 0.94f): Modifier = graphicsLayer {
-    val p = progress.value
-    alpha = p
-    val s = from + (1f - from) * p
-    scaleX = s; scaleY = s
+/**
+ * Fades in and grows from just under its size as [progress] runs, so a panel arrives rather than
+ * appears. When a press has just opened it, it grows out of the point that was pressed (clamped to its
+ * own edges) and from a little further, so the motion starts where the hand did. Otherwise it grows
+ * from its centre.
+ */
+fun Modifier.arrive(progress: State<Float>, from: Float = 0.94f): Modifier = composed {
+    // Taken once, as it opens: a press inside it later must not move where it came from.
+    val origin = remember { TouchOrigin.fresh() }
+    val pivot = remember { mutableStateOf(TransformOrigin.Center) }
+    val start = if (origin != null) minOf(from, 0.9f) else from
+    (if (origin == null) this else onPlaced { placed ->
+        val at = placed.positionOnScreen()
+        val w = placed.size.width.toFloat()
+        val h = placed.size.height.toFloat()
+        if (at.isSpecified && w > 0f && h > 0f) {
+            pivot.value = TransformOrigin(((origin.x - at.x) / w).coerceIn(0f, 1f), ((origin.y - at.y) / h).coerceIn(0f, 1f))
+        }
+    }).graphicsLayer {
+        val p = progress.value
+        alpha = p
+        val s = start + (1f - start) * p
+        scaleX = s; scaleY = s
+        transformOrigin = pivot.value
+    }
 }
 
 private fun lerp(a: Color, b: Color, t: Float) = Color(

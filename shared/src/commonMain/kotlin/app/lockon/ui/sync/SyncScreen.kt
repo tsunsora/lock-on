@@ -21,7 +21,6 @@ import app.lockon.ui.components.arrive
 import app.lockon.ui.components.onDialogStage
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -137,6 +136,8 @@ import app.lockon.ui.components.PillSearchField
 import app.lockon.ui.components.PillTabs
 import app.lockon.ui.components.QrCodeView
 import app.lockon.ui.components.ReticleSpinner
+import app.lockon.ui.components.ListeningRipples
+import app.lockon.ui.components.cometBrush
 import app.lockon.ui.components.SectionHeader
 import app.lockon.ui.components.VerticalScrollBar
 import app.lockon.ui.components.glass
@@ -1050,6 +1051,8 @@ private fun SearchingCard() {
     Column(Modifier.fillMaxWidth().deviceRow()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 80.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)), contentAlignment = Alignment.Center) {
+                // Listening: waves ripple out from the reticle while the search runs.
+                ListeningRipples(Modifier.matchParentSize())
                 ReticleSpinner(size = 22.dp, color = MaterialTheme.colorScheme.outline)
             }
             Spacer(Modifier.width(16.dp))
@@ -1183,7 +1186,9 @@ internal fun TransferBar(fraction: Float?, tone: BarTone, modifier: Modifier = M
     }
     val filled by animateFloatAsState(fraction ?: 0f, motion(Motion.LONG), label = "transfer")
     // Read only while drawing, so the sweep redraws the bar without recomposing it.
-    val sweep = if (fraction != null) null else loopingFloat(0f, 1f, tween(1300, easing = FastOutSlowInEasing), "transfer-sweep")
+    val sweep = if (fraction != null) null else loopingFloat(0f, 1f, tween(1300, easing = Motion.release), "transfer-sweep")
+    // While working, the light has a direction: solid at the leading edge and fading behind it (UX rule V5).
+    val working = shownTone == BarTone.WORKING
     Canvas(
         Modifier.fillMaxWidth().height(if (flat) 8.dp else 6.dp).clip(LockOnShapes.button).semantics {
             progressBarRangeInfo = if (fraction == null) ProgressBarRangeInfo.Indeterminate else ProgressBarRangeInfo(fraction, 0f..1f)
@@ -1192,12 +1197,16 @@ internal fun TransferBar(fraction: Float?, tone: BarTone, modifier: Modifier = M
         val r = CornerRadius(size.height / 2)
         drawRoundRect(track, cornerRadius = r)
         when {
-            fraction != null -> if (filled > 0f) drawRoundRect(fill, size = Size(size.width * filled, size.height), cornerRadius = r)
+            fraction != null -> if (filled > 0f) {
+                val width = size.width * filled
+                drawRoundRect(if (working) cometBrush(accent, 0f, width, tail = 0.5f) else fill, size = Size(width, size.height), cornerRadius = r)
+            }
             sweep == null -> drawRoundRect(fill, size = Size(size.width / 2, size.height), cornerRadius = r, alpha = 0.6f)
             else -> {
-                val segment = size.width * 0.35f
+                val segment = size.width * 0.45f
                 val x = -segment + (size.width + segment) * sweep.value
-                drawRoundRect(fill, topLeft = Offset(x, 0f), size = Size(segment, size.height), cornerRadius = r)
+                drawRoundRect(if (working) cometBrush(accent, x, x + segment, tail = 0f) else fill,
+                    topLeft = Offset(x, 0f), size = Size(segment, size.height), cornerRadius = r)
             }
         }
     }
@@ -1210,7 +1219,7 @@ private fun DoneBadge(modifier: Modifier = Modifier, size: Dp = 20.dp) {
     val reduce = LocalReduceMotion.current
     val scale = remember { Animatable(if (reduce) 1f else 0f) }
     // Settles in without overshoot (UX rule V5: no bounce); with reduced motion it is simply there.
-    LaunchedEffect(Unit) { if (!reduce) scale.animateTo(1f, tween(Motion.MEDIUM, easing = Motion.emphasizedDecelerate)) }
+    LaunchedEffect(Unit) { if (!reduce) scale.animateTo(1f, tween(Motion.MEDIUM, easing = Motion.release)) }
     val from = 0.6f
     val shown = remember { derivedStateOf { from + (1f - from) * scale.value } }
     Box(

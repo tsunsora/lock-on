@@ -47,6 +47,8 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import kotlinx.coroutines.launch
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 
 /** Names used around the app for the outline icons. */
 object Glyphs {
@@ -86,21 +88,29 @@ fun StateTag(legal: Boolean, review: Boolean = false, modifier: Modifier = Modif
 /**
  * The deck editor's state tag, and the Lock On moment (UX rule V5). When [legal] turns true the tag
  * turns over to Legal, its check draws in, and its edge and fill warm to gold for a moment, then
- * settle back to the quiet tag. Only this small tag lights, beside the gauge that has just turned
- * gold, so the change is clear without anything sweeping across the screen. It plays only on the
- * change, never when a legal deck opens; with reduced motion the tag simply changes.
+ * settle back to the quiet tag. As it lights, a soft gold bloom gathers at the check and is released
+ * outward, fading as it goes (after Gemini's "anticipation, then release"). Only this small tag lights,
+ * beside the gauge that has just turned gold, so the change is clear without anything sweeping across
+ * the screen. It plays only on the change, never when a legal deck opens; with reduced motion the tag
+ * simply changes.
  */
 @Composable
 fun LegalStamp(legal: Boolean, modifier: Modifier = Modifier) {
     val reduce = LocalReduceMotion.current
     val warmth = remember { Animatable(0f) }
     val check = remember { Animatable(1f) }
+    val bloom = remember { Animatable(0f) }
     var last by remember { mutableStateOf(legal) }
     LaunchedEffect(legal) {
         val became = legal && !last
         last = legal
-        if (!became || reduce) { warmth.snapTo(0f); check.snapTo(1f); return@LaunchedEffect }
+        if (!became || reduce) { warmth.snapTo(0f); check.snapTo(1f); bloom.snapTo(0f); return@LaunchedEffect }
         check.snapTo(0f)
+        bloom.snapTo(0f)
+        launch {
+            bloom.animateTo(1f, tween(Motion.SIGNATURE + Motion.LONG, easing = Motion.release))
+            bloom.snapTo(0f)
+        }
         // The waits sit inside the animations, so everything runs on the frame clock.
         launch { check.animateTo(1f, tween(Motion.LONG, delayMillis = Motion.SHORT, easing = Motion.emphasizedDecelerate)) }
         warmth.animateTo(1f, tween(Motion.MEDIUM, easing = Motion.emphasizedDecelerate))
@@ -112,6 +122,20 @@ fun LegalStamp(legal: Boolean, modifier: Modifier = Modifier) {
     // Fades through rather than across, so Draft and Legal never show on top of each other, while
     // the tag's shape grows to fit the new word.
     AnimatedContent(legal, modifier.drawWithContent {
+        val b = bloom.value
+        if (b > 0f && b < 1f) {
+            // Out from the check, past the tag's own edges: diffused inside, sharpest at its rim.
+            val from = Offset(size.height / 2 + 4.dp.toPx(), size.height / 2)
+            val radius = (size.height * 0.6f + size.width * 1.1f * b).coerceAtLeast(1f)
+            val strength = 0.38f * (1f - b)
+            drawCircle(
+                Brush.radialGradient(
+                    0f to gold.copy(alpha = strength * 0.35f), 0.85f to gold.copy(alpha = strength),
+                    1f to gold.copy(alpha = 0f), center = from, radius = radius,
+                ),
+                radius = radius, center = from,
+            )
+        }
         val w = warmth.value
         if (w > 0f) {
             val outline = shape.createOutline(size, layoutDirection, this)

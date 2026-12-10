@@ -552,8 +552,9 @@ fun PillTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modif
 }
 
 /**
- * A deck gauge (UX rule I1): label, count over limit, and a rounded bar. Teal while filling, gold
- * when exactly full, red when over. The colour and the number say it; nothing is drawn on the bar.
+ * A deck gauge (UX rule I1): label, count over limit, and a rounded bar. Teal while filling, with
+ * its leading edge strongest, gold when exactly full, red when over. The colour and the number say
+ * it; nothing is drawn on the bar.
  */
 @Composable
 fun ProgressGauge(label: String, count: Int, limit: Int, modifier: Modifier = Modifier, compact: Boolean = false, hold: Boolean = false, inline: Boolean = false, numberLast: Boolean = false, numberSlot: Dp? = null) {
@@ -592,6 +593,9 @@ fun ProgressGauge(label: String, count: Int, limit: Int, modifier: Modifier = Mo
             drawRoundRect(track, cornerRadius = r)
             if (fraction > 0f) {
                 val bar = Size(size.width * fraction, size.height)
+                // While filling, the fill is a directional gradient, solid at its leading edge and softer
+                // behind it, so it reads as heading for the limit (UX rule V5, working light).
+                val fillingBrush = if (hold) fillingBrush else cometBrush(accent, 0f, bar.width, tail = 0.55f)
                 // The next state's fill is laid over the last one as the tone moves between them.
                 when {
                     tone <= 0f -> drawRoundRect(fillingBrush, size = bar, cornerRadius = r)
@@ -1119,8 +1123,8 @@ fun GameDialog(
     val scheme = MaterialTheme.colorScheme
     // The card fades in and grows from just under its size, so a dialog arrives rather than appears.
     val shown = remember { MutableTransitionState(false) }.apply { targetState = true }
-    val appear by rememberTransition(shown, label = "dialog").animateFloat(
-        { if (LocalReduceMotion.current) snap() else tween(Motion.MEDIUM, easing = Motion.emphasizedDecelerate) }, label = "dialog-in",
+    val appear = rememberTransition(shown, label = "dialog").animateFloat(
+        { if (LocalReduceMotion.current) snap() else tween(Motion.LONG, easing = Motion.release) }, label = "dialog-in",
     ) { if (it) 1f else 0f }
     AlertDialog(
         onDismissRequest = onDismissRequest,
@@ -1131,7 +1135,8 @@ fun GameDialog(
         dismissButton = dismissButton,
         properties = app.lockon.platform.plainDialogProperties(),
         modifier = modifier
-            .graphicsLayer { alpha = appear; val s = 0.94f + 0.06f * appear; scaleX = s; scaleY = s }
+            // Grows out of the button that opened it, when a press did.
+            .arrive(appear)
             .onDialogStage()
             .glassFrame(MaterialTheme.shapes.extraLarge),
         containerColor = if (isTwilight()) scheme.surfaceContainerHigh else scheme.surfaceContainerLowest,
