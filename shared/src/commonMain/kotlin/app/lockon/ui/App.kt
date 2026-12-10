@@ -826,10 +826,10 @@ private val NamePlate = RoundedCornerShape(18.dp)
 internal fun BrandTile(size: Dp) {
     val shape = RoundedCornerShape(size * 0.3f)
     Box(
-        // The app icon's cobalt blue and white, whatever the accent (UX rule V7).
+        // The app icon's white and cobalt blue, whatever the accent (UX rule V7).
         Modifier.size(size).clip(shape).background(AppIconTile),
         contentAlignment = Alignment.Center,
-    ) { LockOnMark(size = size * 0.6f, reticleColor = AppIconMark) }
+    ) { LockOnMark(size = size * 0.52f, reticleColor = AppIconMark) }
 }
 
 /** The logo tile in the header. As [turn] goes to 1 the mark spins away and a back arrow spins in where it was. */
@@ -854,7 +854,7 @@ private fun LevelBadge(turn: Float, ring: Color, hovered: Boolean, pressed: Bool
         contentAlignment = Alignment.Center,
     ) {
         if (brand) LockOnMark(
-            size = size * 0.64f, reticleColor = ink,
+            size = size * 0.56f, reticleColor = ink,
             modifier = Modifier.graphicsLayer { alpha = 1f - turn; rotationZ = turn * 90f; scaleX = 1f - turn * 0.4f; scaleY = 1f - turn * 0.4f },
         )
         Icon(

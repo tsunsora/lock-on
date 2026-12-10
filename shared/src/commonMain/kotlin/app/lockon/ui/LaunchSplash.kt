@@ -20,8 +20,8 @@ import app.lockon.ui.components.LockOnMark
 import app.lockon.ui.theme.LocalTones
 
 /**
- * The launch screen, drawn the way Android's own splash screen draws Lock On: the app icon, its white
- * mark on a cobalt blue disc, centred on the app's own ground, and nothing else. It covers the app while
+ * The launch screen, drawn the way Android's own splash screen draws Lock On: the app icon, its cobalt blue
+ * mark on a white disc, centred on the app's own ground, and nothing else. It covers the app while
  * the screens underneath fill in, then fades. Nothing in it moves, so the frames the screens building
  * underneath hold up never show. On Android 12 and later the system's own splash usually stays up
  * instead (MainActivity), and this shows only where there is none.
@@ -38,10 +38,10 @@ fun LaunchSplash(modifier: Modifier = Modifier, trailing: (@Composable () -> Uni
             .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() } },
     ) {
         // Android's sizes for an icon with a background: a 160dp disc, and the icon's 108-unit grid
-        // drawn 240dp across, which with the icon's own 0.75 scale puts the mark on a 180dp grid, a
-        // little wider than the disc it sits in.
+        // drawn 240dp across, which with the icon's own 0.65 scale puts the mark on a 156dp grid, a
+        // little narrower than the disc it sits in.
         Box(Modifier.align(Alignment.Center).size(160.dp).clip(CircleShape).background(AppIconTile), contentAlignment = Alignment.Center) {
-            LockOnMark(Modifier.requiredSize(180.dp), size = 180.dp, reticleColor = AppIconMark)
+            LockOnMark(Modifier.requiredSize(156.dp), size = 156.dp, reticleColor = AppIconMark)
         }
         trailing?.let { Box(Modifier.align(Alignment.TopEnd).padding(12.dp)) { it() } }
     }
@@ -51,7 +51,7 @@ fun LaunchSplash(modifier: Modifier = Modifier, trailing: (@Composable () -> Uni
 @Composable
 fun launchSplashColor(): Color = LocalTones.current.sky[1]
 
-/** The app icon's tile: one cobalt blue, in either theme, as in the launcher (ic_launcher_background). */
-internal val AppIconTile = Color(0xFF2F5FD0)
-/** The mark on the app icon: white (ic_launcher_foreground). */
-internal val AppIconMark = Color.White
+/** The app icon's tile: white, in either theme, as in the launcher (ic_launcher_background). */
+internal val AppIconTile = Color.White
+/** The mark on the app icon: cobalt blue (ic_launcher_foreground). */
+internal val AppIconMark = Color(0xFF2F5FD0)
