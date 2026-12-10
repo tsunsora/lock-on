@@ -84,7 +84,7 @@ fun CardBrowserScreen(container: AppContainer, state: AppState, wide: Boolean = 
             val reduce = app.lockon.ui.components.LocalReduceMotion.current
             AnimatedVisibility(
                 wide && detailsOpen,
-                enter = if (reduce) fadeIn(tween(90)) else fadeIn(tween(Motion.MEDIUM)) + slideInHorizontally(tween(Motion.MEDIUM, easing = Motion.emphasizedDecelerate)) { it / 24 },
+                enter = if (reduce) fadeIn(tween(90)) else fadeIn(tween(Motion.MEDIUM)) + slideInHorizontally(tween(Motion.MEDIUM, easing = Motion.release)) { it / 24 },
                 exit = if (reduce) fadeOut(tween(90)) else fadeOut(tween(Motion.SHORT)) + slideOutHorizontally(tween(Motion.SHORT, easing = Motion.emphasizedAccelerate)) { it / 24 },
             ) {
                 // The details panel stays while cards are picked, so the grid never changes width under the pointer.

@@ -131,6 +131,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import app.lockon.ui.components.LocalReduceMotion
 import app.lockon.ui.components.Motion
+import app.lockon.ui.components.TouchOrigin
+import app.lockon.ui.components.recordTouchOrigin
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import app.lockon.ui.components.LocalArtwork
 import app.lockon.ui.components.ArtworkLoads
 import app.lockon.ui.components.LockOnMark
@@ -332,7 +339,8 @@ fun LockOnApp(
             }
         }
 
-        Box(Modifier.fillMaxSize()) {
+        // Every press is noted on its way down, so what it opens can grow out of it (UX rule V5).
+        Box(Modifier.fillMaxSize().recordTouchOrigin()) {
         BoxWithConstraints(
             Modifier.fillMaxSize()
                 // Desktop shortcuts (UX rule R2): Ctrl+F searches cards, Esc goes back.
@@ -431,7 +439,7 @@ fun LockOnApp(
                             transitionSpec = {
                                 val dir = if (targetState != null) 1 else -1
                                 if (reduce) fadeIn(tween(90)) togetherWith fadeOut(tween(90))
-                                else (slideInHorizontally(tween(Motion.LONG, easing = Motion.emphasizedDecelerate)) { dir * it / 20 } +
+                                else (slideInHorizontally(tween(Motion.LONG, easing = Motion.release)) { dir * it / 20 } +
                                     fadeIn(tween(Motion.MEDIUM, delayMillis = Motion.SHORT / 2))) togetherWith
                                     (slideOutHorizontally(tween(Motion.SHORT, easing = Motion.emphasizedAccelerate)) { -dir * it / 30 } +
                                         fadeOut(tween(Motion.SHORT)))
@@ -453,7 +461,7 @@ fun LockOnApp(
                         androidx.compose.animation.AnimatedVisibility(
                             visible = state.current == null,
                             modifier = Modifier.align(Alignment.BottomCenter),
-                            enter = if (reduce) fadeIn(tween(90)) else fadeIn(tween(Motion.MEDIUM)) + slideInVertically(tween(Motion.MEDIUM, easing = Motion.emphasizedDecelerate)) { it / 4 },
+                            enter = if (reduce) fadeIn(tween(90)) else fadeIn(tween(Motion.MEDIUM)) + slideInVertically(tween(Motion.MEDIUM, easing = Motion.release)) { it / 4 },
                             exit = if (reduce) fadeOut(tween(90)) else fadeOut(tween(Motion.MEDIUM)) + slideOutVertically(tween(Motion.MEDIUM, easing = Motion.emphasizedAccelerate)) { it / 4 },
                         ) {
                             Box(Modifier.fillMaxWidth()) {
@@ -537,15 +545,20 @@ private const val KeptDeckLimit = 4
 @Composable
 private fun <K : Any> KeptScreens(keys: List<K>, shown: K?, booted: Boolean, warmed: List<Any>, warmSettled: State<Boolean>, slide: Boolean = false, content: @Composable (K) -> Unit) {
     val reduce = LocalReduceMotion.current
-    val (shows, laidOut) = keys.map { k ->
+    // Where on screen the press that showed each screen landed, if one did: a sliding screen opens out
+    // of that point and goes back into it (Gemini: motion starts where the hand did and ends there).
+    val origins = keys.map { k -> key(k) { remember { arrayOfNulls<Offset>(1) } } }
+    val (shows, laidOut) = keys.mapIndexed { i, k ->
         key(k) {
             val show = remember { Animatable(0f) }
+            val origin = origins[i]
             LaunchedEffect(k == shown, reduce) {
+                if (k == shown) origin[0] = TouchOrigin.fresh()
                 show.animateTo(
                     if (k == shown) 1f else 0f,
                     when {
                         reduce -> tween(90)
-                        k == shown -> tween(Motion.MEDIUM, delayMillis = Motion.SHORT / 2)
+                        k == shown -> tween(Motion.LONG, delayMillis = Motion.SHORT / 2, easing = Motion.release)
                         else -> tween(Motion.SHORT)
                     },
                 )
@@ -559,6 +572,8 @@ private fun <K : Any> KeptScreens(keys: List<K>, shown: K?, booted: Boolean, war
             show to remember { derivedStateOf { chosen.value || show.value > 0f } }
         }
     }.unzip()
+    // Not state: read only while drawing, by which time each screen has been placed.
+    val placed = remember { HashMap<Any, LayoutCoordinates>() }
     Layout(
         content = {
             keys.forEachIndexed { i, k ->
@@ -570,9 +585,18 @@ private fun <K : Any> KeptScreens(keys: List<K>, shown: K?, booted: Boolean, war
                         // layer itself made Compose work out where everything in the screen now was, on
                         // every frame of the slide. The layer beneath keeps the screen's own drawing as it
                         // is, so a frame of the slide draws that picture again a little further along.
-                        if (slide) Modifier.drawWithContent {
-                            val dx = (1f - shownBy()) * size.width / 20f
-                            if (dx == 0f) drawContent() else translate(left = dx) { this@drawWithContent.drawContent() }
+                        // Opened by a press, it grows out of the point pressed instead, the same way.
+                        if (slide) Modifier.onPlaced { placed[k] = it }.drawWithContent {
+                            val p = shownBy()
+                            val from = if (p < 1f) origins[i][0]?.let { o -> placed[k]?.takeIf { it.isAttached }?.screenToLocal(o) } else null
+                            when {
+                                p >= 1f -> drawContent()
+                                from != null && from.isSpecified -> {
+                                    val s = 0.92f + 0.08f * p
+                                    scale(s, s, pivot = from) { this@drawWithContent.drawContent() }
+                                }
+                                else -> translate(left = (1f - p) * size.width / 20f) { this@drawWithContent.drawContent() }
+                            }
                         }.graphicsLayer { } else Modifier,
                     )) {
                         if (booted || k in warmed) CompositionLocalProvider(LocalScreenShown provides (k == shown)) { content(k) }
