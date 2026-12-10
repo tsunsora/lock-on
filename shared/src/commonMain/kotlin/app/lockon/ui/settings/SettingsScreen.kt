@@ -129,6 +129,7 @@ fun SettingsScreen(container: AppContainer, state: AppState, files: FileBridge) 
     val catalogChecks by settings.catalogChecks.collectAsState()
     val syncShown by settings.syncShown.collectAsState()
     val navLabels by settings.navLabels.collectAsState()
+    val barExtras by settings.barExtras.collectAsState()
     val autoDeckColors by settings.autoDeckColors.collectAsState()
     val deckAsCards by settings.deckAsCards.collectAsState()
     val editorSplit by settings.editorSplit.collectAsState()
@@ -231,6 +232,9 @@ fun SettingsScreen(container: AppContainer, state: AppState, files: FileBridge) 
                                 })
                             }
                         }
+                    }
+                    Toggle("Analysis and Test on the bar", barExtras, detail = if (barExtras) "Buttons of their own beside More" else "In the More menu") {
+                        scope.launch { settings.setBarExtras(it) }
                     }
                     MoreMenuChoice(moreHidden) { item, shown ->
                         scope.launch {

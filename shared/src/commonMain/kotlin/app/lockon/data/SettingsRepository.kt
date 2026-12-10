@@ -86,6 +86,7 @@ class SettingsRepository(private val meta: MetaDao) {
     private val _themeColor = MutableStateFlow<Int?>(DEFAULT_THEME_COLOR)
     private val _syncShown = MutableStateFlow(true)
     private val _navLabels = MutableStateFlow(true)
+    private val _barExtras = MutableStateFlow(false)
 
     val theme: StateFlow<ThemeChoice> = _theme.asStateFlow()
     val motion: StateFlow<MotionChoice> = _motion.asStateFlow()
@@ -127,6 +128,11 @@ class SettingsRepository(private val meta: MetaDao) {
     val syncShown: StateFlow<Boolean> = _syncShown.asStateFlow()
     /** Whether the phone's bottom bar shows a label under each icon. On unless turned off; off, the bar is shorter. Per device. */
     val navLabels: StateFlow<Boolean> = _navLabels.asStateFlow()
+    /**
+     * Whether Analysis and Test get buttons of their own on the phone editor's bar, beside More. Off unless
+     * turned on: they sit in the More menu with the other sections, so the bar keeps three buttons.
+     */
+    val barExtras: StateFlow<Boolean> = _barExtras.asStateFlow()
 
     suspend fun load() {
         _theme.value = enumOr(meta.get(KEY_THEME), ThemeChoice.SYSTEM)
@@ -146,6 +152,7 @@ class SettingsRepository(private val meta: MetaDao) {
         _themeColor.value = meta.get(KEY_THEME_COLOR).let { if (it == null) DEFAULT_THEME_COLOR else parseHexRgb(it) }
         _syncShown.value = meta.get(KEY_SYNC_SHOWN) != "false"
         _navLabels.value = meta.get(KEY_NAV_LABELS) != "false"
+        _barExtras.value = meta.get(KEY_BAR_EXTRAS) == "true"
         _moreHidden.value = meta.get(KEY_MORE_HIDDEN).orEmpty().split(',')
             .mapNotNull { name -> EditorMoreItem.entries.firstOrNull { it.name == name } }.toSet()
             .takeIf { it.size < EditorMoreItem.entries.size }.orEmpty()
@@ -188,6 +195,7 @@ class SettingsRepository(private val meta: MetaDao) {
         _themeColor.value = color
         meta.put(MetaEntity(KEY_THEME_COLOR, color?.let(::hexRgb).orEmpty()))
     }
+    suspend fun setBarExtras(on: Boolean) { _barExtras.value = on; meta.put(MetaEntity(KEY_BAR_EXTRAS, on.toString())) }
     suspend fun setNavLabels(on: Boolean) { _navLabels.value = on; meta.put(MetaEntity(KEY_NAV_LABELS, on.toString())) }
     suspend fun setSyncShown(on: Boolean) { _syncShown.value = on; meta.put(MetaEntity(KEY_SYNC_SHOWN, on.toString())) }
     suspend fun setAutoDeckColors(on: Boolean) { _autoDeckColors.value = on; meta.put(MetaEntity(KEY_AUTO_DECK_COLORS, on.toString())) }
@@ -246,5 +254,6 @@ class SettingsRepository(private val meta: MetaDao) {
         const val KEY_THEME_COLOR = "settings.themeColor"
         const val KEY_SYNC_SHOWN = "settings.syncShown"
         const val KEY_NAV_LABELS = "settings.navLabels"
+        const val KEY_BAR_EXTRAS = "settings.editorBarExtras"
     }
 }
