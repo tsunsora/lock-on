@@ -400,7 +400,11 @@ fun LockOnApp(
                 // Desktop navigation floats over each screen's header (below); phones keep it docked at the
                 // bottom, in thumb reach (UX rule N5).
                 // Screens clear the status bar themselves, so the deck banner's art can reach under it.
-                contentWindowInsets = ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+                // Below 840 dp the bottom bar clears the gesture area itself, its surface running on under it,
+                // and screens keep clear of both through LocalNavClearance; padding here too left a black strip under the bar.
+                contentWindowInsets = ScaffoldDefaults.contentWindowInsets.only(
+                    if (wide) WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom else WindowInsetsSides.Horizontal,
+                ),
             ) { padding ->
                 Row(Modifier.fillMaxSize().padding(padding)) {
                     Box(Modifier.fillMaxSize()) {
@@ -455,7 +459,9 @@ fun LockOnApp(
                             },
                             label = "conflict",
                         ) { conflict ->
-                            if (conflict != null) Box(Modifier.windowInsetsPadding(statusBarInsets).padding(top = LocalTopBand.current.height)) {
+                            // No bottom bar shows here, so on phones it keeps clear of the gesture area itself.
+                            if (conflict != null) Box(Modifier.windowInsetsPadding(statusBarInsets).padding(top = LocalTopBand.current.height)
+                                .then(if (wide) Modifier else Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)))) {
                                 ConflictScreen(container, state, conflict.deckId, wide)
                             }
                         }

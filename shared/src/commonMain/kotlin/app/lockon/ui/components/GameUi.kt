@@ -1518,8 +1518,8 @@ val PillNavHeight = 60.dp
  */
 val LocalChromeHeight = compositionLocalOf { PillNavHeight }
 
-/** The docked phone bar's height, above the system's gesture area: a slim bar of icons, as Metrolist's. */
-val DockedNavHeight = 56.dp
+/** The docked phone bar's height, above the system's gesture area: room for the plate and a label under it. */
+val DockedNavHeight = 64.dp
 
 /**
  * The room to leave under content for the nav bar: on phones the docked bar and the gesture area under
@@ -1557,8 +1557,8 @@ fun PillNavBar(
     /** Labels under icons, every item an equal share: the phone's floating bar. */
     stacked: Boolean = false,
     /**
-     * Phones: a slim bar docked flush to the bottom edge, icons only on the travelling plate, on a solid
-     * surface with no shadow or rounding (after Metrolist's bar). Implies [stacked]'s layout and motion.
+     * Phones: a bar docked flush to the bottom edge, labels under the icons and the travelling plate, on a
+     * solid surface with no shadow or rounding (after Metrolist's bar). Implies [stacked]'s layout and motion.
      */
     docked: Boolean = false,
 ) {
@@ -1661,9 +1661,8 @@ fun PillNavBar(
                             Box(Modifier.size(iconSize), contentAlignment = Alignment.Center) { item.icon() }
                         }
                     }
-                    // Docked, the bar shows icons only, as Metrolist's slim bar does; each still says its name to screen readers.
-                    if (!docked) Text(item.label, style = MaterialTheme.typography.labelSmall, color = labelInk, maxLines = 1, softWrap = false,
-                        overflow = TextOverflow.Visible, modifier = Modifier.padding(top = 2.dp).clearAndSetSemantics {})
+                    Text(item.label, style = MaterialTheme.typography.labelSmall, color = labelInk, maxLines = 1, softWrap = false,
+                        overflow = TextOverflow.Visible, modifier = Modifier.padding(top = if (docked) 4.dp else 2.dp).clearAndSetSemantics {})
                 }
             }
         } else items.forEachIndexed { i, item ->

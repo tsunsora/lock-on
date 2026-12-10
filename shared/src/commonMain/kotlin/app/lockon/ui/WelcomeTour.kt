@@ -75,6 +75,15 @@ import app.lockon.ui.components.glassFrame
 import app.lockon.ui.components.isTwilight
 import app.lockon.ui.theme.LockOnShapes
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 
 /** One stop on the tour; [tab] is the screen shown behind the panel while it's up. */
 private enum class TourStop(val tab: Tab?) { WELCOME(null), CARD_DATABASE(Tab.CARDS), DECKS(Tab.DECKS), CARDS(Tab.CARDS), SYNC(Tab.SYNC), SETTINGS(Tab.SETTINGS) }
@@ -137,6 +146,14 @@ fun WelcomeTour(container: AppContainer, state: AppState, trailing: (@Composable
             .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() } },
         contentAlignment = Alignment.Center,
     ) {
+        // Clear of the status bar and the gesture area, which the app draws under on phones, so the
+        // panel's top and its buttons are never hidden behind them.
+        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.Center) {
+        // A short screen (a phone, or a large interface or font size) gets smaller pictures, so the words
+        // and buttons keep their room; a narrow one puts the dots on a line of their own.
+        val pictureHeight = if (maxHeight < 720.dp) 160.dp else 216.dp
+        val narrow = maxWidth < 480.dp
+        CompositionLocalProvider(LocalPictureHeight provides pictureHeight) {
         // Outside the app's Scaffold, so text would default to black; twilight needs it light.
         WithContentColor(MaterialTheme.colorScheme.onSurface) { Column(
             Modifier.padding(16.dp).widthIn(max = 560.dp).fillMaxWidth()
@@ -178,11 +195,15 @@ fun WelcomeTour(container: AppContainer, state: AppState, trailing: (@Composable
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 24.dp, top = 12.dp, bottom = 24.dp), contentAlignment = Alignment.Center) {
+            // On narrow panels the dots sit on their own line, or a long label such as "Start building" ran over them.
+            if (narrow) Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+                StepDots(stop, TourStop.entries.size) { state.tourStop = it }
+            }
+            Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 24.dp, top = if (narrow) 0.dp else 12.dp, bottom = if (narrow) 16.dp else 24.dp), contentAlignment = Alignment.Center) {
                 app.lockon.ui.components.Reveal(!last, Modifier.align(Alignment.CenterStart), fadeOnly = true) {
                     GameButton("Skip", onClick = onDone, style = GameButtonStyle.GHOST, compact = true)
                 }
-                StepDots(stop, TourStop.entries.size) { state.tourStop = it }
+                if (!narrow) StepDots(stop, TourStop.entries.size) { state.tourStop = it }
                 val notNow = current == TourStop.CARD_DATABASE && download == Download.Idle && !official
                 GameButton(
                     when {
@@ -198,6 +219,8 @@ fun WelcomeTour(container: AppContainer, state: AppState, trailing: (@Composable
                 )
             }
         } }
+        }
+        }
         trailing?.let { Box(Modifier.align(Alignment.TopEnd).padding(12.dp)) { it() } }
     }
 }
@@ -219,13 +242,36 @@ private fun StepDots(current: Int, count: Int, onSelect: (Int) -> Unit) {
     }
 }
 
-/** The stop's picture, in a band of its own above the words, on the plain panel. */
+/** How tall each stop's picture band is: less on short screens. */
+private val LocalPictureHeight = staticCompositionLocalOf { 216.dp }
+
+/**
+ * The stop's picture, in a band of its own above the words, on the plain panel. The pictures are drawn
+ * for a 216 dp band; on a narrower panel or a shorter band they shrink to fit whole instead of being cut off.
+ */
 @Composable
 private fun Picture(content: @Composable () -> Unit) {
-    Box(
-        Modifier.fillMaxWidth().height(216.dp).clipToBounds(),
-        contentAlignment = Alignment.Center,
-    ) { content() }
+    val height = LocalPictureHeight.current
+    Box(Modifier.fillMaxWidth().height(height).clipToBounds(), contentAlignment = Alignment.Center) {
+        FitInside(height, content)
+    }
+}
+
+/** Lays [content] out at its own size and scales it down, never up, to fit the width and [height] it's given. */
+@Composable
+private fun FitInside(height: Dp, content: @Composable () -> Unit) {
+    Layout(content) { measurables, constraints ->
+        // At the size the pictures were drawn for (216 dp tall, at least 340 dp wide), so nothing is squeezed.
+        val placeable = measurables.first().measure(Constraints(maxWidth = maxOf(constraints.maxWidth, 340.dp.roundToPx()), maxHeight = 216.dp.roundToPx()))
+        val room = height.roundToPx()
+        val scale = minOf(1f, constraints.maxWidth / placeable.width.coerceAtLeast(1).toFloat(), room / placeable.height.coerceAtLeast(1).toFloat())
+        val w = constraints.maxWidth
+        val h = (placeable.height * scale).toInt().coerceAtMost(room)
+        layout(w, h) {
+            // Scaled about its centre, so it stays centred in the band.
+            placeable.placeWithLayer((w - placeable.width) / 2, (h - placeable.height) / 2) { scaleX = scale; scaleY = scale }
+        }
+    }
 }
 
 @Composable
