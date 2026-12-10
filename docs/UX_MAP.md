@@ -6,7 +6,7 @@ How screens connect, what each one is for, and what you can do there. The rules 
 
 ```mermaid
 flowchart LR
-    subgraph Top["Top level (floating tray on desktop, docked bar on phones)"]
+    subgraph Top["Top level (tab row on desktop, docked bar on phones)"]
         D[Decks]
         C[Cards]
         S[Sync]
@@ -41,7 +41,7 @@ Rectangles are screens. Hexagons are sheets or dialogs that sit over the current
 ## Screens
 
 ### Decks (top level)
-- **Purpose:** find a deck and start working on it.
+- **Purpose:** find a deck and start working on it. On the desktop's wide windows this is the **Home** tab, and each open deck has a tab beside it (N6).
 - **Shows:** each deck as a tile with its cover card (the one picked in the editor, else its highest-level Unit, or a card back for an empty deck) on a band in the deck's colours, its name, `n/50` gauge, Legal / Draft / Needs review tag and win/loss record. On desktop the tiles form a grid four or more across; phones keep a row with the cover beside the name, plus the folder.
 - **Folders:** a list beside the decks on desktop (**All decks**, each folder with its count, **No folder**, **New folder**), a chip row on phones. A folder is a filter, not a screen (N2).
   - **New folder** names the folder and can put decks in it in the same step; picking none makes an empty folder. A folder stays, even empty, until it is removed.
@@ -96,7 +96,7 @@ Rectangles are screens. Hexagons are sheets or dialogs that sit over the current
      - Edits join the current version until you choose **Keep as a version**, it syncs, or the deck sits for 30 minutes.
      - Opening a version shows in place what restoring would change, and **Restore these cards** brings them back with Undo. Name, notes, folder and matches stay as they are.
 - **Export dialog:** **List** (copy or save the text list), **Image** (a 2160-pixel-wide picture of the main deck, five cards a row, with its cover, colors, legality, curve, type counts and a QR code holding the list, saved as PNG), and **Print sheet** (a deck registration sheet saved as a web page to print from any browser). On wide windows the preview sits beside the controls and shows the whole image at once (**View: Full width** zooms it to scroll); on phones the dialog fills the screen and the preview takes every row the controls leave.
-- **Leaving:** back or the navigation, which saves first.
+- **Leaving:** back or the navigation, which saves first. On the desktop's wide windows there is no back button: click another tab or **Home** (or press Esc) to leave the deck open in its tab, or close the tab.
 
 ### Compare versions (level 2)
 - **Purpose:** settle a deck that was edited on two devices before they synced.

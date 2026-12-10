@@ -20,9 +20,9 @@ Lock On is a working tool first. In impeccable's terms every screen is an **Oper
 
 ## 1. Navigation and structure
 
-- **N1. Four destinations, no more.** The top level is **Decks**, **Cards**, **Sync** and **Settings**. Sync holds pairing and devices; Settings holds the device's own preferences, the card database and app updates. A new feature goes inside an existing destination unless it is used as often as those four. (Aniimo opens on a 16-icon menu and reviewers call it a nightmare to navigate. Both guides keep top-level navigation to five items or fewer.)
+- **N1. Four destinations, no more.** The top level is **Decks**, **Cards**, **Sync** and **Settings**. On the desktop's tab row Decks is the **Home** tab (N6). Sync holds pairing and devices; Settings holds the device's own preferences, the card database and app updates. A new feature goes inside an existing destination unless it is used as often as those four. (Aniimo opens on a 16-icon menu and reviewers call it a nightmare to navigate. Both guides keep top-level navigation to five items or fewer.)
 - **N2. Two levels deep at most.** A destination's own screen counts as level one. A deck's editor or a conflict comparison counts as level two. Anything further opens as a sheet or dialog over level two, never a third screen. (Stella Sora is praised for having few nested menus.)
-- **N3. Back always works and never loses work.** System back (including Android's predictive back gesture), the on-screen back arrow and Escape on desktop all leave the current screen, and edits are already saved when they do. Nothing traps or hijacks the gesture.
+- **N3. Back always works and never loses work.** System back (including Android's predictive back gesture), the on-screen back arrow and Escape on desktop all leave the current screen, and edits are already saved when they do. On the desktop's tab row, Escape in a deck goes to Home and leaves its tab open (N6). Nothing traps or hijacks the gesture.
 - **N4. Wide windows split into panes instead of adding screens.** At 840 dp and wider, the editor has two areas: the card list and the deck. On phones the same views become tabs.
   - Width follows use. The card list gets about 60%. The deck panel gets the rest, and its tabs (**Deck**, **Analysis**, **Test**, **Matches**, **Versions**) hold everything about the deck, so nothing else takes width from building.
   - The deck panel opens with the gauge, Export and More above its tabs. The Deck tab starts straight on the list, under the first legality problem in words, which links to Analysis. The curve and counts live in Analysis.
@@ -36,6 +36,7 @@ Lock On is a working tool first. In impeccable's terms every screen is an **Oper
   - On phones, a screen's title shares its row with that screen's main action. Rarely used actions go in a ⋮ menu, or in Settings when they cover the whole app, like Back up all decks. Folders and tags share one row: phones pick a folder from one chip naming the open folder, whose menu lists every folder with its count, New folder, and Rename and Remove for the open one. While a deck is held, the folders spread out as chips so it can be dropped on one.
   - The test hand is held in a fan, like a hand at the table: each card overlaps the one before and tilts a little, and past ten cards a new fan starts under it. Cards are about a third of the width (two fifths on a phone) and never narrower than keeps their names, and they are sized so the opening fan and the shields fit without scrolling, above Keep and Redraw. Its six shields share one row under the hand. Cards drawn later carry a *Draw n* tag in the corner that stays in view.
 - **N5. Floating navigation shares the top band.** Navigation floats over the sky as detached plates instead of spanning the window (V9).
+  - On the desktop's wide windows the tab row (N6) takes this band's place, and the rest of this list's wide layout is for wide touch screens.
   - At 840 dp and wider, the brand, or inside a deck the back button, floats top-left and the navigation pill top-right, 12 dp from the window's sides and from the top, in line with the panels below. Each screen puts its own header in the band between them (`ScreenHeader`, or `clearOfNav` for custom headers such as the editor's).
   - **On desktop the band is 64 dp.** The pill and the back button are `ControlSize`, 40 dp, the height of the toolbar buttons under them (K1), with 18 dp icons. Wide touch screens keep the phone's 60 dp pill. (The band was 84 dp until 26.11.23, when the window's buttons left it for the title bar.)
   - **Windows gets a title bar of its own.** A 32 dp strip above the app, as other Windows apps have, replaces the system caption and follows the theme, with a hairline under it. The app's mark and name sit at its start, and minimise, maximise/restore and close sit at its end as flat 46 dp buttons, Windows' own size. The rest of the strip moves the window, and a double-click maximises it. Nothing of the window's floats in the app's own top band, and because the title bar names the app, the band carries no brand under it: its top-left corner is empty until a deck opens, when the back button fades in there, 12 dp from the deck's name. Windows keeps the rounded corners, shadow, resize edges and Snap. Other systems keep their own title bar.
@@ -47,6 +48,13 @@ Lock On is a working tool first. In impeccable's terms every screen is an **Oper
   - On wide windows, the same pill sits at the top right with every label showing.
   - The phone editor header keeps only back, the deck name (tap to rename), its colours, the Legal or Draft stamp, and the gauge.
   - On wide windows, panel tabs such as the deck panel's sit at the top of their panel.
+- **N6. Decks open in tabs on the desktop's wide windows** (since 2026-12-10). Phones, tablets and windows under 840 dp keep N5's navigation.
+  - **One row, 56 dp, under the title bar:** **Home** first, a tab for each open deck, and a pill with **Cards**, **Sync** and **Settings** at the end. Home is the deck library. The empty part of the row moves the window.
+  - **Tabs** are 40 dp high and 92 to 180 dp wide. They narrow as they fill the row, then scroll and fade at whichever end is cut. The open one takes the accent. A name that doesn't fit shows in a tooltip.
+  - **Opening** a deck adds its tab after the open one, or at the end from Home; a deck that is already open goes to its tab. At most 12 stay open: another closes the leftmost.
+  - **Closing:** the × on the open or hovered tab, a middle-click, or `Ctrl+W`. The tab to the right opens next, else the one to the left, else Home.
+  - `Ctrl+Tab` and `Ctrl+Shift+Tab` move through Home and the tabs. Each tab keeps its place, and the open tabs come back at the next launch, on this device only.
+  - The editor's header (name, colours, legality) sits in its own row under the tabs. Deleting a deck closes its tab. Moving between tabs fades and nothing slides.
 
 ## 2. Speed of building
 
@@ -182,6 +190,7 @@ Lock On follows the philosophy of Nintendo's recent menus (Switch 2 era) inside 
   - **The brand** is the Lock On mark on a flat, rounded logo tile beside the name, shown once per window: in the title bar where Lock On draws its own (Windows), and at the top-left of the band everywhere else. Inside a deck it gives way to the back button. The tile is the app icon, the cobalt blue mark on white, in both themes and whatever the accent. Wide screens carry no page title beside the nav; the lit item names the screen.
   - **The pill** (N5): destinations float in a translucent capsule, and the selected one is a teal pill with its label. Its translucency has a job, showing that content continues under it, so it carries no blur or glow.
   - **Window controls** (N5, desktop) live in the title bar, not beside the pill: three flat buttons the same size, with drawn glyphs and a label and tooltip on each (I5). As on Windows itself, close shows its weight by turning red on hover, not by size. They tint on hover and darker when pressed.
+  - **Deck tabs** (N6, desktop) are rounded rectangles on a neutral wash, the open one in the accent, so they read apart from the pill beside them.
 
 ## 5a. Consistency (checked on every change)
 
@@ -200,7 +209,7 @@ These came from a UI review on 2026-10-28, where a sparkle on full gauges, an ed
 ## 6. Reach and input
 
 - **R1. 48 dp touch targets** on Android, including quantity buttons, even when they look smaller, with at least 8 dp between neighbouring targets.
-- **R2. Keyboard first on desktop.** `Ctrl+F` focuses search, `Esc` goes back, and `+` / `−` change the focused card's count. Every action also works with a mouse. A shortcut shown in the interface is a small keycap, like the `Ctrl F` in the search field.
+- **R2. Keyboard first on desktop.** `Ctrl+F` focuses search, `Esc` goes back, `Ctrl+W` and `Ctrl+Tab` work the deck tabs (N6), and `+` / `−` change the focused card's count. Every action also works with a mouse. A shortcut shown in the interface is a small keycap, like the `Ctrl F` in the search field.
 - **R3. Thumb zone on phones.** Navigation, including the editor's sections, and primary actions (New deck, Keep / Draw, Sync now) sit in the lower half of the screen. A switch for a screen's own content (Sync's Devices / Send decks) sits directly above that content; navigation and the primary action stay in the lower half.
 - **R4. Offline always.** Nothing needs a network connection except syncing, and a failed sync never blocks editing.
 - **R5. Edge to edge on phones.** The sky runs under the status and navigation bars, and content respects the system insets, the display cutout and the keyboard, so nothing hides behind them.

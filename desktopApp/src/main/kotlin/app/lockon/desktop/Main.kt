@@ -153,10 +153,17 @@ fun main() {
                             // theme's colour arrives, or the window is maximised) looked like a change to every
                             // screen that saves or opens files, and each built itself again.
                             val files = remember(window) { DesktopFileBridge(window) }
+                            // The empty part of the tabs' row moves the window, as the title bar does.
+                            val tabRowDrag = remember(window, ownTitleBar) {
+                                if (!ownTitleBar) Modifier else Modifier.windowDrag(window, app.lockon.ui.TabRowHeight) {
+                                    windowState.placement = if (windowState.placement == WindowPlacement.Maximized) WindowPlacement.Floating else WindowPlacement.Maximized
+                                }
+                            }
                             LockOnApp(
                                 container, state, sync, files,
                                 artworkDir = File(AppDirs.data, "artwork").absolutePath,
                                 titleBar = ownTitleBar,
+                                tabRowDrag = tabRowDrag,
                                 // Any part of the window the app hasn't drawn yet, such as while it maximises, shows the
                                 // theme's sky colour rather than white.
                                 windowBackground = { color ->

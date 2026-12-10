@@ -426,11 +426,12 @@ fun GlassIconButton(
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-fun HoverTooltip(label: String, content: @Composable () -> Unit) {
+fun HoverTooltip(label: String, enabled: Boolean = true, content: @Composable () -> Unit) {
     androidx.compose.material3.TooltipBox(
         positionProvider = androidx.compose.material3.TooltipDefaults.rememberPlainTooltipPositionProvider(),
         tooltip = { PlainTooltip { Text(label) } },
         state = androidx.compose.material3.rememberTooltipState(),
+        enableUserInput = enabled,
         content = content,
     )
 }
@@ -650,6 +651,14 @@ fun Modifier.fadeEnd(width: Dp = 40.dp): Modifier =
             drawContent()
             drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = size.width - width.toPx(), endX = size.width),
                 blendMode = BlendMode.DstOut)
+        }
+
+/** [fadeEnd] at the other end, for a row scrolled along from its start. */
+fun Modifier.fadeStart(width: Dp = 40.dp): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = 0f, endX = width.toPx()), blendMode = BlendMode.DstOut)
         }
 
 /** Whether the pointer is over an element marked with [Modifier.hoverState]. */
@@ -955,7 +964,11 @@ fun GlassCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.()
  * header (UX rule N5). [start] and [end] are taken by the player card and the icon tray; a screen
  * lays its header out between them, so no row is spent on navigation alone. Phones get an empty band.
  */
-data class TopBand(val height: Dp = 0.dp, val start: Dp = 0.dp, val end: Dp = 0.dp)
+data class TopBand(
+    val height: Dp = 0.dp, val start: Dp = 0.dp, val end: Dp = 0.dp,
+    /** Desktop's tabs have a row of their own above the screens, so a header has its row to itself (UX rule N6). */
+    val ownRow: Boolean = false,
+)
 
 val LocalTopBand = compositionLocalOf { TopBand() }
 
@@ -974,6 +987,8 @@ fun Modifier.clearOfNav(): Modifier {
 @Composable
 fun ScreenHeader(title: String, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) {
     val wide = LocalTopBand.current.height > 0.dp
+    // Under the tabs a header with nothing in it would only be an empty row.
+    if (LocalTopBand.current.ownRow) return
     val scheme = MaterialTheme.colorScheme
     Row(
         modifier.fillMaxWidth().clearOfNav()

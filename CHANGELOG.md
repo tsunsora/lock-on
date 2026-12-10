@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Deck tabs on desktop:** each deck opens in its own tab, next to a **Home** tab with all your decks. Close one with its ×, a middle-click or Ctrl+W, switch with Ctrl+Tab, and press Esc to go Home. Each tab keeps its place, and your tabs come back the next time you open the app. Phones, tablets and narrow windows are unchanged.
+
 ## 26.12.5 (2026-12-10)
 
 Lock On opens from its mark, light mode separates its layers clearly, the phone bar can go slimmer, and the deck editor's More menu rises out of the bar.

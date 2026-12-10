@@ -107,6 +107,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -158,6 +159,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.flow.first
@@ -217,6 +219,8 @@ fun LockOnApp(
     chrome: WindowChrome? = null,
     /** The window has Lock On's own title bar, which carries the mark and name, so the top band shows no brand. */
     titleBar: Boolean = false,
+    /** Lets the empty part of desktop's row of tabs move the window. */
+    tabRowDrag: Modifier = Modifier,
     /** Hears the theme's background colour, for the window behind the app. */
     windowBackground: (Color) -> Unit = {},
 ) {
@@ -237,6 +241,8 @@ fun LockOnApp(
             }
         }
     }
+    remember { state.restoreTabs(settings.deckTabs.value) }
+    if (state.keepsTabs) LaunchedEffect(Unit) { snapshotFlow { state.deckTabs.toList() }.collect { settings.setDeckTabs(it) } }
     LaunchedEffect(state.tab) { settings.setLastTab(state.tab.name) }
     val reduce = when (motionChoice) {
         MotionChoice.SYSTEM -> reduceMotion
@@ -301,7 +307,10 @@ fun LockOnApp(
             recentDecks.remove(open.deckId)
             recentDecks.add(0, open.deckId)
             if (keptDecks.none { it.deckId == open.deckId }) keptDecks += open
-            while (keptDecks.size > KeptDeckLimit) keptDecks.remove(keptDecks.maxBy { recentDecks.indexOf(it.deckId) })
+            // An open tab's editor stays, so the tab keeps its place.
+            while (keptDecks.size > KeptDeckLimit) {
+                keptDecks.remove(keptDecks.filter { it.deckId !in state.deckTabs }.maxByOrNull { recentDecks.indexOf(it.deckId) } ?: break)
+            }
         }
         // Screens built under the launch screen so far. All of them at once took the first frame well over
         // a second, so they build one a frame; the launch screen doesn't move, so no held-up frame shows.
@@ -358,11 +367,28 @@ fun LockOnApp(
             }
         }
 
+        // Whether the decks are in tabs: wide desktop windows (UX rule N6). Set as the window is laid out.
+        val tabsShown = remember { booleanArrayOf(false) }
+        // A deleted deck's tab goes. Only a deck seen before counts as deleted once it's missing, since
+        // this list trails a deck just made by a moment; at launch it decides which tabs come back.
+        if (state.keepsTabs) LaunchedEffect(Unit) {
+            var known: Set<String>? = null
+            container.decks.liveDecks.collect { all ->
+                val live = all.filterNot { it.snapshot.deleted }.map { it.deckId }.toSet()
+                state.dropTabs((known ?: state.deckTabs.toSet()) - live, show = tabsShown[0])
+                known = live
+            }
+        }
+        // Moving between tabs drops the keyboard focus of the deck left behind, which would take what's
+        // typed next, and keeps the shortcuts working when the thing that had it has gone.
+        fun onTabs(move: AppState.() -> Unit) { state.move(); runCatching { rootFocus.requestFocus() } }
+
         // Every press is noted on its way down, so what it opens can grow out of it (UX rule V5).
         Box(Modifier.fillMaxSize().recordTouchOrigin()) {
         BoxWithConstraints(
             Modifier.fillMaxSize()
-                // Desktop shortcuts (UX rule R2): Ctrl+F searches cards, Esc goes back.
+                // Desktop shortcuts (UX rule R2): Ctrl+F searches cards, Esc goes back, Ctrl+W closes a deck's
+                // tab and Ctrl+Tab moves along them.
                 .onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when {
@@ -370,6 +396,15 @@ fun LockOnApp(
                             // Decks has its own search; everywhere else it means the cards.
                             if (state.current == null && state.tab != Tab.CARDS && state.tab != Tab.DECKS) state.select(Tab.CARDS)
                             state.requestSearchFocus(); true
+                        }
+                        tabsShown[0] && !state.touring && event.key == Key.W && (event.isCtrlPressed || event.isMetaPressed) -> {
+                            val id = state.openDeckId
+                            if (id != null) onTabs { closeTab(id) }
+                            id != null
+                        }
+                        tabsShown[0] && !state.touring && event.key == Key.Tab && event.isCtrlPressed -> {
+                            val step = if (event.isShiftPressed) -1 else 1
+                            onTabs { cycleTabs(step) }; true
                         }
                         event.key == Key.Escape && state.canGoBack -> { state.goBack(); true }
                         else -> false
@@ -380,6 +415,8 @@ fun LockOnApp(
                 .then(if (stage != null) Modifier.takesThemeFrame(stage) else Modifier),
         ) {
             val wide = maxWidth >= 840.dp
+            val tabs = wide && state.keepsTabs && app.lockon.ui.components.desktopControls
+            SideEffect { tabsShown[0] = tabs }
             @Composable
             fun TabIcon(tab: Tab) {
                 // The only status signal outside its screen (UX rule C1): a dot when sync failed.
@@ -427,8 +464,8 @@ fun LockOnApp(
                         val scale = 1f - .03f * (1f - e) * travel; scaleX = scale; scaleY = scale
                         translationY = 28.dp.toPx() * (1f - e) * travel
                     }
-                    Box(Modifier.fillMaxSize().then(arrive)) {
-                    CompositionLocalProvider(LocalTopBand provides if (wide) band else TopBand(end = if (chrome != null) controlsWidth else 0.dp), LocalNavClearance provides if (wide) 0.dp else navClearance(), app.lockon.ui.components.LocalToastShowing provides (app.lockon.ui.components.LocalToastShowing.current || snackbars.currentSnackbarData != null)) {
+                    Box(Modifier.fillMaxSize().padding(top = if (tabs) TabRowHeight else 0.dp).then(arrive)) {
+                    CompositionLocalProvider(LocalTopBand provides if (tabs) UnderTabs else if (wide) band else TopBand(end = if (chrome != null) controlsWidth else 0.dp), LocalNavClearance provides if (wide) 0.dp else navClearance(), app.lockon.ui.components.LocalToastShowing provides (app.lockon.ui.components.LocalToastShowing.current || snackbars.currentSnackbarData != null)) {
                         // Tabs are built once and kept: switching only shows a screen that's already laid
                         // out, with its cards drawn. They fade through each other (UX rule V5).
                         // During a back gesture the tab beneath the deck shows through, ready for when the gesture finishes.
@@ -480,7 +517,7 @@ fun LockOnApp(
                             label = "conflict",
                         ) { conflict ->
                             // No bottom bar shows here, so on phones it keeps clear of the gesture area itself.
-                            if (conflict != null) Box(Modifier.windowInsetsPadding(statusBarInsets).padding(top = LocalTopBand.current.height)
+                            if (conflict != null) Box(Modifier.windowInsetsPadding(statusBarInsets).padding(top = if (tabs) 0.dp else LocalTopBand.current.height)
                                 .then(if (wide) Modifier else Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)))) {
                                 ConflictScreen(container, state, conflict.deckId, wide)
                             }
@@ -530,7 +567,10 @@ fun LockOnApp(
                             alpha = e
                             translationY = -20.dp.toPx() * (1f - e) * travel
                         }) {
-                        FloatingTopNav(
+                        if (tabs) DeckTabRow(
+                            container, state, navTabs - Tab.DECKS, icon = { TabIcon(it) }, act = ::onTabs,
+                            trailing = chrome?.controls, brand = !titleBar, modifier = tabRowDrag,
+                        ) else FloatingTopNav(
                             navTabs, state.tab, state::select, icon = { TabIcon(it) },
                             back = when (state.current) { null -> null; is Screen.Conflict -> "Back"; else -> "Decks" }, onBack = state::goBack,
                             trailing = chrome?.controls, brand = !titleBar) { start, end, height ->
@@ -607,16 +647,20 @@ private fun <K : Any> KeptScreens(
     // Where on screen the press that showed each screen landed, if one did: a sliding screen opens out
     // of that point and goes back into it (Gemini: motion starts where the hand did and ends there).
     val origins = keys.map { k -> key(k) { remember { arrayOfNulls<Offset>(1) } } }
+    // Whether desktop's tabs showed or hid each screen: then it only fades, since it came from nowhere.
+    val fades = keys.map { k -> key(k) { remember { booleanArrayOf(false) } } }
     val (shows, laidOut) = keys.mapIndexed { i, k ->
         key(k) {
             val show = remember { Animatable(0f) }
             val origin = origins[i]
             val drifts = directions[i]
+            val fade = fades[i]
             LaunchedEffect(k == shown, reduce) {
                 if (k == shown) origin[0] = TouchOrigin.fresh()
                 // A screen arriving starts whole, whatever a finished back gesture left behind.
                 if (k == shown && back != null) back.backProgress = 0f
                 drifts[0] = if (k == shown) direction else -direction
+                fade[0] = back?.fromTab == true
                 // Fluid springs (after Material 3 Expressive): a quick tap back and forth redirects a screen
                 // with the speed it has instead of starting it over. The new screen waits a couple of
                 // frames, timed by the frame clock, so the old one has begun to go.
@@ -673,7 +717,7 @@ private fun <K : Any> KeptScreens(
                                         }
                                     }
                                 }
-                                p >= 1f -> drawContent()
+                                p >= 1f || fades[i][0] -> drawContent()
                                 from != null && from.isSpecified -> {
                                     val s = 0.85f + 0.15f * p
                                     scale(s, s, pivot = from) { this@drawWithContent.drawContent() }

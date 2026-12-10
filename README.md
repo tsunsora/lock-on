@@ -149,6 +149,8 @@ Requires **Android 8.0 or newer**.
 - **Folders:** the desktop shows a folder list beside your decks, and phones show folder chips. Create a folder, empty or with its decks picked in the same step, use **Move to folder** from a deck's menu or drag a deck onto a folder, and rename or remove a folder. Removing a folder only takes its decks out. Folders sync.
 - **Deck cover:** open a card's details in the editor and choose **Use as deck cover**. Otherwise the deck shows its highest-level Unit.
 
+On desktop, each deck opens in its own tab, up to 12, beside a **Home** tab with all your decks. Open tabs come back the next time you start the app.
+
 Wide windows give most of the space to the card list and the deck. The deck panel has **Deck**, **Analysis**, **Test**, **Matches** and **Versions** tabs, and the Deck tab opens with a summary of the curve, card types and any legality problem. The deck shows its cards small and whole, or as a denser list. On phones they sit in a bottom bar: **Deck**, **Add**, **Analysis**, **Test**, and **More** for Matches and Versions.
 
 </details>
@@ -212,7 +214,9 @@ A deck's **Export** dialog also saves a 2160-pixel-wide **image** of the deck (P
 | Shortcut | Action |
 | --- | --- |
 | `Ctrl+F` | Search cards |
-| `Esc` | Go back |
+| `Esc` | Go back; in a deck on desktop, go Home and keep its tab |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous deck tab |
+| `Ctrl+W` | Close the deck tab |
 
 </details>
 
