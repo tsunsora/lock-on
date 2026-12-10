@@ -39,8 +39,8 @@ def draw(size: int) -> Image.Image:
     img.paste(tile, mask=shape)
     d = ImageDraw.Draw(img)
 
-    # The mark at 95%, leaving a margin between the arm tips and the tile's edges.
-    f = 0.95
+    # The mark at 82%, leaving a margin between the arm tips and the tile's edges.
+    f = 0.82
     k = u * f
 
     def p(x, y):

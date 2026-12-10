@@ -38,10 +38,10 @@ fun LaunchSplash(modifier: Modifier = Modifier, trailing: (@Composable () -> Uni
             .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() } },
     ) {
         // Android's sizes for an icon with a background: a 160dp disc, and the icon's 108-unit grid
-        // drawn 240dp across, which with the icon's own 0.75 scale puts the mark on a 180dp grid, a
-        // little wider than the disc it sits in.
+        // drawn 240dp across, which with the icon's own 0.65 scale puts the mark on a 156dp grid, a
+        // little narrower than the disc it sits in.
         Box(Modifier.align(Alignment.Center).size(160.dp).clip(CircleShape).background(AppIconTile), contentAlignment = Alignment.Center) {
-            LockOnMark(Modifier.requiredSize(180.dp), size = 180.dp, reticleColor = AppIconMark)
+            LockOnMark(Modifier.requiredSize(156.dp), size = 156.dp, reticleColor = AppIconMark)
         }
         trailing?.let { Box(Modifier.align(Alignment.TopEnd).padding(12.dp)) { it() } }
     }
