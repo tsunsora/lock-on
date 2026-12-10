@@ -153,12 +153,12 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.runtime.key
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -341,6 +341,16 @@ fun LockOnApp(
             repeat(2) { withFrameNanos { } }
             state.booted = true
         }
+        // The opening (LaunchOpening): one clock, from the moment the app has booted, that the launch
+        // screen's exit and the screens' arrival both read while drawing, so it costs no recomposition.
+        // A rebuilt screen (the state outlives it) starts already open.
+        val opening = remember { Animatable(if (state.booted) 1f else 0f) }
+        LaunchedEffect(state.booted) {
+            if (state.booted) opening.animateTo(1f, tween(if (reduce) LaunchOpening.REDUCED_MS else LaunchOpening.MS, easing = LinearEasing))
+        }
+        val openingNow by remember { derivedStateOf { state.booted && opening.value < 1f } }
+        // Reduced motion keeps only the fades.
+        val travel = if (reduce) 0f else 1f
         // At most weekly, only for people on the official card list, and only while checks are on.
         LaunchedEffect(Unit) {
             if (settings.catalogChecks.value) state.appScope.launch {
@@ -409,6 +419,15 @@ fun LockOnApp(
             ) { padding ->
                 Row(Modifier.fillMaxSize().padding(padding)) {
                     Box(Modifier.fillMaxSize()) {
+                    // Screens rise into place from a little below and a little smaller as the app opens.
+                    // Only once booted: while warming they must draw as they will look (KeptScreens).
+                    val arrive = if (!openingNow) Modifier else Modifier.graphicsLayer {
+                        val e = LaunchOpening.screens(opening.value)
+                        alpha = (LaunchOpening.part(opening.value, .14f, .62f) * 2.5f).coerceAtMost(1f)
+                        val scale = 1f - .03f * (1f - e) * travel; scaleX = scale; scaleY = scale
+                        translationY = 28.dp.toPx() * (1f - e) * travel
+                    }
+                    Box(Modifier.fillMaxSize().then(arrive)) {
                     CompositionLocalProvider(LocalTopBand provides if (wide) band else TopBand(end = if (chrome != null) controlsWidth else 0.dp), LocalNavClearance provides if (wide) 0.dp else navClearance(), app.lockon.ui.components.LocalToastShowing provides (app.lockon.ui.components.LocalToastShowing.current || snackbars.currentSnackbarData != null)) {
                         // Tabs are built once and kept: switching only shows a screen that's already laid
                         // out, with its cards drawn. They fade through each other (UX rule V5).
@@ -467,6 +486,7 @@ fun LockOnApp(
                             }
                         }
                     }
+                    }
                     // Phones: the bar docked at the bottom edge (a floating pill in narrow desktop windows). Inside
                     // a deck the editor shows its own sections there instead, and back returns here (UX rules N3, N5).
                     // It sinks away as a deck opens while the editor's own bar fades in, so there is never
@@ -476,7 +496,12 @@ fun LockOnApp(
                         // Named in full: this Box sits in a Row, whose own AnimatedVisibility would be picked.
                         androidx.compose.animation.AnimatedVisibility(
                             visible = state.current == null,
-                            modifier = Modifier.align(Alignment.BottomCenter),
+                            // Last in the opening: the bar slides up from the bottom edge.
+                            modifier = Modifier.align(Alignment.BottomCenter).then(if (!openingNow) Modifier else Modifier.graphicsLayer {
+                                val e = LaunchOpening.navigation(opening.value)
+                                alpha = e
+                                translationY = 32.dp.toPx() * (1f - e) * travel
+                            }),
                             enter = if (reduce) fadeIn(tween(90)) else fadeIn(tween(Motion.MEDIUM)) + slideInVertically(tween(Motion.MEDIUM, easing = Motion.release)) { it / 4 },
                             exit = if (reduce) fadeOut(tween(90)) else fadeOut(tween(Motion.MEDIUM)) + slideOutVertically(tween(Motion.MEDIUM, easing = Motion.emphasizedAccelerate)) { it / 4 },
                         ) {
@@ -499,11 +524,18 @@ fun LockOnApp(
                     SyncPrompts(sync)
                     if (wide) {
                         val density = LocalDensity.current
+                        // Last in the opening: the navigation drops in from the top edge.
+                        Box(if (!openingNow) Modifier else Modifier.graphicsLayer {
+                            val e = LaunchOpening.navigation(opening.value)
+                            alpha = e
+                            translationY = -20.dp.toPx() * (1f - e) * travel
+                        }) {
                         FloatingTopNav(
                             navTabs, state.tab, state::select, icon = { TabIcon(it) },
                             back = when (state.current) { null -> null; is Screen.Conflict -> "Back"; else -> "Decks" }, onBack = state::goBack,
                             trailing = chrome?.controls, brand = !titleBar) { start, end, height ->
                             band = with(density) { TopBand(height.toDp(), start.toDp(), end.toDp()) }
+                        }
                         }
                     }
                     }
@@ -519,15 +551,10 @@ fun LockOnApp(
                     state.appScope.launch { settings.setWelcomed() }
                 }
             }
-            AnimatedVisibility(
-                // Where the system's own splash is still up over the app (Android), that one covers it instead.
-                !state.booted && !state.systemSplash,
-                // Under the system's splash it goes at once, unseen; otherwise it fades quickly into the app.
-                exit = if (state.systemSplash) ExitTransition.None
-                    else if (LocalReduceMotion.current) fadeOut(tween(90))
-                    else fadeOut(tween(Motion.LONG, easing = Motion.emphasizedAccelerate)),
-            ) {
-                LaunchSplash(trailing = chrome?.controls)
+            // Where the system's own splash is still up over the app (Android), that one covers it instead and
+            // plays the same exit itself (MainActivity); otherwise the app opens from this one's mark.
+            if (!state.systemSplash && (!state.booted || openingNow)) {
+                LaunchSplash(leaving = if (state.booted) ({ opening.value }) else null, trailing = chrome?.controls)
             }
             }
         }
