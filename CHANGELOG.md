@@ -1,5 +1,13 @@
 # Changelog
 
+## 26.12.3 (2026-12-10)
+
+A white app icon with a smaller blue mark, a bar docked to the bottom of your phone, and a setting to hide Sync's button.
+
+- **App icon:** the Lock On mark is now cobalt blue on a white tile, and a little smaller, on Android, Windows and macOS. The launch screen and the logo in the header match.
+- **Bottom bar on phones:** it's docked to the bottom edge, full width and slimmer, with icons only. The teal plate still travels to the tab you tap. On the computer, nothing changes.
+- **Sync button:** turn it off under Settings > General > Sync button to take Sync out of the navigation. Sync keeps running, and an Open row in Settings still takes you there. It's set per device.
+
 ## 26.12.2 (2026-12-10)
 
 Motion you can see on a phone, and fluid enough to change its mind: a tab bar that travels, tabs that drift, and Android's predictive back.
