@@ -200,7 +200,7 @@ val Gold = SuitColors.vFinYellow
 /**
  * A panel's colours for the current theme (named for the glass they once were): its fill, a stronger
  * fill for small controls, the one hairline round it, and the colour of the shadow under things that float.
- * The hairline is the theme's ink at a tenth, the same all the way round: an edge, not a highlight.
+ * The hairline is the theme's ink, at a tenth by night and a little firmer by day, the same all the way round: an edge, not a highlight.
  * The shadow is ink too, so nothing casts a coloured one.
  */
 data class GlassColors(val fill: Color, val strong: Color, val line: Color, val shade: Color)
@@ -338,7 +338,7 @@ fun GameButton(
         style == GameButtonStyle.PRIMARY -> { fillTarget = lighten(accent, if (on) 0.1f else 0f); contentTarget = onAccent }
         // A soft fill in the ink colour; hover deepens it.
         style == GameButtonStyle.SECONDARY -> {
-            fillTarget = if (desktopControls) neutralFill(hovered, pressed) else scheme.onSurface.copy(alpha = if (on) 0.12f else 0.07f)
+            fillTarget = if (desktopControls) neutralFill(hovered, pressed) else scheme.onSurface.copy(alpha = if (on) 0.12f else if (isTwilight()) 0.07f else 0.10f)
             contentTarget = ink ?: scheme.onSurface
         }
         else -> { fillTarget = accent.copy(alpha = if (on) 0.10f else 0f); contentTarget = accent }
@@ -460,14 +460,15 @@ internal val InsetControlShape = RoundedCornerShape(8.dp)
 /**
  * Desktop's one neutral look, for anything that isn't teal: a flat wash of ink, one step deeper on hover
  * and another when pressed, with no rim. See-through, so it can sit on another wash; on its own, use [neutralFill].
+ * By day it is a little deeper, so a control still reads as one on a white panel.
  */
 @Composable
 fun neutralWash(hovered: Boolean = false, pressed: Boolean = false): Color {
     val dark = isTwilight()
     val alpha = when {
-        pressed -> if (dark) 0.18f else 0.14f
-        hovered -> if (dark) 0.14f else 0.10f
-        else -> if (dark) 0.08f else 0.06f
+        pressed -> if (dark) 0.18f else 0.17f
+        hovered -> if (dark) 0.14f else 0.13f
+        else -> if (dark) 0.08f else 0.09f
     }
     return MaterialTheme.colorScheme.onSurface.copy(alpha = alpha)
 }
@@ -490,7 +491,7 @@ fun PillTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modif
     val onAccent = if (soft) softThumbInk() else OnAccent
     val thumbShape = if (desktopControls) InsetControlShape else LockOnShapes.button
     val thumbRadius = if (desktopControls) 8.dp else 10.dp
-    val trackFill = if (desktopControls) neutralWash() else scheme.onSurface.copy(alpha = 0.09f)
+    val trackFill = if (desktopControls) neutralWash() else scheme.onSurface.copy(alpha = if (isTwilight()) 0.09f else 0.11f)
     val track = if (fill) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState())
     // Where each tab sits in the row, so one teal pill can slide between them (the tabs differ in width).
     // Only the draw reads them, so a resize moves the pill with its tab instead of recomposing the
@@ -1431,7 +1432,7 @@ fun PillChip(
         when {
             selected -> Accent.copy(alpha = if (pressed) 0.24f else if (hovered) 0.18f else 0.13f).compositeOver(base)
             desktopControls -> neutralFill(hovered, pressed)
-            else -> scheme.onSurface.copy(alpha = if (pressed) 0.14f else if (hovered) 0.11f else 0.07f).compositeOver(base)
+            else -> scheme.onSurface.copy(alpha = if (pressed) 0.14f else if (hovered) 0.11f else if (isTwilight()) 0.07f else 0.09f).compositeOver(base)
         },
         motion(Motion.SHORT), label = "chip-fill",
     )
@@ -1603,10 +1604,13 @@ fun PillNavBar(
     // one the card steppers wear, so it melted into them. There it takes a low surface step under one
     // hairline instead, and stands apart from the steppers in every scheme, pure black included.
     val night = stacked && !docked && isTwilight()
+    val day = glassColors().line
     Row(
         modifier
             .then(
-                if (docked) Modifier.background(scheme.surfaceContainer)
+                // By day the bar takes a lighter step than the sky above it, under one hairline, so the two don't run together.
+                if (docked) Modifier.background(if (isTwilight()) scheme.surfaceContainer else scheme.surfaceContainerLow)
+                    .then(if (isTwilight()) Modifier else Modifier.drawBehind { drawLine(day, Offset(0f, 0f), Offset(size.width, 0f), HairlineWidth.toPx()) })
                 else if (night) Modifier
                 else Modifier.graphicsLayer { this.shape = shape; shadowElevation = 16.dp.toPx(); ambientShadowColor = Color.Black.copy(alpha = 0.15f); spotShadowColor = Color.Black.copy(alpha = 0.15f) },
             )

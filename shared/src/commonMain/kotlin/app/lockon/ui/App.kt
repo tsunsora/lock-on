@@ -861,8 +861,13 @@ private fun LevelBadge(turn: Float, ring: Color, hovered: Boolean, pressed: Bool
             // taken over: a tile left under the fill would tint the fill's anti-aliased corners.
             .then(if (turn > 0f || !brand) Modifier.background(plain) else Modifier)
             .then(if (turn < 1f && brand) Modifier.background(AppIconTile.copy(alpha = 1f - turn)) else Modifier)
-            // The logo is flat, with no rim; only a state's ring outlines it.
-            .then(if (ring == Color.Transparent) Modifier else Modifier.border(1.5.dp, ring, shape)),
+            // The logo is flat, with no rim; only a state's ring outlines it. By day the white tile on the pale sky
+            // takes the panels' hairline, so its edge still shows.
+            .then(
+                if (ring != Color.Transparent) Modifier.border(1.5.dp, ring, shape)
+                else if (!app.lockon.ui.components.isTwilight()) Modifier.border(app.lockon.ui.components.HairlineWidth, glassColors().line, shape)
+                else Modifier,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         if (brand) LockOnMark(

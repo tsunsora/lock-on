@@ -118,15 +118,20 @@ data class LockOnTones(
     val softThumbInk: Color? = null,
 )
 
+/**
+ * By day the panels are white, so the sky sits a clear step below them and every edge is drawn a little
+ * firmer than at twilight: the hairline at 18% ink and the gauge's track a step deeper, so panels, controls
+ * and tracks stay apart on a bright screen.
+ */
 internal val DayTones = LockOnTones(
-    sky = listOf(Color(0xFFD8E0E7), Color(0xFFDFE7EE), Color(0xFFE6EDF4)),
+    sky = listOf(Color(0xFFCFD7DE), Color(0xFFD5DEE5), Color(0xFFDCE4EB)),
     panelFill = Color.White.copy(alpha = 0.96f),
     panelStrong = Color.White,
-    line = Color(0xFF1C2742).copy(alpha = 0.1f),
+    line = Color(0xFF1C2742).copy(alpha = DayLineAlpha),
     shade = Color(0xFF1C2742).copy(alpha = 0.5f),
     mutedInk = MutedInkDay,
     softThumb = Color.White,
-    track = Color(0xFFD3DEEA),
+    track = Color(0xFFCDD5DD),
 )
 
 internal val TwilightTones = LockOnTones(
@@ -139,6 +144,9 @@ internal val TwilightTones = LockOnTones(
     softThumb = Color(0xFF3E4868),
     track = Color(0xFFEEF2FB).copy(alpha = 0.12f),
 )
+
+/** How strong a panel's hairline is by day, in ink. Twilight's stays at a tenth. */
+internal const val DayLineAlpha = 0.18f
 
 /** The current theme's [LockOnTones], provided by [LockOnTheme]. */
 val LocalTones = staticCompositionLocalOf { DayTones }
@@ -216,21 +224,22 @@ internal fun legible(c: ColorScheme, dark: Boolean): Boolean =
 /**
  * Lock On's own tones from a Material scheme (UX rule V3a), so the sky, panels and controls sit on
  * Material's surface ladder: at twilight the sky runs through the lowest steps and panels take the high
- * one; by day the sky takes the high steps under white panels. A chosen option's thumb is the
+ * one; by day the sky runs from the dim step through the highest ones under white panels, so a panel always
+ * stands a clear step off it, and its hairline and the gauge's track are drawn firmer. A chosen option's thumb is the
  * secondary container with its own text colour, as in Material's segmented buttons.
  */
 fun materialTones(c: ColorScheme, dark: Boolean): LockOnTones {
     val strong = if (dark) c.surfaceContainerHighest else c.surfaceContainerLowest
     return LockOnTones(
         sky = if (dark) listOf(c.surfaceContainerLow, c.surface, c.surfaceContainerLowest)
-        else listOf(c.surfaceContainerHighest, c.surfaceContainerHigh, c.surfaceContainer),
+        else listOf(c.surfaceDim, c.surfaceContainerHighest, c.surfaceContainerHigh),
         panelFill = (if (dark) c.surfaceContainerHigh else c.surfaceContainerLowest).copy(alpha = 0.96f),
         panelStrong = strong,
-        line = c.onSurface.copy(alpha = 0.1f),
+        line = c.onSurface.copy(alpha = if (dark) 0.1f else DayLineAlpha),
         shade = if (dark) Color.Black else c.onSurface.copy(alpha = 0.5f),
         mutedInk = quietInk(c, strong),
         softThumb = c.secondaryContainer,
-        track = if (dark) c.onSurface.copy(alpha = 0.12f) else c.surfaceContainerHighest,
+        track = if (dark) c.onSurface.copy(alpha = 0.12f) else c.surfaceDim,
         softThumbInk = c.onSecondaryContainer,
     )
 }

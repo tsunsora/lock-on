@@ -219,7 +219,8 @@ fun panelFill(): Color = if (isTwilight()) MaterialTheme.colorScheme.surfaceCont
  */
 @Composable
 fun SoftTile(modifier: Modifier = Modifier, solid: Boolean = false, padding: Dp = 16.dp, content: @Composable ColumnScope.() -> Unit) {
-    val fill = if (solid) panelFill() else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)
+    // By day a touch deeper, so the tile still shows on a white panel.
+    val fill = if (solid) panelFill() else MaterialTheme.colorScheme.onSurface.copy(alpha = if (isTwilight()) 0.05f else 0.07f)
     Column(
         modifier.clip(LockOnShapes.tile).background(fill).padding(padding),
         verticalArrangement = Arrangement.spacedBy(8.dp), content = content,
