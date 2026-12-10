@@ -1521,6 +1521,16 @@ val LocalChromeHeight = compositionLocalOf { PillNavHeight }
 /** The docked phone bar's height, above the system's gesture area: room for the plate and a label under it. */
 val DockedNavHeight = 64.dp
 
+/** The docked phone bar's height with its labels turned off: the plate alone, as Metrolist's slim bar. */
+val SlimDockedNavHeight = 56.dp
+
+/** Whether the docked phone bar shows labels under its icons (Settings > Navigation bar). Off makes it [SlimDockedNavHeight] tall. */
+val LocalNavLabels = compositionLocalOf { true }
+
+/** The docked phone bar's height for the current label setting. */
+@Composable
+fun dockedNavHeight(): Dp = if (LocalNavLabels.current) DockedNavHeight else SlimDockedNavHeight
+
 /**
  * The room to leave under content for the nav bar: on phones the docked bar and the gesture area under
  * it; in narrow desktop windows the floating pill, its margin and a little air.
@@ -1529,7 +1539,7 @@ val DockedNavHeight = 64.dp
 fun navClearance(docked: Boolean = app.lockon.platform.isMobile): Dp {
     val density = androidx.compose.ui.platform.LocalDensity.current
     val gesture = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
-    return if (docked) DockedNavHeight + gesture else PillNavHeight + 12.dp + gesture + 12.dp
+    return if (docked) dockedNavHeight() + gesture else PillNavHeight + 12.dp + gesture + 12.dp
 }
 
 /** The pill's settle: a fluid spring ([Springs]). */
@@ -1561,6 +1571,8 @@ fun PillNavBar(
      * solid surface with no shadow or rounding (after Metrolist's bar). Implies [stacked]'s layout and motion.
      */
     docked: Boolean = false,
+    /** Docked only: false leaves the labels out, for the slim bar. Each item still names itself to screen readers. */
+    dockedLabels: Boolean = true,
 ) {
     @Suppress("NAME_SHADOWING") val stacked = stacked || docked
     val scheme = MaterialTheme.colorScheme
@@ -1661,7 +1673,7 @@ fun PillNavBar(
                             Box(Modifier.size(iconSize), contentAlignment = Alignment.Center) { item.icon() }
                         }
                     }
-                    Text(item.label, style = MaterialTheme.typography.labelSmall, color = labelInk, maxLines = 1, softWrap = false,
+                    if (!docked || dockedLabels) Text(item.label, style = MaterialTheme.typography.labelSmall, color = labelInk, maxLines = 1, softWrap = false,
                         overflow = TextOverflow.Visible, modifier = Modifier.padding(top = if (docked) 4.dp else 2.dp).clearAndSetSemantics {})
                 }
             }
@@ -1763,7 +1775,7 @@ fun BoxScope.FloatingPillNav(
     if (docked) {
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)
             .windowInsetsPadding(WindowInsets.navigationBars)) {
-            PillNavBar(items, selected, onSelect, Modifier.fillMaxWidth(), height = DockedNavHeight, iconSize = 24.dp, docked = true)
+            PillNavBar(items, selected, onSelect, Modifier.fillMaxWidth(), height = dockedNavHeight(), iconSize = 24.dp, docked = true, dockedLabels = LocalNavLabels.current)
         }
         return
     }

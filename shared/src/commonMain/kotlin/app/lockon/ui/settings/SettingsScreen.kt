@@ -128,6 +128,7 @@ fun SettingsScreen(container: AppContainer, state: AppState, files: FileBridge) 
     val moreHidden by settings.moreHidden.collectAsState()
     val catalogChecks by settings.catalogChecks.collectAsState()
     val syncShown by settings.syncShown.collectAsState()
+    val navLabels by settings.navLabels.collectAsState()
     val autoDeckColors by settings.autoDeckColors.collectAsState()
     val deckAsCards by settings.deckAsCards.collectAsState()
     val editorSplit by settings.editorSplit.collectAsState()
@@ -176,6 +177,10 @@ fun SettingsScreen(container: AppContainer, state: AppState, files: FileBridge) 
                 }
                 if (!syncShown) SettingRow("Sync") {
                     GameButton("Open", onClick = { state.select(Tab.SYNC) }, style = GameButtonStyle.SECONDARY, compact = true)
+                }
+                // Only phones have the docked bar; narrow desktop windows keep their labelled pill.
+                if (isMobile) Toggle("Labels", navLabels, detail = if (navLabels) null else "Icons only, for a shorter bar") {
+                    scope.launch { settings.setNavLabels(it) }
                 }
             },
             SettingsSection("Appearance") {
