@@ -1,5 +1,14 @@
 # Changelog
 
+## 26.12.5 (2026-12-10)
+
+Lock On opens from its mark, light mode separates its layers clearly, the phone bar can go slimmer, and the deck editor's More menu rises out of the bar.
+
+- **Opening the app:** the mark tightens and turns as it fades, the screens rise into place and the navigation slides in last, in under a second. With reduced motion, it's a short fade.
+- **Light mode:** the background is plain near-white, panels and cards sit a tinted step darker, and fields, chips and small controls a step darker again, so they no longer blend together. The dark theme is unchanged.
+- **Labels on the phone bar:** turn them off under Settings > Navigation bar > Labels for a shorter bar with icons only. It's set per device.
+- **More in the deck editor on phones:** it opens as a sheet that slides up out of the bottom bar, with Matches, Versions, Export and Edit as text as tiles. Back or a tap outside closes it.
+
 ## 26.12.4 (2026-12-10)
 
 The phone bar has its labels back and reaches the bottom edge, Sync's button is easier to hide, the welcome tour fits on phones, and new installs start in Material's purple.
