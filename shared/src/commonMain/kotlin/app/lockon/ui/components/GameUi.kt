@@ -1501,8 +1501,8 @@ class BottomItem(
 )
 
 /**
- * How far content must keep clear of the bottom on phones, because the floating nav bar sits over
- * it. Scrolling lists add it to their bottom padding so their last item can scroll above the bar.
+ * How far content must keep clear of the bottom on phones, because the nav bar sits over it there.
+ * Scrolling lists add it to their bottom padding so their last item can scroll above the bar.
  */
 val LocalNavClearance = compositionLocalOf { 0.dp }
 
@@ -1518,12 +1518,18 @@ val PillNavHeight = 60.dp
  */
 val LocalChromeHeight = compositionLocalOf { PillNavHeight }
 
-/** The room to leave under content for the floating nav bar: its height, its margin and a little air. */
+/** The docked phone bar's height, above the system's gesture area: a slim bar of icons, as Metrolist's. */
+val DockedNavHeight = 56.dp
+
+/**
+ * The room to leave under content for the nav bar: on phones the docked bar and the gesture area under
+ * it; in narrow desktop windows the floating pill, its margin and a little air.
+ */
 @Composable
-fun navClearance(): Dp {
+fun navClearance(docked: Boolean = app.lockon.platform.isMobile): Dp {
     val density = androidx.compose.ui.platform.LocalDensity.current
     val gesture = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
-    return PillNavHeight + 12.dp + gesture + 12.dp
+    return if (docked) DockedNavHeight + gesture else PillNavHeight + 12.dp + gesture + 12.dp
 }
 
 /** The pill's settle: a fluid spring ([Springs]). */
@@ -1550,7 +1556,13 @@ fun PillNavBar(
     iconSize: Dp = 22.dp,
     /** Labels under icons, every item an equal share: the phone's floating bar. */
     stacked: Boolean = false,
+    /**
+     * Phones: a slim bar docked flush to the bottom edge, icons only on the travelling plate, on a solid
+     * surface with no shadow or rounding (after Metrolist's bar). Implies [stacked]'s layout and motion.
+     */
+    docked: Boolean = false,
 ) {
+    @Suppress("NAME_SHADOWING") val stacked = stacked || docked
     val scheme = MaterialTheme.colorScheme
     val accent = Accent
     val onAccent = OnAccent
@@ -1561,6 +1573,8 @@ fun PillNavBar(
     // its tail catching up (UX rule V5: anticipation, then release), so it stretches toward the tab you
     // picked and gathers there.
     val spots = remember(items.size) { Array(items.size) { mutableStateOf<Pair<Float, Float>?>(null) } }
+    // Nothing is lit while a screen with no item of its own shows (Sync, when its button is hidden).
+    val lit = selected in items.indices
     val target = if (labels) spots.getOrNull(selected)?.value else null
     val x = remember { Animatable(0f) }
     val w = remember { Animatable(0f) }
@@ -1571,14 +1585,14 @@ fun PillNavBar(
         launch { x.animateTo(target.first, glideSpec(false)) }
         w.animateTo(target.second, glideSpec(false))
     }
-    val sliding = labels && placed
+    val sliding = labels && placed && lit
     // The phone's travelling plate: where each item's plate sits, and its two edges as item positions.
     val plates = remember(items.size) { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(items.size) }
     val bar = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
     val lead = remember { Animatable(selected.toFloat()) }
     val trail = remember { Animatable(selected.toFloat()) }
     LaunchedEffect(selected, stacked) {
-        if (!stacked) return@LaunchedEffect
+        if (!stacked || !lit) return@LaunchedEffect
         val to = selected.toFloat()
         if (reduce) { lead.snapTo(to); trail.snapTo(to); return@LaunchedEffect }
         launch { lead.animateTo(to, spring(Springs.DAMPING, Springs.FAST)) }
@@ -1588,27 +1602,32 @@ fun PillNavBar(
     // Floating over the cards at night, a shadow is lost on the dark ground and the bar's panel step is the
     // one the card steppers wear, so it melted into them. There it takes a low surface step under one
     // hairline instead, and stands apart from the steppers in every scheme, pure black included.
-    val night = stacked && isTwilight()
+    val night = stacked && !docked && isTwilight()
     Row(
         modifier
             .then(
-                if (night) Modifier
+                if (docked) Modifier.background(scheme.surfaceContainer)
+                else if (night) Modifier
                 else Modifier.graphicsLayer { this.shape = shape; shadowElevation = 16.dp.toPx(); ambientShadowColor = Color.Black.copy(alpha = 0.15f); spotShadowColor = Color.Black.copy(alpha = 0.15f) },
             )
-            .clip(shape)
-            // Up top on wide windows it sits over the sky alone, so it is barely there. Floating at the
-            // bottom on phones, cards scroll under it with no backdrop blur, so it keeps more body.
-            // Elevation is said once (UX rule V1): a shadow by day, a hairline at night.
-            .background(if (night) scheme.surfaceContainerLow else glassColors().strong)
-            .then(if (night) Modifier.border(1.dp, scheme.outlineVariant, shape) else Modifier)
+            // Docked, it is part of the screen's edge: a solid surface, no shape and no shadow.
+            .then(
+                if (docked) Modifier
+                // Up top on wide windows it sits over the sky alone, so it is barely there. Floating at the
+                // bottom, cards scroll under it with no backdrop blur, so it keeps more body.
+                // Elevation is said once (UX rule V1): a shadow by day, a hairline at night.
+                else Modifier.clip(shape)
+                    .background(if (night) scheme.surfaceContainerLow else glassColors().strong)
+                    .then(if (night) Modifier.border(1.dp, scheme.outlineVariant, shape) else Modifier),
+            )
             .height(height)
-            .padding(horizontal = if (height < PillNavHeight || stacked) 4.dp else 8.dp, vertical = 4.dp)
+            .padding(horizontal = if (height < PillNavHeight || stacked) 4.dp else 8.dp, vertical = if (docked) 0.dp else 4.dp)
             .then(if (travelling) Modifier.onPlaced { bar[0] = it } else Modifier)
             .drawBehind {
                 // As tall as an item's own pill.
                 val h = minOf(size.height, itemHeight.toPx())
                 if (sliding) drawRoundRect(accent, Offset(x.value, (size.height - h) / 2), Size(w.value, h), CornerRadius(h / 2))
-                if (travelling) drawTravellingPlate(bar[0], plates, lead.value, trail.value, accent)
+                if (travelling && lit) drawTravellingPlate(bar[0], plates, lead.value, trail.value, accent)
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1618,7 +1637,9 @@ fun PillNavBar(
             val isSelected = i == selected
             // With motion, the bar draws one travelling plate behind the icons instead of a fill per item.
             val fill by animateColorAsState(if (isSelected && !travelling) accent else Color.Transparent, motion(Motion.SHORT), label = "pill-fill")
-            val content by animateColorAsState(if (isSelected) onAccent else scheme.onSurface.copy(alpha = 0.85f), motion(Motion.LONG), label = "pill-content")
+            // Docked on its solid surface, the icons not chosen take the surface's quieter ink, as Material's bar does.
+            val idle = if (docked) scheme.onSurfaceVariant else scheme.onSurface.copy(alpha = 0.85f)
+            val content by animateColorAsState(if (isSelected) onAccent else idle, motion(Motion.LONG), label = "pill-content")
             val labelInk = if (isSelected) scheme.onSurface else scheme.onSurfaceVariant
             Box(
                 Modifier.weight(1f).fillMaxHeight()
@@ -1634,12 +1655,14 @@ fun PillNavBar(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Box(Modifier.then(if (travelling) Modifier.onPlaced { plates[i] = it } else Modifier)
-                        .clip(LockOnShapes.pill).background(fill).size(48.dp, 28.dp), contentAlignment = Alignment.Center) {
+                        .clip(LockOnShapes.pill).background(fill).then(if (docked) Modifier.size(56.dp, 32.dp) else Modifier.size(48.dp, 28.dp)),
+                        contentAlignment = Alignment.Center) {
                         CompositionLocalProvider(LocalContentColor provides content) {
                             Box(Modifier.size(iconSize), contentAlignment = Alignment.Center) { item.icon() }
                         }
                     }
-                    Text(item.label, style = MaterialTheme.typography.labelSmall, color = labelInk, maxLines = 1, softWrap = false,
+                    // Docked, the bar shows icons only, as Metrolist's slim bar does; each still says its name to screen readers.
+                    if (!docked) Text(item.label, style = MaterialTheme.typography.labelSmall, color = labelInk, maxLines = 1, softWrap = false,
                         overflow = TextOverflow.Visible, modifier = Modifier.padding(top = 2.dp).clearAndSetSemantics {})
                 }
             }
@@ -1726,11 +1749,25 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTravellingPlate
 }
 
 /**
- * A [PillNavBar] floating at the bottom centre of a phone screen, clear of the system's gesture area,
- * at most [widest] across (see [floatingPillWidth]).
+ * The bottom navigation. On phones ([docked]) a slim bar spans the bottom edge, its surface running on
+ * under the system's gesture area, after Metrolist's. Elsewhere (narrow desktop windows) a [PillNavBar]
+ * floats at the bottom centre, clear of the gesture area, at most [widest] across (see [floatingPillWidth]).
  */
 @Composable
-fun BoxScope.FloatingPillNav(items: List<BottomItem>, selected: Int, widest: Dp = 440.dp, onSelect: (Int) -> Unit) {
+fun BoxScope.FloatingPillNav(
+    items: List<BottomItem>,
+    selected: Int,
+    widest: Dp = 440.dp,
+    docked: Boolean = app.lockon.platform.isMobile,
+    onSelect: (Int) -> Unit,
+) {
+    if (docked) {
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)
+            .windowInsetsPadding(WindowInsets.navigationBars)) {
+            PillNavBar(items, selected, onSelect, Modifier.fillMaxWidth(), height = DockedNavHeight, iconSize = 24.dp, docked = true)
+        }
+        return
+    }
     BoxWithConstraints(Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 12.dp)) {
         PillNavBar(items, selected, onSelect, Modifier.align(Alignment.BottomCenter).width(floatingPillWidth(maxWidth, widest)), stacked = true)
     }

@@ -230,7 +230,9 @@ fun LockOnApp(
             when (settings.start.value) {
                 StartChoice.DECKS -> Unit
                 StartChoice.CARDS -> state.tab = Tab.CARDS
-                StartChoice.LAST -> Tab.entries.firstOrNull { it.name == settings.lastTab.value }?.let { state.tab = it }
+                StartChoice.LAST -> Tab.entries.firstOrNull { it.name == settings.lastTab.value }
+                    // Sync with its button hidden is opened on purpose, from Settings, so the app doesn't reopen there.
+                    ?.takeUnless { it == Tab.SYNC && !settings.syncShown.value }?.let { state.tab = it }
             }
         }
     }
@@ -269,6 +271,9 @@ fun LockOnApp(
         SideEffect { windowBackground(background) }
         val snackbars = remember { SnackbarHostState() }
         val syncStatus by sync.status.collectAsState()
+        // The destinations with a button in the navigation; Sync can be hidden in Settings.
+        val syncShown by settings.syncShown.collectAsState()
+        val navTabs = remember(syncShown) { if (syncShown) Tab.entries else Tab.entries - Tab.SYNC }
         // Only the counts, so saving a deck or loading cards doesn't recompose the whole app.
         val rootFocus = remember { FocusRequester() }
         LaunchedEffect(state.notice) {
@@ -390,9 +395,9 @@ fun LockOnApp(
             Scaffold(
                 containerColor = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onBackground,
-                // Snackbars sit above the floating nav bar on phones.
-                snackbarHost = { GameToastHost(snackbars, Modifier.padding(bottom = if (wide) 0.dp else navClearance() - 12.dp)) },
-                // Desktop navigation floats over each screen's header (below); phones keep it at the
+                // Snackbars sit just above the nav bar: the docked one on phones, the floating pill in narrow windows.
+                snackbarHost = { GameToastHost(snackbars, Modifier.padding(bottom = if (wide) 0.dp else if (app.lockon.platform.isMobile) navClearance() else navClearance() - 12.dp)) },
+                // Desktop navigation floats over each screen's header (below); phones keep it docked at the
                 // bottom, in thumb reach (UX rule N5).
                 // Screens clear the status bar themselves, so the deck banner's art can reach under it.
                 contentWindowInsets = ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
@@ -455,10 +460,10 @@ fun LockOnApp(
                             }
                         }
                     }
-                    // Phones: the floating pill at the top level. Inside a deck the editor floats its own
-                    // sections there instead, and back returns here (UX rules N3, N5).
-                    // It sinks away as a deck opens while the editor's own pill fades in, so there is never
-                    // a moment with no pill.
+                    // Phones: the bar docked at the bottom edge (a floating pill in narrow desktop windows). Inside
+                    // a deck the editor shows its own sections there instead, and back returns here (UX rules N3, N5).
+                    // It sinks away as a deck opens while the editor's own bar fades in, so there is never
+                    // a moment with no bar.
                     if (!wide) {
                         val reduce = LocalReduceMotion.current
                         // Named in full: this Box sits in a Row, whose own AnimatedVisibility would be picked.
@@ -469,8 +474,8 @@ fun LockOnApp(
                             exit = if (reduce) fadeOut(tween(90)) else fadeOut(tween(Motion.MEDIUM)) + slideOutVertically(tween(Motion.MEDIUM, easing = Motion.emphasizedAccelerate)) { it / 4 },
                         ) {
                             Box(Modifier.fillMaxWidth()) {
-                                FloatingPillNav(Tab.entries.map { tab -> BottomItem(tab.label) { TabIcon(tab) } }, Tab.entries.indexOf(state.tab)) {
-                                    state.select(Tab.entries[it])
+                                FloatingPillNav(navTabs.map { tab -> BottomItem(tab.label) { TabIcon(tab) } }, navTabs.indexOf(state.tab)) {
+                                    state.select(navTabs[it])
                                 }
                             }
                         }
@@ -488,7 +493,7 @@ fun LockOnApp(
                     if (wide) {
                         val density = LocalDensity.current
                         FloatingTopNav(
-                            state.tab, state::select, icon = { TabIcon(it) },
+                            navTabs, state.tab, state::select, icon = { TabIcon(it) },
                             back = when (state.current) { null -> null; is Screen.Conflict -> "Back"; else -> "Decks" }, onBack = state::goBack,
                             trailing = chrome?.controls, brand = !titleBar) { start, end, height ->
                             band = with(density) { TopBand(height.toDp(), start.toDp(), end.toDp()) }
@@ -682,6 +687,7 @@ fun ArtworkProvider(container: AppContainer, artworkDir: String, content: @Compo
  */
 @Composable
 private fun FloatingTopNav(
+    tabs: List<Tab>,
     selected: Tab,
     onSelect: (Tab) -> Unit,
     icon: @Composable (Tab) -> Unit,
@@ -715,7 +721,7 @@ private fun FloatingTopNav(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             PillNavBar(
-                Tab.entries.map { tab -> BottomItem(tab.label) { icon(tab) } }, Tab.entries.indexOf(selected), { onSelect(Tab.entries[it]) },
+                tabs.map { tab -> BottomItem(tab.label) { icon(tab) } }, tabs.indexOf(selected), { onSelect(tabs[it]) },
                 labels = true, height = style.pill, itemHeight = style.item, iconSize = style.icon,
             )
             trailing?.invoke()
