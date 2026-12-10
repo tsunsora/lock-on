@@ -8,8 +8,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Reads the system's accent colour for Material You colours (UX rule V3a): Windows' accent colour,
- * macOS's accent colour or GNOME's. Elsewhere, or if the system won't say, there is none and Lock On's
- * own Sky and Twilight show. Read at launch and whenever the window comes forward, since the accent may
+ * macOS's accent colour or GNOME's. Elsewhere, or if the system won't say, there is none and the theme
+ * colour shows. Read at launch and whenever the window comes forward, since the accent may
  * have changed while Lock On was in the background.
  */
 internal object SystemAccentReader {

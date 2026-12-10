@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import app.lockon.data.ColorStyle
+import app.lockon.data.DEFAULT_THEME_COLOR
 import app.lockon.data.SettingsRepository
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.hct.Hct
@@ -35,7 +36,7 @@ import kotlin.math.sqrt
  * its own Material You schemes. Each platform sets them at launch and when they may have changed.
  */
 object SystemAccent {
-    /** The accent, or null where the system has none and Lock On's own Sky and Twilight show. */
+    /** The accent, or null where the system has none and the theme colour shows. */
     val color = MutableStateFlow<Color?>(null)
     /** The system's own light and dark Material You schemes (Android 12 and later), or null to build them from [color]. */
     val schemes = MutableStateFlow<SystemSchemes?>(null)
@@ -81,10 +82,11 @@ fun themeColor(rgb: Int): Color = Color(0xFF000000.toInt() or rgb)
 
 /**
  * Ready-made theme colours for Settings › Appearance › Theme color, beside Lock On's own: Material's
- * baseline purple and a few of its sample seeds, each far enough apart in hue to look different.
+ * baseline purple (the default, [DEFAULT_THEME_COLOR]) and a few of its sample seeds, each far enough
+ * apart in hue to look different.
  */
 val ThemeColorPresets: List<Pair<String, Int>> = listOf(
-    "Purple" to 0x6750A4,
+    "Purple" to DEFAULT_THEME_COLOR,
     "Blue" to 0x0061A4,
     "Green" to 0x386A20,
     "Rose" to 0x8C4A60,
