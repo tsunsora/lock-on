@@ -1124,7 +1124,7 @@ fun GameDialog(
     // The card fades in and grows from just under its size, so a dialog arrives rather than appears.
     val shown = remember { MutableTransitionState(false) }.apply { targetState = true }
     val appear = rememberTransition(shown, label = "dialog").animateFloat(
-        { if (LocalReduceMotion.current) snap() else tween(Motion.EXPAND, easing = Motion.release) }, label = "dialog-in",
+        { if (LocalReduceMotion.current) snap() else spring(Springs.DAMPING, Springs.SLOW) }, label = "dialog-in",
     ) { if (it) 1f else 0f }
     AlertDialog(
         onDismissRequest = onDismissRequest,
@@ -1526,8 +1526,8 @@ fun navClearance(): Dp {
     return PillNavHeight + 12.dp + gesture + 12.dp
 }
 
-/** The pill's settle: quick, with no overshoot. */
-private val PillSpring = spring<Float>(dampingRatio = 1f, stiffness = 500f)
+/** The pill's settle: a fluid spring ([Springs]). */
+private val PillSpring = spring<Float>(Springs.DAMPING, Springs.DEFAULT)
 
 /**
  * Navigation as a floating pill (UX rules N5, V9), after AnymeX's "Dynamic Pill" bar: a
@@ -1581,8 +1581,8 @@ fun PillNavBar(
         if (!stacked) return@LaunchedEffect
         val to = selected.toFloat()
         if (reduce) { lead.snapTo(to); trail.snapTo(to); return@LaunchedEffect }
-        launch { lead.animateTo(to, spring(dampingRatio = 1f, stiffness = 900f)) }
-        trail.animateTo(to, spring(dampingRatio = 1f, stiffness = 260f))
+        launch { lead.animateTo(to, spring(Springs.DAMPING, Springs.FAST)) }
+        trail.animateTo(to, spring(Springs.DAMPING, Springs.SLOW))
     }
     val travelling = stacked && !reduce
     // Floating over the cards at night, a shadow is lost on the dark ground and the bar's panel step is the

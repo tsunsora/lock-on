@@ -132,6 +132,9 @@ import kotlinx.coroutines.launch
 import app.lockon.ui.components.LocalReduceMotion
 import app.lockon.ui.components.Motion
 import app.lockon.ui.components.TouchOrigin
+import app.lockon.ui.components.Springs
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.animation.core.spring
 import app.lockon.ui.components.recordTouchOrigin
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
@@ -399,7 +402,8 @@ fun LockOnApp(
                     CompositionLocalProvider(LocalTopBand provides if (wide) band else TopBand(end = if (chrome != null) controlsWidth else 0.dp), LocalNavClearance provides if (wide) 0.dp else navClearance(), app.lockon.ui.components.LocalToastShowing provides (app.lockon.ui.components.LocalToastShowing.current || snackbars.currentSnackbarData != null)) {
                         // Tabs are built once and kept: switching only shows a screen that's already laid
                         // out, with its cards drawn. They fade through each other (UX rule V5).
-                        KeptScreens(Tab.entries, if (state.current == null) state.tab else null, state.booted, warmed, warmSettled, drift = true) { tab ->
+                        // During a back gesture the tab beneath the deck shows through, ready for when the gesture finishes.
+                        KeptScreens(Tab.entries, if (state.current == null || state.backProgress > 0f) state.tab else null, state.booted, warmed, warmSettled, drift = true) { tab ->
                             Column(Modifier.fillMaxSize().windowInsetsPadding(statusBarInsets)) {
                                 when (tab) {
                                     Tab.DECKS -> DeckLibraryScreen(container, state, files)
@@ -429,7 +433,7 @@ fun LockOnApp(
                         // Decks drift in from the side and back out as you leave, so motion says where you
                         // went (UX rule V5). A deck opened for the first time builds as it arrives.
                         val decksShown = if (openDeck == null || keptDecks.any { it.deckId == openDeck.deckId }) keptDecks.toList() else keptDecks + openDeck
-                        KeptScreens(decksShown.map { it.deckId }, openDeck?.deckId, state.booted, warmed, warmSettled, slide = true) { id ->
+                        KeptScreens(decksShown.map { it.deckId }, openDeck?.deckId, state.booted, warmed, warmSettled, slide = true, back = state) { id ->
                             DeckEditorScreen(container, state, files, id, wide, decksShown.firstOrNull { it.deckId == id }?.startTab ?: 0)
                         }
                         val reduce = LocalReduceMotion.current
@@ -543,7 +547,13 @@ private const val KeptDeckLimit = 4
  * side as they show and back out as they go.
  */
 @Composable
-private fun <K : Any> KeptScreens(keys: List<K>, shown: K?, booted: Boolean, warmed: List<Any>, warmSettled: State<Boolean>, slide: Boolean = false, drift: Boolean = false, content: @Composable (K) -> Unit) {
+private fun <K : Any> KeptScreens(
+    keys: List<K>, shown: K?, booted: Boolean, warmed: List<Any>, warmSettled: State<Boolean>,
+    slide: Boolean = false, drift: Boolean = false,
+    /** For screens a back gesture can leave: the shown one follows the gesture's progress. */
+    back: AppState? = null,
+    content: @Composable (K) -> Unit,
+) {
     val reduce = LocalReduceMotion.current
     // With [drift], screens side by side (the tabs): the new one drifts in from the side of the tab that
     // was picked and the old one gives way the other way, so the screen moves the way the pill did.
@@ -565,13 +575,19 @@ private fun <K : Any> KeptScreens(keys: List<K>, shown: K?, booted: Boolean, war
             val drifts = directions[i]
             LaunchedEffect(k == shown, reduce) {
                 if (k == shown) origin[0] = TouchOrigin.fresh()
+                // A screen arriving starts whole, whatever a finished back gesture left behind.
+                if (k == shown && back != null) back.backProgress = 0f
                 drifts[0] = if (k == shown) direction else -direction
+                // Fluid springs (after Material 3 Expressive): a quick tap back and forth redirects a screen
+                // with the speed it has instead of starting it over. The new screen waits a couple of
+                // frames, timed by the frame clock, so the old one has begun to go.
+                if (k == shown && !reduce) repeat(2) { withFrameNanos { } }
                 show.animateTo(
                     if (k == shown) 1f else 0f,
                     when {
                         reduce -> tween(90)
-                        k == shown -> tween(if (slide) Motion.EXPAND else Motion.LONG, delayMillis = Motion.SHORT / 2, easing = Motion.release)
-                        else -> tween(if (drift) Motion.MEDIUM else Motion.SHORT, easing = Motion.emphasizedAccelerate)
+                        k == shown -> spring(Springs.DAMPING, Springs.SLOW)
+                        else -> spring(1f, if (drift) Springs.DEFAULT else Springs.FAST)
                     },
                 )
             }
@@ -599,9 +615,25 @@ private fun <K : Any> KeptScreens(keys: List<K>, shown: K?, booted: Boolean, war
                         // is, so a frame of the slide draws that picture again a little further along.
                         // Opened by a press, it grows out of the point pressed instead, the same way.
                         if (slide || drift) Modifier.onPlaced { placed[k] = it }.drawWithContent {
-                            val p = shownBy()
+                            val p = shownBy().coerceIn(0f, 1f)
                             val from = if (slide && p < 1f) origins[i][0]?.let { o -> placed[k]?.takeIf { it.isAttached }?.screenToLocal(o) } else null
+                            // A back gesture under way: the screen shrinks toward 90% and shifts with the
+                            // finger, its corners rounding, as Android's predictive back draws it.
+                            val b = back?.backProgress ?: 0f
                             when {
+                                // The screen being left keeps that shape as it fades, once the gesture has finished.
+                                b > 0f -> {
+                                    val s = 1f - 0.1f * b
+                                    val dx = (if (back!!.backFromLeft) 1f else -1f) * 8.dp.toPx() * b
+                                    val corner = 28.dp.toPx() * b
+                                    translate(left = dx) {
+                                        scale(s, s) {
+                                            clipPath(androidx.compose.ui.graphics.Path().apply {
+                                                addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height, androidx.compose.ui.geometry.CornerRadius(corner)))
+                                            }) { this@drawWithContent.drawContent() }
+                                        }
+                                    }
+                                }
                                 p >= 1f -> drawContent()
                                 from != null && from.isSpecified -> {
                                     val s = 0.85f + 0.15f * p

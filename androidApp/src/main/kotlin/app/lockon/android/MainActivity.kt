@@ -6,7 +6,13 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
+import app.lockon.ui.components.Springs
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContract
@@ -40,7 +46,6 @@ import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private var pendingSave: Pair<ByteArray, CompletableDeferred<Boolean>>? = null
@@ -148,7 +153,24 @@ class MainActivity : ComponentActivity() {
                     LockOnTheme(dark, themeLook(choice)) { LaunchSplash() }
                 }
             } else {
-                BackHandler(enabled = state.canGoBack) { state.goBack() }
+                // Predictive back (UX rule N3): the screen follows the finger, and letting go finishes the move.
+                // A cancelled gesture springs the screen back to whole.
+                PredictiveBackHandler(enabled = state.canGoBack) { events ->
+                    try {
+                        events.collect { event ->
+                            state.backFromLeft = event.swipeEdge == BackEventCompat.EDGE_LEFT
+                            state.backProgress = if (systemReduceMotion || appContainer?.settings?.motion?.value == MotionChoice.REDUCED) 0f else event.progress
+                        }
+                        state.goBack()
+                    } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
+                        val from = state.backProgress
+                        withContext(NonCancellable) {
+                            if (from > 0f) animate(from, 0f, animationSpec = spring(Springs.DAMPING, Springs.FAST)) { value, _ -> state.backProgress = value }
+                            state.backProgress = 0f
+                        }
+                        throw cancelled
+                    }
+                }
                 LockOnApp(
                     c, state, s, files,
                     artworkDir = filesDir.resolve("artwork").absolutePath,

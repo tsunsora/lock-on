@@ -138,6 +138,31 @@ object Motion {
 }
 
 /**
+ * Fluid springs, after Material 3 Expressive's motion physics (the feel of Metrolist 14): things that
+ * move are springs, not timed curves, so a second tap mid-way redirects them with the speed they
+ * already have instead of starting over, and a gesture hands its speed straight to the motion. The
+ * damping lets a spring finish its last fraction of a percent past the target and come back, which
+ * reads as weight rather than bounce. Colours and fades keep the timed curves in [Motion].
+ */
+object Springs {
+    const val DAMPING = 0.9f
+    /** Small things that answer a finger: a press, a knob, the lead of a travelling plate. */
+    const val FAST = 1400f
+    /** Most moves: pills, pages, sheets. */
+    const val DEFAULT = 700f
+    /** Whole screens and things opening out of a point. */
+    const val SLOW = 380f
+}
+
+/** A fluid spring at [stiffness], or an instant change with reduced motion. */
+fun <T> fluidSpec(reduce: Boolean, stiffness: Float = Springs.DEFAULT): FiniteAnimationSpec<T> =
+    if (reduce) snap() else spring(dampingRatio = Springs.DAMPING, stiffness = stiffness)
+
+/** [fluidSpec] for the motion setting in force here. */
+@Composable
+fun <T> fluid(stiffness: Float = Springs.DEFAULT): FiniteAnimationSpec<T> = fluidSpec(LocalReduceMotion.current || themeTurning(), stiffness)
+
+/**
  * Where on screen the last press landed, so what it opens can grow out of that point rather than out
  * of nowhere (Gemini: every animation has a start that mirrors the action). Pointer presses only:
  * something opened from the keyboard grows from its own centre. UI thread only.
@@ -225,16 +250,16 @@ fun <T> motion(durationMillis: Int = Motion.MEDIUM, delayMillis: Int = 0): Finit
     if (LocalReduceMotion.current || themeTurning()) snap() else tween(durationMillis, delayMillis, Motion.emphasized)
 
 /**
- * For things that move to where the pointer sent them (a sliding pill, a switch's knob): a spring,
- * after Apple's motion guidance. It has no fixed length, so a second click mid-way redirects it
- * with the speed it already had instead of starting over. Critically damped, so it never overshoots.
+ * For things that move to where the pointer sent them (a sliding pill, a switch's knob): a [fluid]
+ * spring. It has no fixed length, so a second click mid-way redirects it with the speed it already had
+ * instead of starting over.
  */
 @Composable
 fun <T> glide(): FiniteAnimationSpec<T> = glideSpec(LocalReduceMotion.current || themeTurning())
 
 /** A [glide] for use outside composition, given whether motion is reduced. */
 fun <T> glideSpec(reduce: Boolean): FiniteAnimationSpec<T> =
-    if (reduce) snap() else spring(dampingRatio = 1f, stiffness = 420f)
+    fluidSpec(reduce, Springs.DEFAULT)
 
 /**
  * Pages that sit side by side, like an editor's tabs: the new page slides in from the side of the
@@ -251,8 +276,8 @@ fun SlidingPages(page: Int, modifier: Modifier = Modifier, content: @Composable 
             if (reduce) fadeIn(tween(90)) togetherWith fadeOut(tween(90))
             else {
                 val dir = if (targetState > initialState) 1 else -1
-                (slideInHorizontally(spring(dampingRatio = 1f, stiffness = 420f)) { dir * it / 12 } + fadeIn(tween(Motion.MEDIUM))) togetherWith
-                    (slideOutHorizontally(spring(dampingRatio = 1f, stiffness = 420f)) { -dir * it / 12 } + fadeOut(tween(Motion.SHORT)))
+                (slideInHorizontally(spring(Springs.DAMPING, Springs.DEFAULT)) { dir * it / 12 } + fadeIn(tween(Motion.MEDIUM))) togetherWith
+                    (slideOutHorizontally(spring(Springs.DAMPING, Springs.DEFAULT)) { -dir * it / 12 } + fadeOut(tween(Motion.SHORT)))
             }
         },
         label = "pages",
@@ -418,7 +443,8 @@ private class PressScaleNode(private var interaction: MutableInteractionSource) 
                 val target = if (presses > 0) 0.97f else 1f
                 launch {
                     if (currentValueOf(LocalReduceMotion)) scale.snapTo(target)
-                    else scale.animateTo(target, tween(Motion.SHORT, easing = Motion.emphasized))
+                    // A quick gather on the press, and a softer release that keeps the press's speed.
+                    else scale.animateTo(target, spring(Springs.DAMPING, if (target < 1f) Springs.FAST else Springs.DEFAULT))
                 }
             }
         }
@@ -490,9 +516,11 @@ fun Modifier.dealIn(key: Any, index: Int): Modifier = composed {
 fun rememberArrival(durationMillis: Int = Motion.EXPAND): State<Float> {
     val reduce = LocalReduceMotion.current
     val progress = remember { Animatable(if (reduce) 1f else 0f) }
-    // Small, quick things like menus answer at once; anything longer gathers, then releases.
-    val easing = if (durationMillis < Motion.MEDIUM) Motion.emphasizedDecelerate else Motion.release
-    LaunchedEffect(Unit) { if (!reduce) progress.animateTo(1f, tween(durationMillis, easing = easing)) }
+    // Small, quick things like menus answer at once on a timed curve; anything bigger opens on a slow
+    // fluid spring, which eases out as a sheet does.
+    LaunchedEffect(Unit) {
+        if (!reduce) progress.animateTo(1f, if (durationMillis < Motion.MEDIUM) tween(durationMillis, easing = Motion.emphasizedDecelerate) else spring(Springs.DAMPING, Springs.SLOW))
+    }
     return progress.asState()
 }
 
