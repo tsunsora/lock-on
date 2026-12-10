@@ -34,7 +34,7 @@ import org.jetbrains.compose.resources.Font
 
 /**
  * Sky and Twilight (UX rule V3): a bright palette after Nintendo's recent menus. Light mode is a pale, quiet
- * sky under calm, solid white panels; dark mode is a deep twilight, never black. The neutrals lean toward the
+ * near-white ground under calm, tinted panels a step darker (after Metrolist); dark mode is a deep twilight, never black. The neutrals lean toward the
  * dusk's hue but stay low in colour: at most 0.03 OKLCH chroma at twilight and 0.015 by day. Primary is teal, for actions and the selected
  * state. Secondary is sky blue, for information and charts. Tertiary is soft gold, for celebration:
  * a legal deck, a full gauge, the Lock On moment.
@@ -52,7 +52,7 @@ internal val LightColors = lightColorScheme(
     onTertiary = Color.White,
     tertiaryContainer = Color(0xFFFFE6B0),
     onTertiaryContainer = Color(0xFF3A2500),
-    background = Color(0xFFE9F1F7),
+    background = Color(0xFFF7FBFF),
     onBackground = Color(0xFF1C2742),
     surface = Color(0xFFF7FBFF),
     onSurface = Color(0xFF1C2742),
@@ -138,10 +138,10 @@ val WinSlateTwilight = Color(0xFF97A5CF)
 
 /**
  * Quiet text: a count of 0, Max in a card's name strip, separators in a status line. At twilight it clears
- * 4.5:1 on the highest surface step (#393E4D); by day it clears 4.5:1 on white.
+ * 4.5:1 on the highest surface step (#393E4D); by day it clears 4.5:1 on the highest step (#E0E7EE).
  */
 val MutedInkTwilight = Color(0xFF9EA9C3)
-val MutedInkDay = Color(0xFF5F6B84)
+val MutedInkDay = Color(0xFF58647D)
 
 private val MaterialShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
