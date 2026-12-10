@@ -200,7 +200,7 @@ val Gold = SuitColors.vFinYellow
 /**
  * A panel's colours for the current theme (named for the glass they once were): its fill, a stronger
  * fill for small controls, the one hairline round it, and the colour of the shadow under things that float.
- * The hairline is the theme's ink, at a tenth by night and a little firmer by day, the same all the way round: an edge, not a highlight.
+ * The hairline is the theme's ink at a tenth, the same all the way round: an edge, not a highlight.
  * The shadow is ink too, so nothing casts a coloured one.
  */
 data class GlassColors(val fill: Color, val strong: Color, val line: Color, val shade: Color)
@@ -1140,7 +1140,7 @@ fun GameDialog(
             .arrive(appear)
             .onDialogStage()
             .glassFrame(MaterialTheme.shapes.extraLarge),
-        containerColor = if (isTwilight()) scheme.surfaceContainerHigh else scheme.surfaceContainerLowest,
+        containerColor = scheme.surfaceContainerHigh,
         title = title?.let {
             {
                 Text(it, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -1604,13 +1604,10 @@ fun PillNavBar(
     // one the card steppers wear, so it melted into them. There it takes a low surface step under one
     // hairline instead, and stands apart from the steppers in every scheme, pure black included.
     val night = stacked && !docked && isTwilight()
-    val day = glassColors().line
     Row(
         modifier
             .then(
-                // By day the bar takes a lighter step than the sky above it, under one hairline, so the two don't run together.
-                if (docked) Modifier.background(if (isTwilight()) scheme.surfaceContainer else scheme.surfaceContainerLow)
-                    .then(if (isTwilight()) Modifier else Modifier.drawBehind { drawLine(day, Offset(0f, 0f), Offset(size.width, 0f), HairlineWidth.toPx()) })
+                if (docked) Modifier.background(scheme.surfaceContainer)
                 else if (night) Modifier
                 else Modifier.graphicsLayer { this.shape = shape; shadowElevation = 16.dp.toPx(); ambientShadowColor = Color.Black.copy(alpha = 0.15f); spotShadowColor = Color.Black.copy(alpha = 0.15f) },
             )

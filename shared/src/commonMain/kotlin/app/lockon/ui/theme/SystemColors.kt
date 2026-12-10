@@ -119,15 +119,15 @@ data class LockOnTones(
 )
 
 /**
- * By day the panels are white, so the sky sits a clear step below them and every edge is drawn a little
- * firmer than at twilight: the hairline at 22% ink and the gauge's track a step deeper, so panels, controls
- * and tracks stay apart on a bright screen.
+ * By day, as in Metrolist's light theme, the ground is the near-white surface and everything on it is a
+ * tinted step darker: panels on the high container step and small controls (fields, chips, steppers) on the
+ * highest, so they separate by tone rather than by outline.
  */
 internal val DayTones = LockOnTones(
-    sky = listOf(Color(0xFFC9D1D9), Color(0xFFCFD7DE), Color(0xFFD5DEE5)),
-    panelFill = Color.White.copy(alpha = 0.96f),
-    panelStrong = Color.White,
-    line = Color(0xFF1C2742).copy(alpha = DayLineAlpha),
+    sky = List(3) { Color(0xFFF7FBFF) },
+    panelFill = Color(0xFFE8EEF5),
+    panelStrong = Color(0xFFE0E7EE),
+    line = Color(0xFF1C2742).copy(alpha = 0.1f),
     shade = Color(0xFF1C2742).copy(alpha = 0.5f),
     mutedInk = MutedInkDay,
     softThumb = Color.White,
@@ -144,9 +144,6 @@ internal val TwilightTones = LockOnTones(
     softThumb = Color(0xFF3E4868),
     track = Color(0xFFEEF2FB).copy(alpha = 0.12f),
 )
-
-/** How strong a panel's hairline is by day, in ink. Twilight's stays at a tenth. */
-internal const val DayLineAlpha = 0.22f
 
 /** The current theme's [LockOnTones], provided by [LockOnTheme]. */
 val LocalTones = staticCompositionLocalOf { DayTones }
@@ -224,18 +221,18 @@ internal fun legible(c: ColorScheme, dark: Boolean): Boolean =
 /**
  * Lock On's own tones from a Material scheme (UX rule V3a), so the sky, panels and controls sit on
  * Material's surface ladder: at twilight the sky runs through the lowest steps and panels take the high
- * one; by day the sky runs from the dim step to the highest one under white panels, so a panel always
- * stands a clear step off it, and its hairline and the gauge's track are drawn firmer. A chosen option's thumb is the
+ * one; by day, as in Metrolist, the ground is the plain surface and panels and controls sit on the high
+ * and highest container steps, tinted and a clear step darker. A chosen option's thumb is the
  * secondary container with its own text colour, as in Material's segmented buttons.
  */
 fun materialTones(c: ColorScheme, dark: Boolean): LockOnTones {
-    val strong = if (dark) c.surfaceContainerHighest else c.surfaceContainerLowest
+    val strong = c.surfaceContainerHighest
     return LockOnTones(
         sky = if (dark) listOf(c.surfaceContainerLow, c.surface, c.surfaceContainerLowest)
-        else listOf(c.surfaceDim, c.surfaceDim, c.surfaceContainerHighest),
-        panelFill = (if (dark) c.surfaceContainerHigh else c.surfaceContainerLowest).copy(alpha = 0.96f),
+        else List(3) { c.surface },
+        panelFill = if (dark) c.surfaceContainerHigh.copy(alpha = 0.96f) else c.surfaceContainerHigh,
         panelStrong = strong,
-        line = c.onSurface.copy(alpha = if (dark) 0.1f else DayLineAlpha),
+        line = c.onSurface.copy(alpha = 0.1f),
         shade = if (dark) Color.Black else c.onSurface.copy(alpha = 0.5f),
         mutedInk = quietInk(c, strong),
         softThumb = c.secondaryContainer,

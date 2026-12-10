@@ -209,9 +209,9 @@ fun softThumbFill(on: Boolean): Color {
 fun softThumbTone(on: Boolean): Color =
     animateColorAsState(if (on) softThumbInk() else MaterialTheme.colorScheme.onSurfaceVariant, motion(Motion.SHORT), label = "thumb-ink").value
 
-/** The fill of a solid panel on the sky, the same as the phone's sheets. */
+/** The fill of a solid panel on the sky, the same as the phone's sheets: the high container step, a tinted step off the ground by day. */
 @Composable
-fun panelFill(): Color = if (isTwilight()) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLowest
+fun panelFill(): Color = MaterialTheme.colorScheme.surfaceContainerHigh
 
 /**
  * A quiet tile on a panel: a soft fill rather than another card with an edge. [solid] is for a tile on
