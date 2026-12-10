@@ -119,6 +119,8 @@ object Motion {
     const val SHORT = 120
     const val MEDIUM = 200
     const val LONG = 280
+    /** Something opening out of the point that was pressed: a deck from its tile, a dialog from its button. */
+    const val EXPAND = 360
     /** The Lock On moment is the one longer, signature animation. It plays once per state change. */
     const val SIGNATURE = 480
     const val STAGGER = 30
@@ -412,7 +414,8 @@ private class PressScaleNode(private var interaction: MutableInteractionSource) 
                     is PressInteraction.Release, is PressInteraction.Cancel -> presses = (presses - 1).coerceAtLeast(0)
                     else -> return@collect
                 }
-                val target = if (presses > 0) 0.985f else 1f
+                // Pressing gathers it in (anticipation); letting go releases it.
+                val target = if (presses > 0) 0.97f else 1f
                 launch {
                     if (currentValueOf(LocalReduceMotion)) scale.snapTo(target)
                     else scale.animateTo(target, tween(Motion.SHORT, easing = Motion.emphasized))
@@ -484,7 +487,7 @@ fun Modifier.dealIn(key: Any, index: Int): Modifier = composed {
  * Read it in [arrive] (the draw phase), so the arrival never recomposes the dialog.
  */
 @Composable
-fun rememberArrival(durationMillis: Int = Motion.LONG): State<Float> {
+fun rememberArrival(durationMillis: Int = Motion.EXPAND): State<Float> {
     val reduce = LocalReduceMotion.current
     val progress = remember { Animatable(if (reduce) 1f else 0f) }
     // Small, quick things like menus answer at once; anything longer gathers, then releases.
@@ -604,7 +607,7 @@ fun Modifier.arrive(progress: State<Float>, from: Float = 0.94f): Modifier = com
     // Taken once, as it opens: a press inside it later must not move where it came from.
     val origin = remember { TouchOrigin.fresh() }
     val pivot = remember { mutableStateOf(TransformOrigin.Center) }
-    val start = if (origin != null) minOf(from, 0.9f) else from
+    val start = if (origin != null) minOf(from, 0.8f) else from
     (if (origin == null) this else onPlaced { placed ->
         val at = placed.positionOnScreen()
         val w = placed.size.width.toFloat()

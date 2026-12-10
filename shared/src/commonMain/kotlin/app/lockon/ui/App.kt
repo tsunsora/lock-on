@@ -399,7 +399,7 @@ fun LockOnApp(
                     CompositionLocalProvider(LocalTopBand provides if (wide) band else TopBand(end = if (chrome != null) controlsWidth else 0.dp), LocalNavClearance provides if (wide) 0.dp else navClearance(), app.lockon.ui.components.LocalToastShowing provides (app.lockon.ui.components.LocalToastShowing.current || snackbars.currentSnackbarData != null)) {
                         // Tabs are built once and kept: switching only shows a screen that's already laid
                         // out, with its cards drawn. They fade through each other (UX rule V5).
-                        KeptScreens(Tab.entries, if (state.current == null) state.tab else null, state.booted, warmed, warmSettled) { tab ->
+                        KeptScreens(Tab.entries, if (state.current == null) state.tab else null, state.booted, warmed, warmSettled, drift = true) { tab ->
                             Column(Modifier.fillMaxSize().windowInsetsPadding(statusBarInsets)) {
                                 when (tab) {
                                     Tab.DECKS -> DeckLibraryScreen(container, state, files)
@@ -543,8 +543,18 @@ private const val KeptDeckLimit = 4
  * side as they show and back out as they go.
  */
 @Composable
-private fun <K : Any> KeptScreens(keys: List<K>, shown: K?, booted: Boolean, warmed: List<Any>, warmSettled: State<Boolean>, slide: Boolean = false, content: @Composable (K) -> Unit) {
+private fun <K : Any> KeptScreens(keys: List<K>, shown: K?, booted: Boolean, warmed: List<Any>, warmSettled: State<Boolean>, slide: Boolean = false, drift: Boolean = false, content: @Composable (K) -> Unit) {
     val reduce = LocalReduceMotion.current
+    // With [drift], screens side by side (the tabs): the new one drifts in from the side of the tab that
+    // was picked and the old one gives way the other way, so the screen moves the way the pill did.
+    val lastShown = remember { arrayOfNulls<Any>(1) }
+    val direction = if (!drift || shown == null) 0f else remember(shown) {
+        val from = keys.indexOf(lastShown[0])
+        val to = keys.indexOf(shown)
+        lastShown[0] = shown
+        if (from < 0 || to < 0) 0f else kotlin.math.sign((to - from).toFloat())
+    }
+    val directions = keys.map { k -> key(k) { remember { floatArrayOf(0f) } } }
     // Where on screen the press that showed each screen landed, if one did: a sliding screen opens out
     // of that point and goes back into it (Gemini: motion starts where the hand did and ends there).
     val origins = keys.map { k -> key(k) { remember { arrayOfNulls<Offset>(1) } } }
@@ -552,14 +562,16 @@ private fun <K : Any> KeptScreens(keys: List<K>, shown: K?, booted: Boolean, war
         key(k) {
             val show = remember { Animatable(0f) }
             val origin = origins[i]
+            val drifts = directions[i]
             LaunchedEffect(k == shown, reduce) {
                 if (k == shown) origin[0] = TouchOrigin.fresh()
+                drifts[0] = if (k == shown) direction else -direction
                 show.animateTo(
                     if (k == shown) 1f else 0f,
                     when {
                         reduce -> tween(90)
-                        k == shown -> tween(Motion.LONG, delayMillis = Motion.SHORT / 2, easing = Motion.release)
-                        else -> tween(Motion.SHORT)
+                        k == shown -> tween(if (slide) Motion.EXPAND else Motion.LONG, delayMillis = Motion.SHORT / 2, easing = Motion.release)
+                        else -> tween(if (drift) Motion.MEDIUM else Motion.SHORT, easing = Motion.emphasizedAccelerate)
                     },
                 )
             }
@@ -586,14 +598,18 @@ private fun <K : Any> KeptScreens(keys: List<K>, shown: K?, booted: Boolean, war
                         // every frame of the slide. The layer beneath keeps the screen's own drawing as it
                         // is, so a frame of the slide draws that picture again a little further along.
                         // Opened by a press, it grows out of the point pressed instead, the same way.
-                        if (slide) Modifier.onPlaced { placed[k] = it }.drawWithContent {
+                        if (slide || drift) Modifier.onPlaced { placed[k] = it }.drawWithContent {
                             val p = shownBy()
-                            val from = if (p < 1f) origins[i][0]?.let { o -> placed[k]?.takeIf { it.isAttached }?.screenToLocal(o) } else null
+                            val from = if (slide && p < 1f) origins[i][0]?.let { o -> placed[k]?.takeIf { it.isAttached }?.screenToLocal(o) } else null
                             when {
                                 p >= 1f -> drawContent()
                                 from != null && from.isSpecified -> {
-                                    val s = 0.92f + 0.08f * p
+                                    val s = 0.85f + 0.15f * p
                                     scale(s, s, pivot = from) { this@drawWithContent.drawContent() }
+                                }
+                                drift -> {
+                                    val dx = directions[i][0] * (1f - p) * size.width / 10f
+                                    if (dx == 0f) drawContent() else translate(left = dx) { this@drawWithContent.drawContent() }
                                 }
                                 else -> translate(left = (1f - p) * size.width / 20f) { this@drawWithContent.drawContent() }
                             }
