@@ -1124,7 +1124,7 @@ fun GameDialog(
     // The card fades in and grows from just under its size, so a dialog arrives rather than appears.
     val shown = remember { MutableTransitionState(false) }.apply { targetState = true }
     val appear = rememberTransition(shown, label = "dialog").animateFloat(
-        { if (LocalReduceMotion.current) snap() else tween(Motion.LONG, easing = Motion.release) }, label = "dialog-in",
+        { if (LocalReduceMotion.current) snap() else spring(Springs.DAMPING, Springs.SLOW) }, label = "dialog-in",
     ) { if (it) 1f else 0f }
     AlertDialog(
         onDismissRequest = onDismissRequest,
@@ -1526,8 +1526,8 @@ fun navClearance(): Dp {
     return PillNavHeight + 12.dp + gesture + 12.dp
 }
 
-/** The pill's settle: quick, with no overshoot. */
-private val PillSpring = spring<Float>(dampingRatio = 1f, stiffness = 500f)
+/** The pill's settle: a fluid spring ([Springs]). */
+private val PillSpring = spring<Float>(Springs.DAMPING, Springs.DEFAULT)
 
 /**
  * Navigation as a floating pill (UX rules N5, V9), after AnymeX's "Dynamic Pill" bar: a
@@ -1557,7 +1557,9 @@ fun PillNavBar(
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(36.dp)
     val reduce = LocalReduceMotion.current
     // With every label showing (wide windows), one teal pill slides between the destinations, as the
-    // tabs do. On phones the chosen item grows into its pill instead, so each item keeps its own.
+    // tabs do. On phones one teal plate travels between the icons instead, its leading edge first and
+    // its tail catching up (UX rule V5: anticipation, then release), so it stretches toward the tab you
+    // picked and gathers there.
     val spots = remember(items.size) { Array(items.size) { mutableStateOf<Pair<Float, Float>?>(null) } }
     val target = if (labels) spots.getOrNull(selected)?.value else null
     val x = remember { Animatable(0f) }
@@ -1570,6 +1572,19 @@ fun PillNavBar(
         w.animateTo(target.second, glideSpec(false))
     }
     val sliding = labels && placed
+    // The phone's travelling plate: where each item's plate sits, and its two edges as item positions.
+    val plates = remember(items.size) { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(items.size) }
+    val bar = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    val lead = remember { Animatable(selected.toFloat()) }
+    val trail = remember { Animatable(selected.toFloat()) }
+    LaunchedEffect(selected, stacked) {
+        if (!stacked) return@LaunchedEffect
+        val to = selected.toFloat()
+        if (reduce) { lead.snapTo(to); trail.snapTo(to); return@LaunchedEffect }
+        launch { lead.animateTo(to, spring(Springs.DAMPING, Springs.FAST)) }
+        trail.animateTo(to, spring(Springs.DAMPING, Springs.SLOW))
+    }
+    val travelling = stacked && !reduce
     // Floating over the cards at night, a shadow is lost on the dark ground and the bar's panel step is the
     // one the card steppers wear, so it melted into them. There it takes a low surface step under one
     // hairline instead, and stands apart from the steppers in every scheme, pure black included.
@@ -1588,10 +1603,12 @@ fun PillNavBar(
             .then(if (night) Modifier.border(1.dp, scheme.outlineVariant, shape) else Modifier)
             .height(height)
             .padding(horizontal = if (height < PillNavHeight || stacked) 4.dp else 8.dp, vertical = 4.dp)
+            .then(if (travelling) Modifier.onPlaced { bar[0] = it } else Modifier)
             .drawBehind {
                 // As tall as an item's own pill.
                 val h = minOf(size.height, itemHeight.toPx())
                 if (sliding) drawRoundRect(accent, Offset(x.value, (size.height - h) / 2), Size(w.value, h), CornerRadius(h / 2))
+                if (travelling) drawTravellingPlate(bar[0], plates, lead.value, trail.value, accent)
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1599,7 +1616,8 @@ fun PillNavBar(
             // On phones every item shows its label under its icon, as Material's navigation bar does,
             // so nobody has to guess what an icon means (UX rules N5, I5). The chosen one is a teal plate.
             val isSelected = i == selected
-            val fill by animateColorAsState(if (isSelected) accent else Color.Transparent, motion(Motion.SHORT), label = "pill-fill")
+            // With motion, the bar draws one travelling plate behind the icons instead of a fill per item.
+            val fill by animateColorAsState(if (isSelected && !travelling) accent else Color.Transparent, motion(Motion.SHORT), label = "pill-fill")
             val content by animateColorAsState(if (isSelected) onAccent else scheme.onSurface.copy(alpha = 0.85f), motion(Motion.LONG), label = "pill-content")
             val labelInk = if (isSelected) scheme.onSurface else scheme.onSurfaceVariant
             Box(
@@ -1615,7 +1633,8 @@ fun PillNavBar(
                 contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Box(Modifier.clip(LockOnShapes.pill).background(fill).size(48.dp, 28.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.then(if (travelling) Modifier.onPlaced { plates[i] = it } else Modifier)
+                        .clip(LockOnShapes.pill).background(fill).size(48.dp, 28.dp), contentAlignment = Alignment.Center) {
                         CompositionLocalProvider(LocalContentColor provides content) {
                             Box(Modifier.size(iconSize), contentAlignment = Alignment.Center) { item.icon() }
                         }
@@ -1671,6 +1690,39 @@ fun PillNavBar(
             }
         }
     }
+}
+
+/**
+ * The phone bar's one plate, spread between its two edges: [lead] and [trail] are item positions that
+ * may sit between items while it travels. The span runs from the plate under the nearer item to the
+ * plate under the further one, so it stretches as the lead runs ahead and gathers as the tail arrives.
+ */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTravellingPlate(
+    bar: androidx.compose.ui.layout.LayoutCoordinates?,
+    plates: Array<androidx.compose.ui.layout.LayoutCoordinates?>,
+    lead: Float,
+    trail: Float,
+    color: Color,
+) {
+    if (bar == null || !bar.isAttached || plates.isEmpty()) return
+    // The left edge of each item's plate, in the bar's drawing space, found at draw time.
+    fun leftOf(position: Float): Offset? {
+        val last = plates.size - 1
+        val at = position.coerceIn(0f, last.toFloat())
+        val i = kotlin.math.floor(at).toInt().coerceAtMost(last)
+        val j = (i + 1).coerceAtMost(last)
+        val a = plates[i]?.takeIf { it.isAttached } ?: return null
+        val b = plates[j]?.takeIf { it.isAttached } ?: return null
+        val pa = bar.localPositionOf(a, Offset.Zero)
+        val pb = bar.localPositionOf(b, Offset.Zero)
+        val t = at - i
+        return Offset(pa.x + (pb.x - pa.x) * t, pa.y)
+    }
+    val from = leftOf(minOf(lead, trail)) ?: return
+    val to = leftOf(maxOf(lead, trail)) ?: return
+    val plate = plates.firstOrNull { it != null && it.isAttached }?.size ?: return
+    val h = plate.height.toFloat()
+    drawRoundRect(color, Offset(from.x, from.y), Size(to.x - from.x + plate.width, h), CornerRadius(h / 2))
 }
 
 /**

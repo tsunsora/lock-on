@@ -1,6 +1,7 @@
 package app.lockon.ui
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,15 @@ class AppState(val appScope: CoroutineScope) {
     /** Bumped by Ctrl+F; the visible card search takes focus when it changes. */
     var searchFocusRequests by mutableIntStateOf(0)
         private set
+
+    /**
+     * How far a predictive back gesture has got, 0 to 1, while one is under way (Android). The screen
+     * being left shrinks and shifts with the finger and the one beneath shows through, so letting go
+     * finishes a move already in progress (UX rule N3).
+     */
+    var backProgress by mutableFloatStateOf(0f)
+    /** Whether that gesture started at the left edge. */
+    var backFromLeft by mutableStateOf(true)
 
     val current: Screen? get() = stack.lastOrNull()
     val canGoBack: Boolean get() = stack.isNotEmpty()
