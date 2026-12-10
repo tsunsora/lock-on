@@ -1,5 +1,15 @@
 # Changelog
 
+## 26.12.1 (2026-12-10)
+
+Lock On moves with more intent: things gather, then go, opening from where you pressed, and the app's busy moments glow with a working light.
+
+- **Motion:** deck pages, dialogs, panels, dealt cards and the Lock On reticle gather for a moment, then move decisively with no bounce.
+- **Opening from where you pressed:** a dialog or menu grows out of the spot you tapped or clicked, and a deck grows out of its tile and shrinks back into it when you leave. Anything opened from the keyboard still grows from its centre.
+- **Working light:** the reticle spinner, the sync rim, transfer bars and filling deck gauges carry a light that's sharp at the front and fades behind. While Lock On looks for devices, soft ripples spread from the reticle.
+- **A deck turning legal:** a soft gold glow gathers at the Legal tag's check and spreads out as it fades.
+- **Reduced motion:** turns all of this off.
+
 ## 26.11.34 (2026-11-15)
 
 A cobalt blue app icon, an easier fanned test hand, art you can pick before adding a card, and sharp card art after changing the interface size.
