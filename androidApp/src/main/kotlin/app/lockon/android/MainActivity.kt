@@ -37,6 +37,7 @@ import app.lockon.platform.FileBridge
 import app.lockon.ui.AppState
 import android.provider.MediaStore
 import android.provider.Settings
+import app.lockon.ui.LaunchOpening
 import app.lockon.ui.LaunchSplash
 import app.lockon.ui.LockOnApp
 import app.lockon.ui.theme.LockOnTheme
@@ -198,17 +199,35 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Fades the system's splash into the app and lets it go, if it is still held. */
+    /**
+     * Lets the system's splash go, if it is still held, with the app's own opening (LaunchOpening): the
+     * icon locks on, tightening and turning a quarter as it fades, and the ground clears while the
+     * screens underneath rise into place on the same clock.
+     */
     private fun releaseSystemSplash() {
         val view = heldSplash ?: return
         heldSplash = null
         val reduce = systemReduceMotion || appContainer?.settings?.motion?.value == MotionChoice.REDUCED
-        view.animate().alpha(0f)
-            // As quick as the app's own launch screen fades on desktop (Motion.LONG).
-            .setDuration(if (reduce) 90L else 280L)
-            .setInterpolator(android.view.animation.PathInterpolator(0.3f, 0f, 0.8f, 0.15f))
-            .withEndAction { removeSystemSplash(view) }
-            .start()
+        val icon = if (android.os.Build.VERSION.SDK_INT >= 31) (view as android.window.SplashScreenView).iconView else null
+        android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = (if (reduce) LaunchOpening.REDUCED_MS else LaunchOpening.MS).toLong()
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener {
+                val p = it.animatedValue as Float
+                view.alpha = LaunchOpening.groundAlpha(p)
+                icon?.apply {
+                    alpha = LaunchOpening.markAlpha(p)
+                    if (!reduce) {
+                        scaleX = LaunchOpening.markScale(p); scaleY = scaleX
+                        rotation = LaunchOpening.markTurn(p)
+                    }
+                }
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) = removeSystemSplash(view)
+            })
+            start()
+        }
     }
 
     private fun removeSystemSplash(view: android.view.View) {
