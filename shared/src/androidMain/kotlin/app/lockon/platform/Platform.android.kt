@@ -96,3 +96,7 @@ actual fun LightSystemBarIcons() {
         onDispose {}
     }
 }
+
+@androidx.compose.runtime.Composable
+actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) =
+    androidx.activity.compose.BackHandler(enabled, onBack)

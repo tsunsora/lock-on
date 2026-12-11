@@ -85,3 +85,7 @@ expect fun DialogFitsAboveKeyboard()
 /** Inside a [fullWindowDialogProperties] dialog: the bars' clock and icons stay light over its dark dim, in either theme. */
 @androidx.compose.runtime.Composable
 expect fun LightSystemBarIcons()
+
+/** Runs [onBack] for the system Back gesture while [enabled], ahead of the screen's own Back. Desktop has no Back, so it does nothing there. */
+@androidx.compose.runtime.Composable
+expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)

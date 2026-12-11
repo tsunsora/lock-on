@@ -85,3 +85,6 @@ actual fun DialogFitsAboveKeyboard() = Unit
 
 @androidx.compose.runtime.Composable
 actual fun LightSystemBarIcons() = Unit
+
+@androidx.compose.runtime.Composable
+actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {}

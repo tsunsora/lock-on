@@ -3,7 +3,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.animation.core.spring
 import app.lockon.ui.components.Springs
 import app.lockon.ui.components.LocalReduceMotion
-import androidx.compose.foundation.shape.CircleShape
 import app.lockon.ui.components.CardTagFill
 import app.lockon.ui.components.CardTagInk
 import app.lockon.ui.components.CardTagLine
@@ -99,6 +98,10 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -1161,7 +1164,7 @@ private fun BoxScope.EditorNav(
                     var slot = phoneNavItem(currentTab, items) + step
                     while (slot in items.indices && items[slot] == null) slot += step
                     val target = items.getOrNull(slot)
-                    if (target != null) { switched = true; select(target) }
+                    if (target != null) { switched = true; moreOpen = false; select(target) }
                 }
             },
     ) {
@@ -1192,9 +1195,11 @@ private fun BoxScope.EditorNav(
             },
             // More lights up while its menu is open, and the pill goes back when it closes.
             selected = if (moreOpen) slots.indexOf(null) else phoneNavItem(tab, slots),
+            // The bar stays live under the open menu: More closes it again, and any other button closes it
+            // and opens its own section in the same tap.
             onSelect = {
                 val slot = slots[it]
-                if (slot == null) moreOpen = true else onSelect(slot)
+                if (slot == null) moreOpen = !moreOpen else { moreOpen = false; onSelect(slot) }
             },
             widest = EDITOR_NAV_WIDTH,
         )
@@ -1295,8 +1300,10 @@ private fun MoreTile(item: EditorMoreItem, selected: Boolean, modifier: Modifier
 /**
  * The phone's More menu: a sheet that rises out of the docked bar, as wide as the screen, on the bar's own
  * surface, its top corners rounded and its foot flush with the bar, so it reads as the bar opening upward
- * (after Material's bottom sheet and Metrolist's menus). It sits in a popup just above the bar, so Back and
- * a tap outside close it, and it slides up from the bar's edge and back down into it.
+ * (after Material's bottom sheet and Metrolist's menus). It sits in a popup that reaches from the top of the
+ * window down to the bar but not over it: Back and a tap above the sheet close it, while the bar's buttons
+ * still take their taps. It slides up from the bar's edge and back down into it. It has no drag handle,
+ * since it is opened and closed by tapping, not by dragging.
  */
 @Composable
 private fun MoreSheet(open: Boolean, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
@@ -1305,30 +1312,44 @@ private fun MoreSheet(open: Boolean, onDismiss: () -> Unit, content: @Composable
     if (!shown.currentState && !shown.targetState && shown.isIdle) return
     val reduce = LocalReduceMotion.current
     val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    androidx.compose.ui.window.Popup(
-        alignment = Alignment.BottomCenter,
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.PopupProperties(focusable = true),
-    ) {
-        // Clipped at the bar's edge, so the sheet comes out of the bar rather than floating in.
-        Box(Modifier.fillMaxWidth().clipToBounds()) {
-            androidx.compose.animation.AnimatedVisibility(
-                visibleState = shown,
-                enter = if (reduce) androidx.compose.animation.fadeIn(tween(90))
-                    else androidx.compose.animation.slideInVertically(spring(Springs.DAMPING, Springs.DEFAULT)) { it },
-                exit = if (reduce) androidx.compose.animation.fadeOut(tween(90))
-                    else androidx.compose.animation.slideOutVertically(tween(Motion.SHORT, easing = Motion.emphasizedAccelerate)) { it },
-            ) {
-                Column(
-                    Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surfaceContainer)
-                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    // The sheet's handle, as Material draws it: a short bar centred at the top.
-                    Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp), contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(width = 32.dp, height = 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)))
+    val dismiss by rememberUpdatedState(onDismiss)
+    app.lockon.platform.PlatformBackHandler(enabled = open, onBack = onDismiss)
+    // Where the bar's top edge sits in the window, so the popup can cover everything above it and nothing below.
+    var barTop by remember { mutableStateOf(0f) }
+    Box(Modifier.fillMaxWidth().onGloballyPositioned { barTop = it.boundsInWindow().bottom }) {
+        // Not focusable, so taps outside the popup (on the bar) go through to what lies under them.
+        androidx.compose.ui.window.Popup(
+            alignment = Alignment.BottomCenter,
+            onDismissRequest = onDismiss,
+            properties = androidx.compose.ui.window.PopupProperties(focusable = false, dismissOnClickOutside = false),
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                // While open, everything above the sheet closes it at a touch and lets nothing through to the
+                // dimmed screen. Closing, the popup shrinks to the sheet as it slides away.
+                if (open) {
+                    Box(
+                        Modifier.fillMaxWidth().weight(1f, fill = false)
+                            .height(with(LocalDensity.current) { barTop.toDp() })
+                            .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(); dismiss() } },
+                    )
+                }
+                // Clipped at the bar's edge, so the sheet comes out of the bar rather than floating in.
+                Box(Modifier.fillMaxWidth().clipToBounds()) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visibleState = shown,
+                        enter = if (reduce) androidx.compose.animation.fadeIn(tween(90))
+                            else androidx.compose.animation.slideInVertically(spring(Springs.DAMPING, Springs.DEFAULT)) { it },
+                        exit = if (reduce) androidx.compose.animation.fadeOut(tween(90))
+                            else androidx.compose.animation.slideOutVertically(tween(Motion.SHORT, easing = Motion.emphasizedAccelerate)) { it },
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surfaceContainer)
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            content()
+                        }
                     }
-                    content()
                 }
             }
         }
