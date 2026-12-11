@@ -1,5 +1,8 @@
 package app.lockon.ui.decks
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.unit.Dp
+import app.lockon.ui.components.HairlineWidth
 import androidx.compose.animation.core.spring
 import app.lockon.ui.components.Springs
 import app.lockon.ui.components.LocalReduceMotion
@@ -100,8 +103,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -1142,6 +1143,7 @@ private fun BoxScope.EditorNav(
             drawRect(Color.Black.copy(alpha = dim), Offset(0f, -above), Size(size.width, size.height + above))
         }
     })
+    if (isMobile) MoreTapCatcher(moreOpen, onDismiss = { moreOpen = false })
     BoxWithConstraints(
         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
             .pointerInput(Unit) {
@@ -1203,22 +1205,6 @@ private fun BoxScope.EditorNav(
             },
             widest = EDITOR_NAV_WIDTH,
         )
-        // Phones: the menu rises out of the docked bar as a sheet of its own surface (MoreSheet).
-        if (isMobile) {
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = navClearance())) {
-                MoreSheet(moreOpen, onDismiss = { moreOpen = false }) {
-                    inMenu.chunked(MORE_COLUMNS).forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            row.forEach { item ->
-                                MoreTile(item, selected = tab == item.tab, Modifier.weight(1f), filled = true) { moreOpen = false; onSelect(item.tab) }
-                            }
-                            repeat(if (inMenu.size > MORE_COLUMNS) MORE_COLUMNS - row.size else 0) { Spacer(Modifier.weight(1f)) }
-                        }
-                    }
-                }
-            }
-            return@BoxWithConstraints
-        }
         // As wide as the pill and opening 8 dp above it, so every section is a short thumb move away.
         val pillWidth = floatingPillWidth(maxWidth, EDITOR_NAV_WIDTH)
         Box(Modifier.align(Alignment.BottomCenter).padding(bottom = navClearance() + 1.dp).width(pillWidth)) {
@@ -1233,6 +1219,20 @@ private fun BoxScope.EditorNav(
                             repeat(if (inMenu.size > MORE_COLUMNS) MORE_COLUMNS - row.size else 0) { Spacer(Modifier.weight(1f)) }
                         }
                     }
+                }
+            }
+        }
+    }
+    // Phones: the same floating card, drawn in the screen rather than in a pop-up window, so the bar under it
+    // stays live (More closes it, Add and Deck open their section in one tap) while a tap anywhere else closes it.
+    if (isMobile) PhoneMoreMenu(moreOpen) { pillWidth ->
+        Column(Modifier.width(pillWidth).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            inMenu.chunked(MORE_COLUMNS).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    row.forEach { item ->
+                        MoreTile(item, selected = tab == item.tab, Modifier.weight(1f)) { moreOpen = false; onSelect(item.tab) }
+                    }
+                    repeat(if (inMenu.size > MORE_COLUMNS) MORE_COLUMNS - row.size else 0) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
@@ -1267,7 +1267,7 @@ private fun MoreIcon(tab: Int) {
 
 /** One section in the More menu: its icon over its name, teal while it is the open one, washed on hover and press like a menu row. */
 @Composable
-private fun MoreTile(item: EditorMoreItem, selected: Boolean, modifier: Modifier, filled: Boolean = false, onClick: () -> Unit) {
+private fun MoreTile(item: EditorMoreItem, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val tone = if (selected) Accent else MaterialTheme.colorScheme.onSurface
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -1279,10 +1279,8 @@ private fun MoreTile(item: EditorMoreItem, selected: Boolean, modifier: Modifier
         else -> 0f
     }
     val fill by animateColorAsState(tone.copy(alpha = wash), motion(Motion.SHORT), label = "more-tile")
-    // In the phone's sheet each tile is a card a step above the sheet, so the grid reads at a glance.
-    val ground = if (filled) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent
     Column(
-        modifier.heightIn(min = 72.dp).clip(LockOnShapes.tile).background(ground).background(fill)
+        modifier.heightIn(min = 72.dp).clip(LockOnShapes.tile).background(fill)
             .hoverable(interaction)
             .selectable(selected, interaction, indication = null, role = Role.Tab, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 12.dp),
@@ -1298,58 +1296,55 @@ private fun MoreTile(item: EditorMoreItem, selected: Boolean, modifier: Modifier
 }
 
 /**
- * The phone's More menu: a sheet that rises out of the docked bar, as wide as the screen, on the bar's own
- * surface, its top corners rounded and its foot flush with the bar, so it reads as the bar opening upward
- * (after Material's bottom sheet and Metrolist's menus). It sits in a popup that reaches from the top of the
- * window down to the bar but not over it: Back and a tap above the sheet close it, while the bar's buttons
- * still take their taps. It slides up from the bar's edge and back down into it. It has no drag handle,
- * since it is opened and closed by tapping, not by dragging.
+ * Under the phone's open More menu and its bar: Back, or a tap on the dimmed screen, closes the menu and
+ * reaches nothing beneath. It is laid out before the bar, so the bar's buttons, drawn over it, keep their taps.
  */
 @Composable
-private fun MoreSheet(open: Boolean, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val shown = remember { androidx.compose.animation.core.MutableTransitionState(false) }
-    shown.targetState = open
-    if (!shown.currentState && !shown.targetState && shown.isIdle) return
-    val reduce = LocalReduceMotion.current
-    val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+private fun BoxScope.MoreTapCatcher(open: Boolean, onDismiss: () -> Unit) {
     val dismiss by rememberUpdatedState(onDismiss)
     app.lockon.platform.PlatformBackHandler(enabled = open, onBack = onDismiss)
-    // Where the bar's top edge sits in the window, so the popup can cover everything above it and nothing below.
-    var barTop by remember { mutableStateOf(0f) }
-    Box(Modifier.fillMaxWidth().onGloballyPositioned { barTop = it.positionInWindow().y }) {
-        // Not focusable, so taps outside the popup (on the bar) go through to what lies under them.
-        androidx.compose.ui.window.Popup(
-            alignment = Alignment.BottomCenter,
-            onDismissRequest = onDismiss,
-            properties = androidx.compose.ui.window.PopupProperties(focusable = false, dismissOnClickOutside = false),
+    if (open) {
+        // Reaches up over the deck's header, as the dim does.
+        Box(
+            Modifier.matchParentSize()
+                .layout { measurable, constraints ->
+                    val above = 400.dp.roundToPx()
+                    val placeable = measurable.measure(constraints.copy(minHeight = constraints.maxHeight + above, maxHeight = constraints.maxHeight + above))
+                    layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, -above) }
+                }
+                .pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume(); dismiss() } },
+        )
+    }
+}
+
+/**
+ * The phone's More menu: the floating card it always was, as wide as the bar's pill and just above it, with
+ * the menu's corners, hairline and shadow, growing out of the bar. It is drawn in the editor's own layout, not
+ * in a pop-up window, so the bar keeps taking taps (see [MoreTapCatcher] for the rest of the screen).
+ */
+@Composable
+private fun BoxScope.PhoneMoreMenu(open: Boolean, content: @Composable (Dp) -> Unit) {
+    val reduce = LocalReduceMotion.current
+    val g = glassColors()
+    BoxWithConstraints(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = navClearance() + 8.dp), contentAlignment = Alignment.BottomCenter) {
+        val pillWidth = floatingPillWidth(maxWidth, EDITOR_NAV_WIDTH)
+        val origin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+        androidx.compose.animation.AnimatedVisibility(
+            visible = open,
+            enter = if (reduce) androidx.compose.animation.fadeIn(tween(90))
+                else androidx.compose.animation.fadeIn(tween(Motion.SHORT)) +
+                    androidx.compose.animation.scaleIn(spring(Springs.DAMPING, Springs.DEFAULT), initialScale = 0.85f, transformOrigin = origin),
+            exit = if (reduce) androidx.compose.animation.fadeOut(tween(90))
+                else androidx.compose.animation.fadeOut(tween(Motion.SHORT)) +
+                    androidx.compose.animation.scaleOut(tween(Motion.SHORT, easing = Motion.emphasizedAccelerate), targetScale = 0.85f, transformOrigin = origin),
         ) {
-            // While open, the popup reaches exactly from the window's top down to the bar, and everything above
-            // the sheet closes it at a touch and lets nothing through to the dimmed screen. Closing, the popup
-            // shrinks to the sheet as it slides away.
-            val reach = with(LocalDensity.current) { barTop.toDp() }
-            Column(Modifier.fillMaxWidth().then(if (open) Modifier.height(reach) else Modifier)) {
-                if (open) {
-                    Box(Modifier.fillMaxWidth().weight(1f).pointerInput(Unit) { awaitEachGesture { awaitFirstDown(); dismiss() } })
-                }
-                // Clipped at the bar's edge, so the sheet comes out of the bar rather than floating in.
-                Box(Modifier.fillMaxWidth().clipToBounds()) {
-                    androidx.compose.animation.AnimatedVisibility(
-                        visibleState = shown,
-                        enter = if (reduce) androidx.compose.animation.fadeIn(tween(90))
-                            else androidx.compose.animation.slideInVertically(spring(Springs.DAMPING, Springs.DEFAULT)) { it },
-                        exit = if (reduce) androidx.compose.animation.fadeOut(tween(90))
-                            else androidx.compose.animation.slideOutVertically(tween(Motion.SHORT, easing = Motion.emphasizedAccelerate)) { it },
-                    ) {
-                        Column(
-                            Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surfaceContainer)
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            content()
-                        }
-                    }
-                }
-            }
+            Box(
+                Modifier.shadow(10.dp, LockOnShapes.tile).clip(LockOnShapes.tile)
+                    .background(g.strong.compositeOver(MaterialTheme.colorScheme.background))
+                    .border(BorderStroke(HairlineWidth, g.line), LockOnShapes.tile)
+                    // Taps between the tiles land on the card, not on the dimmed screen behind it.
+                    .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false) } },
+            ) { content(pillWidth) }
         }
     }
 }
