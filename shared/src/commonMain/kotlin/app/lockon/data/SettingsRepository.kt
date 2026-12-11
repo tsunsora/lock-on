@@ -71,6 +71,7 @@ class SettingsRepository(private val meta: MetaDao) {
     private val _motion = MutableStateFlow(MotionChoice.SYSTEM)
     private val _start = MutableStateFlow(StartChoice.DECKS)
     private val _lastTab = MutableStateFlow<String?>(null)
+    private val _deckTabs = MutableStateFlow<List<String>>(emptyList())
     private val _size = MutableStateFlow(InterfaceSize.DEFAULT)
     private val _catalogChecks = MutableStateFlow(true)
     private val _autoDeckColors = MutableStateFlow(true)
@@ -93,6 +94,8 @@ class SettingsRepository(private val meta: MetaDao) {
     val start: StateFlow<StartChoice> = _start.asStateFlow()
     /** The tab open when Lock On was last used, for [StartChoice.LAST]. */
     val lastTab: StateFlow<String?> = _lastTab.asStateFlow()
+    /** The decks open in tabs on desktop when Lock On was last used, left to right. */
+    val deckTabs: StateFlow<List<String>> = _deckTabs.asStateFlow()
     val size: StateFlow<InterfaceSize> = _size.asStateFlow()
     /** Whether Lock On looks for a newer official card list once a week. On unless turned off. */
     val catalogChecks: StateFlow<Boolean> = _catalogChecks.asStateFlow()
@@ -139,6 +142,7 @@ class SettingsRepository(private val meta: MetaDao) {
         _motion.value = enumOr(meta.get(KEY_MOTION), MotionChoice.SYSTEM)
         _start.value = enumOr(meta.get(KEY_START), StartChoice.DECKS)
         _lastTab.value = meta.get(KEY_LAST_TAB)
+        _deckTabs.value = meta.get(KEY_DECK_TABS).orEmpty().split(',').filter { it.isNotEmpty() }
         _size.value = enumOr(meta.get(KEY_SIZE), InterfaceSize.DEFAULT)
         _catalogChecks.value = meta.get(KEY_CATALOG_CHECKS) != "false"
         _autoDeckColors.value = meta.get(KEY_AUTO_DECK_COLORS) != "false"
@@ -169,6 +173,11 @@ class SettingsRepository(private val meta: MetaDao) {
         if (_lastTab.value == tab) return
         _lastTab.value = tab
         meta.put(MetaEntity(KEY_LAST_TAB, tab))
+    }
+    suspend fun setDeckTabs(deckIds: List<String>) {
+        if (_deckTabs.value == deckIds) return
+        _deckTabs.value = deckIds
+        meta.put(MetaEntity(KEY_DECK_TABS, deckIds.joinToString(",")))
     }
     suspend fun setSize(size: InterfaceSize) { _size.value = size; meta.put(MetaEntity(KEY_SIZE, size.name)) }
     suspend fun setWelcomed() { _welcomed.value = true; meta.put(MetaEntity(KEY_WELCOMED, "true")) }
@@ -238,6 +247,7 @@ class SettingsRepository(private val meta: MetaDao) {
         const val KEY_MOTION = "settings.motion"
         const val KEY_START = "settings.start"
         const val KEY_LAST_TAB = "settings.lastTab"
+        const val KEY_DECK_TABS = "settings.deckTabs"
         const val KEY_SIZE = "settings.size"
         const val KEY_CATALOG_CHECKS = "settings.catalogChecks"
         const val KEY_AUTO_DECK_COLORS = "settings.autoDeckColors"

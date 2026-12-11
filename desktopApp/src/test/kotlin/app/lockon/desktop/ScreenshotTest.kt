@@ -335,6 +335,32 @@ class ScreenshotTest {
         shoot("light-phone-more-menu", 600, 1260, dark = false, taps = listOf(more)) { open(Screen.DeckEditor(deckId)) }
     }
 
+    /** Decks in tabs on desktop (UX rule N6): Home and an editor, the tabs filled up, and the other screens under them. */
+    @Test fun renderDeckTabs() {
+        val decks = runBlocking {
+            container.decks.create(DeckSnapshot(name = "Zeon Midrange With A Long Name", entries = (1..9).map { DeckEntry("SMP-%03d".format(it), 4) }))
+            container.decks.liveDecks.first { it.size == 4 }.sortedBy { it.snapshot.name }.map { it.deckId }
+        }
+        val rest = androidx.compose.ui.geometry.Offset(5f, 700f)
+        fun AppState.tabs(ids: List<String>) { booted = true; ids.forEach { open(Screen.DeckEditor(it)); goBack() } }
+        shoot("tmp-tabs-first", 1980, 1290) { tabs(decks.take(1)) }
+        for (dark in listOf(true, false)) {
+            val t = if (dark) "dark" else "light"
+            shoot("tabs-home-$t", 1980, 1290, dark = dark, hover = rest) { tabs(decks - decks[2]) }
+            shoot("tabs-editor-$t", 1980, 1290, dark = dark, hover = rest) { tabs(decks - decks[2]); showTab(decks[0]) }
+            shoot("tabs-phone-library-$t", 600, 1260, dark = dark) { booted = true; select(Tab.DECKS) }
+        }
+        shoot("tabs-hover", 1980, 1290, hover = androidx.compose.ui.geometry.Offset(350f, 90f)) { tabs(decks - decks[2]) }
+        for (tab in listOf(Tab.CARDS, Tab.SYNC, Tab.SETTINGS)) shoot("tabs-${tab.name.lowercase()}", 1980, 1290, hover = rest) { tabs(decks.take(2)); select(tab) }
+        // Closing the open deck's tab with its x shows the one to its right.
+        shoot("tabs-closed", 1980, 1290, taps = listOf(androidx.compose.ui.geometry.Offset(411f, 90f)), hover = rest) { tabs(decks); showTab(decks[0]) }
+        shoot("tabs-compare", 1980, 1290, hover = rest) { tabs(decks.take(2)); open(Screen.Conflict(decks[0])) }
+        val full = decks + runBlocking { (1..8).map { container.decks.create(DeckSnapshot(name = "Practice list $it")) } }
+        shoot("tabs-full", 1980, 1290, hover = rest) { tabs(full); showTab(full.last()) }
+        shoot("tabs-full-narrow", 1320, 1290, hover = rest) { tabs(full); showTab(decks[0]) }
+        shoot("tabs-no-title-bar", 1980, 1290, titleBar = false, hover = rest) { tabs(decks.take(2)); showTab(decks[0]) }
+    }
+
     /**
      * Material You colours (UX rule V3a) from a few accents: Windows' default blue, a pink wallpaper, a green
      * one and a yellow one, which tests the action colour's contrast. Each next to Sky and Twilight's own,

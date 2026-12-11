@@ -27,7 +27,7 @@ Almost everything is drawn in code, so the app ships few files and nothing has t
 ✓ already moved before this review · **new** added on 2026-11-03 · ◻ still to do.
 
 ### Everywhere
-- ✓ Tabs fade through, deck editors drift in, and the conflict screen slides in.
+- ✓ Tabs fade through, deck editors drift in, and the conflict screen slides in. With the desktop's deck tabs, moving between them only fades.
 - ✓ Buttons, chips, tabs, segmented pills, switches and the nav pill. Every press sinks and every selection glides.
 - **new** Dialogs and popups arrive: they fade in and grow from 94% (`rememberArrival` + `Modifier.arrive`). This covers card details, the export dialog, the deck text editor, an incoming send and the hover preview (97%). `GameDialog` and the card inspector already did.
 - **new** Phones: the app's pill sinks away as a deck opens while the editor's pill fades in, so there is never a moment without one.

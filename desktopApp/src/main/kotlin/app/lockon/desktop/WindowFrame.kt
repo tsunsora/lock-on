@@ -275,7 +275,7 @@ private fun CaptionButton(label: String, onClick: () -> Unit, danger: Boolean = 
  * double-click there. It sits on a parent, so it hears presses after the children and skips the ones
  * a button or field consumed. The drag starts past the touch slop, so a click never moves the window.
  */
-private fun Modifier.windowDrag(window: Window, height: Dp, onToggleMaximize: () -> Unit): Modifier = pointerInput(window, height) {
+internal fun Modifier.windowDrag(window: Window, height: Dp, onToggleMaximize: () -> Unit): Modifier = pointerInput(window, height) {
     var lastPress = 0L
     var lastAt = Offset.Zero
     awaitPointerEventScope {

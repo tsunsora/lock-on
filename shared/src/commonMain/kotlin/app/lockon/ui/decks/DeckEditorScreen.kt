@@ -470,6 +470,8 @@ fun DeckEditorScreen(container: AppContainer, state: AppState, files: FileBridge
         val showing = showingAt != null
         LaunchedEffect(showing) {
             val at = showingAt ?: return@LaunchedEffect
+            // Back by its tab (desktop), it is as it was left.
+            if (at.keepPlace) return@LaunchedEffect
             opened++
             phoneTab = at.startTab
             deckTab = if (at.startTab >= 2) at.startTab - 1 else 0

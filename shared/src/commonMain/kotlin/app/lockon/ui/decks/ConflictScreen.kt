@@ -56,6 +56,7 @@ import app.lockon.model.DeckVersion
 import app.lockon.platform.formatTimestamp
 import app.lockon.sync.PairedDevice
 import app.lockon.ui.AppState
+import app.lockon.ui.components.LocalTopBand
 import app.lockon.ui.Screen
 import kotlinx.coroutines.launch
 
@@ -81,8 +82,8 @@ fun ConflictScreen(container: AppContainer, state: AppState, deckId: String, wid
             Modifier.fillMaxWidth().clearOfNav().padding(horizontal = if (wide) 0.dp else 12.dp, vertical = if (wide) 0.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Wide windows go back from the button in the corner.
-            if (!wide) GlassIconButton(LineIcons.Back, "Back", state::goBack)
+            // Wide windows without tabs go back from the button in the corner.
+            if (!wide || LocalTopBand.current.ownRow) GlassIconButton(LineIcons.Back, "Back", state::goBack)
             Text(summary?.snapshot?.name.orEmpty(), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             StateTag(legal = false, review = true)
         }
