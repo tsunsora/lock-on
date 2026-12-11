@@ -1,5 +1,12 @@
 # Changelog
 
+## 26.12.7 (2026-12-10)
+
+On phones, the deck editor's More sheet gets out of your way: tap Add or Deck while it's open and you go straight there.
+
+- **More sheet:** tapping Add, Deck or any other bar button while More is open closes the sheet and opens that section in the same tap. Tapping More again closes it, and a tap on the dimmed screen above only closes it, without touching the cards underneath.
+- **No drag handle:** the bar at the top of the sheet is gone, since the sheet can't be dragged.
+
 ## 26.12.6 (2026-12-10)
 
 Decks open in tabs on desktop beside a Home tab for all of them, and the phone deck editor's bar is down to Deck, Add and More.
