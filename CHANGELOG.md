@@ -1,5 +1,12 @@
 # Changelog
 
+## 26.12.8 (2026-12-11)
+
+On phones, the deck editor's More menu floats above the bar again, and it opens at its full size straight away.
+
+- **More menu:** it's a card above the bottom bar again, as wide as the bar, instead of a sheet out of it. It no longer starts small and jumps to full height, or slips down over the bar.
+- **Still one tap:** with More open, Add, Deck or any other bar button closes it and opens that section, and More closes it. Back or a tap on the dimmed screen closes it without touching what's underneath.
+
 ## 26.12.7 (2026-12-10)
 
 On phones, the deck editor's More sheet gets out of your way: tap Add or Deck while it's open and you go straight there.
