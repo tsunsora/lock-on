@@ -101,7 +101,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -1316,22 +1316,20 @@ private fun MoreSheet(open: Boolean, onDismiss: () -> Unit, content: @Composable
     app.lockon.platform.PlatformBackHandler(enabled = open, onBack = onDismiss)
     // Where the bar's top edge sits in the window, so the popup can cover everything above it and nothing below.
     var barTop by remember { mutableStateOf(0f) }
-    Box(Modifier.fillMaxWidth().onGloballyPositioned { barTop = it.boundsInWindow().bottom }) {
+    Box(Modifier.fillMaxWidth().onGloballyPositioned { barTop = it.positionInWindow().y }) {
         // Not focusable, so taps outside the popup (on the bar) go through to what lies under them.
         androidx.compose.ui.window.Popup(
             alignment = Alignment.BottomCenter,
             onDismissRequest = onDismiss,
             properties = androidx.compose.ui.window.PopupProperties(focusable = false, dismissOnClickOutside = false),
         ) {
-            Column(Modifier.fillMaxWidth()) {
-                // While open, everything above the sheet closes it at a touch and lets nothing through to the
-                // dimmed screen. Closing, the popup shrinks to the sheet as it slides away.
+            // While open, the popup reaches exactly from the window's top down to the bar, and everything above
+            // the sheet closes it at a touch and lets nothing through to the dimmed screen. Closing, the popup
+            // shrinks to the sheet as it slides away.
+            val reach = with(LocalDensity.current) { barTop.toDp() }
+            Column(Modifier.fillMaxWidth().then(if (open) Modifier.height(reach) else Modifier)) {
                 if (open) {
-                    Box(
-                        Modifier.fillMaxWidth().weight(1f, fill = false)
-                            .height(with(LocalDensity.current) { barTop.toDp() })
-                            .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(); dismiss() } },
-                    )
+                    Box(Modifier.fillMaxWidth().weight(1f).pointerInput(Unit) { awaitEachGesture { awaitFirstDown(); dismiss() } })
                 }
                 // Clipped at the bar's edge, so the sheet comes out of the bar rather than floating in.
                 Box(Modifier.fillMaxWidth().clipToBounds()) {
