@@ -1,8 +1,11 @@
 # Changelog
 
-## Unreleased
+## 26.12.6 (2026-12-10)
+
+Decks open in tabs on desktop beside a Home tab for all of them, and the phone deck editor's bar is down to Deck, Add and More.
 
 - **Deck tabs on desktop:** each deck opens in its own tab, next to a **Home** tab with all your decks. Close one with its ×, a middle-click or Ctrl+W, switch with Ctrl+Tab, and press Esc to go Home. Each tab keeps its place, and your tabs come back the next time you open the app. Phones, tablets and narrow windows are unchanged.
+- **Deck editor's bar on phones and in narrow windows:** Analysis and Test moved into More. To keep them on the bar, turn on Settings > Deck editor > Analysis and Test on the bar.
 
 ## 26.12.5 (2026-12-10)
 
