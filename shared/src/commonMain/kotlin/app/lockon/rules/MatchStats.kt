@@ -28,8 +28,20 @@ data class MatchStats(
     val byOpponent: List<Pair<String, Record>>,
 ) {
     companion object {
+        /** Library tiles and sorting need only the record, without opponent or turn-order breakdowns. */
+        fun tally(matches: List<MatchRecord>): Record {
+            var wins = 0
+            var losses = 0
+            var draws = 0
+            for (match in matches) when (match.result) {
+                MatchResult.WIN -> wins++
+                MatchResult.LOSS -> losses++
+                MatchResult.DRAW -> draws++
+            }
+            return Record(wins, losses, draws)
+        }
+
         fun of(matches: List<MatchRecord>): MatchStats {
-            fun tally(list: List<MatchRecord>) = list.fold(Record()) { record, match -> record + match.result }
             return MatchStats(
                 overall = tally(matches),
                 goingFirst = tally(matches.filter { it.wentFirst == true }),

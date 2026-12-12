@@ -1,180 +1,133 @@
 package app.lockon.ui.decks
-import app.lockon.ui.components.Reveal
-import app.lockon.ui.components.RevealValue
-import app.lockon.ui.components.FadeSwap
-import app.lockon.ui.components.settleAlpha
-import app.lockon.ui.components.softThumbFill
-import app.lockon.ui.components.softThumbTone
-import androidx.compose.runtime.derivedStateOf
-import app.lockon.ui.components.clearOfNav
-import app.lockon.ui.components.revealOut
-import app.lockon.ui.components.revealIn
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.AnimatedVisibility
-import app.lockon.ui.components.softThumbInk
-import app.lockon.ui.components.softThumb
-import app.lockon.ui.components.glassColors
-import androidx.compose.foundation.shape.RoundedCornerShape
-import app.lockon.ui.components.LineIcons
-import app.lockon.ui.components.rememberPrefetchingGridState
-import app.lockon.ui.components.VerticalScrollBar
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.hoverable
-import app.lockon.ui.components.motion
-import app.lockon.ui.components.Motion
-import app.lockon.ui.components.ControlSize
-import app.lockon.ui.components.GlassIconButton
-import app.lockon.ui.components.fadeEnd
-import app.lockon.ui.components.LocalNavClearance
-import app.lockon.ui.components.PillChip
-import app.lockon.ui.components.MenuChip
-import app.lockon.ui.components.GameDialog
 
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.verticalScroll
-import app.lockon.model.CardColor
-import app.lockon.model.Ruleset
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.draw.shadow
-import androidx.compose.foundation.shape.CircleShape
-import app.lockon.ui.components.lighten
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import app.lockon.ui.components.CardBack
-import app.lockon.ui.components.CardImage
-import app.lockon.ui.components.SoftTile
-import app.lockon.ui.components.ColorPips
-import app.lockon.ui.components.pressWash
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import app.lockon.ui.components.pressScale
-import app.lockon.ui.theme.TabularNumbers
-import app.lockon.ui.theme.cardColor
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import app.lockon.ui.components.GameMenu
-import app.lockon.ui.components.GameMenuItem
-import app.lockon.ui.components.GameMenuDivider
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.lerp
+import app.lockon.model.Card
+import app.lockon.ui.components.CardFan
+import app.lockon.ui.components.panelFill
+import app.lockon.ui.components.CardArtwork
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import app.lockon.AppContainer
+import app.lockon.model.CardColor
 import app.lockon.model.DeckSection
-import app.lockon.model.DeckSnapshot
 import app.lockon.model.DeckSummary
-import app.lockon.ui.components.collectWhileShown
-import app.lockon.ui.components.LocalScreenShown
+import app.lockon.model.Ruleset
 import app.lockon.platform.FileBridge
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.CornerRadius
+import app.lockon.platform.ageLabel
 import app.lockon.rules.DeckValidator
 import app.lockon.rules.MatchStats
 import app.lockon.ui.AppState
 import app.lockon.ui.Screen
-import app.lockon.ui.components.Badge
-import app.lockon.ui.components.EmptyState
-import app.lockon.ui.components.SectionHeader
-import app.lockon.ui.io.NewDeckDialog
 import app.lockon.ui.Tab
-import androidx.compose.ui.focus.focusRequester
-import app.lockon.ui.components.glass
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.graphics.vector.ImageVector
-import app.lockon.platform.ageLabel
-import app.lockon.ui.components.Glyphs
-import app.lockon.ui.components.StateTag
-import app.lockon.ui.components.selectionEdge
-import app.lockon.model.Card
-import kotlinx.coroutines.launch
-import app.lockon.ui.components.PillSearchField
-import app.lockon.ui.components.ScreenHeader
-import app.lockon.ui.components.Accent
-import app.lockon.ui.components.OnAccent
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.layout.size
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
-import app.lockon.ui.components.CardArtwork
+import app.lockon.ui.components.CARD_ASPECT
+import app.lockon.ui.components.ColorPips
+import app.lockon.ui.components.ControlSize
+import app.lockon.ui.components.DeckStatusLine
+import app.lockon.ui.components.FadeSwap
 import app.lockon.ui.components.GameButton
 import app.lockon.ui.components.GameButtonStyle
-import app.lockon.ui.components.LocalArtwork
-import app.lockon.ui.components.ProgressGauge
-import androidx.compose.foundation.border
+import app.lockon.ui.components.GameDialog
+import app.lockon.ui.components.GameMenu
+import app.lockon.ui.components.GameMenuDivider
+import app.lockon.ui.components.GameMenuItem
+import app.lockon.ui.components.GlassIconButton
 import app.lockon.ui.components.HairlineWidth
-import app.lockon.ui.components.DeckStatusLine
-import app.lockon.ui.components.glassFrame
-import app.lockon.ui.components.isTwilight
+import app.lockon.ui.components.LineIcons
+import app.lockon.ui.components.LocalArtwork
+import app.lockon.ui.components.LocalNavClearance
+import app.lockon.ui.components.LocalScreenShown
+import app.lockon.ui.components.Motion
+import app.lockon.ui.components.PillChip
+import app.lockon.ui.components.PillSearchField
+import app.lockon.ui.components.Reveal
+import app.lockon.ui.components.ScreenHeader
+import app.lockon.ui.components.SoftTile
+import app.lockon.ui.components.VerticalScrollBar
+import app.lockon.ui.components.ViewToggle
+import app.lockon.ui.components.clearOfNav
+import app.lockon.ui.components.collectWhileShown
+import app.lockon.ui.components.desktopControls
+import app.lockon.ui.components.fadeEnd
+import app.lockon.ui.components.glassColors
+import app.lockon.ui.components.motion
+import app.lockon.ui.components.pressScale
+import app.lockon.ui.components.pressWash
+import app.lockon.ui.components.rememberPrefetchingGridState
+import app.lockon.ui.components.selectionEdge
+import app.lockon.ui.components.settleAlpha
+import app.lockon.ui.io.NewDeckDialog
 import app.lockon.ui.theme.LockOnShapes
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.Constraints
-import app.lockon.ui.components.CARD_ASPECT
+import app.lockon.ui.theme.TabularNumbers
+import app.lockon.ui.theme.cardColor
 import kotlin.math.roundToInt
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.isSecondaryPressed
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.DpOffset
-import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.launch
 
 private sealed interface LibraryDialog {
     data object New : LibraryDialog
@@ -191,10 +144,14 @@ private sealed interface LibraryDialog {
 /** Which decks the library shows. A folder filters one list rather than opening a screen (UX rule N2). */
 private sealed interface FolderFilter {
     data object All : FolderFilter
+    data object Legal : FolderFilter
+    data object Drafts : FolderFilter
     data object Unfiled : FolderFilter
     data class Named(val name: String) : FolderFilter
 
-    fun matches(deck: DeckSummary) = when (this) {
+    fun matches(deck: DeckSummary, legal: Set<String>) = when (this) {
+        Legal -> deck.deckId in legal
+        Drafts -> deck.deckId !in legal
         All -> true
         Unfiled -> deck.snapshot.folder == null
         is Named -> deck.snapshot.folder == name
@@ -214,6 +171,10 @@ fun DeckLibraryScreen(container: AppContainer, state: AppState, files: FileBridg
     val scope = state.appScope
 
     val list = decks
+    val legalIds = remember(list, cards, ruleset) {
+        list.orEmpty().filter { !it.hasConflict && DeckValidator.validate(it.snapshot, cards, ruleset).isLegal }
+            .mapTo(mutableSetOf()) { it.deckId }
+    }
     // Folders holding decks, plus the empty ones this device keeps.
     val folders = remember(list, keptFolders) {
         val counts = list.orEmpty().mapNotNull { it.snapshot.folder }.groupingBy { it }.eachCount()
@@ -264,203 +225,196 @@ fun DeckLibraryScreen(container: AppContainer, state: AppState, files: FileBridg
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 840.dp
+        val showPlus = maxWidth >= 352.dp && LocalDensity.current.fontScale <= 1.2f
+        val roomForTitle = maxWidth >= 1140.dp && LocalDensity.current.fontScale <= 1.2f
+        val searchHint = when {
+            wide && maxWidth >= 1260.dp && LocalDensity.current.fontScale <= 1.1f -> "Search decks, card names or numbers"
+            wide -> "Search decks or cards"
+            maxWidth >= 360.dp && LocalDensity.current.fontScale <= 1.15f -> "Deck or card"
+            else -> "Search"
+        }
+        val showSortLabel = maxWidth >= 960.dp
         var deckSort by rememberSaveable { mutableStateOf(DeckSort.LAST_EDITED) }
         Column(Modifier.fillMaxSize()) {
-        // The title row sits in the band beside the floating navigation on wide windows (UX rule N5).
-        // The deck actions. Wide windows put them beside the search bar, so the band keeps space for the
-        // title; phones keep New deck in the thumb zone. New deck also takes a pasted list or a backup.
-        // Backing up every deck is in Settings.
-        val actions = @Composable {
-            if (wide) GameButton("New deck", onClick = { dialog = LibraryDialog.New }, icon = LineIcons.Plus, compact = true)
-        }
-        val searchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-        if (wide) ScreenHeader("Decks")
-        else Row(
-            Modifier.fillMaxWidth().clearOfNav().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text("Decks", style = MaterialTheme.typography.headlineMedium, maxLines = 1, color = MaterialTheme.colorScheme.onBackground)
-            Spacer(Modifier.width(2.dp))
-            if (!list.isNullOrEmpty()) {
-                PillSearchField(
-                    search, { search = it }, placeholder = "Search",
-                    modifier = Modifier.weight(1f).focusRequester(searchFocus),
-                    onClear = if (search.isEmpty()) null else ({ search = "" }),
-                )
-                Box {
-                    var sortMenu by remember { mutableStateOf(false) }
-                    GlassIconButton(LineIcons.Sort, "Sort: ${deckSort.label}", { sortMenu = true })
-                    GameMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                        DeckSort.entries.forEach { option ->
-                            GameMenuItem(option.label, onClick = { deckSort = option; sortMenu = false }, selected = option == deckSort)
-                        }
+            val searchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+            // Keep independent choices when a window crosses the breakpoint.
+            var wideGallery by rememberSaveable { mutableStateOf<Boolean?>(null) }
+            var narrowGallery by rememberSaveable { mutableStateOf(false) }
+            val gallery = if (wide) wideGallery ?: LocalArtwork.current.hasArtwork else narrowGallery
+            if (wide) ScreenHeader("Decks")
+            else Row(
+                Modifier.fillMaxWidth().clearOfNav().padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (list.isNullOrEmpty()) {
+                    Text("Decks", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
+                } else {
+                    Box(Modifier.weight(1f)) {
+                        FolderHeading(list.size, folders, unfiled, showUnfiled, folderFilter, onSelect = { folderFilter = it },
+                            onNewFolder = { dialog = LibraryDialog.NewFolder() }, onRename = renameFolder, onRemove = removeFolder)
                     }
+                    GameButton("New deck", onClick = { dialog = LibraryDialog.New }, icon = if (showPlus) LineIcons.Plus else null)
                 }
             }
-        }
-        // This screen stays built while hidden, so only Ctrl+F presses made while it shows count.
-        val focusSeen = remember { intArrayOf(state.searchFocusRequests) }
-        LaunchedEffect(state.searchFocusRequests) {
-            if (state.searchFocusRequests != focusSeen[0]) {
-                focusSeen[0] = state.searchFocusRequests
-                if (state.current == null && state.tab == Tab.DECKS) runCatching { searchFocus.requestFocus() }
-            }
-        }
-        Row(Modifier.fillMaxSize()) {
-            if (wide && !list.isNullOrEmpty()) {
-                FolderRail(
-                    total = list.size, folders = folders, unfiled = unfiled, showUnfiled = showUnfiled, selected = folderFilter, drag = drag,
-                    onSelect = { folderFilter = it }, onNewFolder = { dialog = LibraryDialog.NewFolder() },
-                    onRename = renameFolder, onRemove = removeFolder,
-                )
-            }
-            Box(Modifier.weight(1f).fillMaxSize()) {
-                Column(Modifier.fillMaxSize()) {
-                    // Desktop always has the search bar beside the actions; phones only once there's a list to search.
-                    val searchable = wide && !list.isNullOrEmpty()
-                    if (searchable) Row(
-                        Modifier.fillMaxWidth().padding(start = 16.dp, end = if (wide) 12.dp else 16.dp, top = 4.dp, bottom = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (searchable) PillSearchField(
-                            search, { search = it }, placeholder = "Search decks",
-                            modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth().weight(1f, fill = false).focusRequester(searchFocus),
-                            onClear = if (search.isEmpty()) null else ({ search = "" }),
-                            shortcut = "Ctrl F",
-                        )
-                        if (wide && !list.isNullOrEmpty()) Box {
-                            var sortMenu by remember { mutableStateOf(false) }
-                            GameButton(deckSort.label, onClick = { sortMenu = true }, style = GameButtonStyle.SECONDARY, icon = Glyphs.Sort, trailingIcon = LineIcons.Chevd, compact = true,
-                                outline = if (app.lockon.platform.isMobile) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f) else null)
-                            GameMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                                DeckSort.entries.forEach { option ->
-                                    GameMenuItem(option.label, onClick = { deckSort = option; sortMenu = false }, selected = option == deckSort)
-                                }
-                            }
-                        }
-                        if (wide) actions()
-                    }
-                    // Phones' folders (desktop has the rail). They pick a folder from one chip naming the open
-                    // folder, whose menu lists every folder with its count, New folder, and Rename and Remove for
-                    // the open one (UX rule N4). While a deck is held the folders spread out as chips, so it can be
-                    // dropped on one.
-                    if (!wide && !list.isNullOrEmpty()) FadeSwap(drag.deck == null, Modifier.padding(bottom = 8.dp), contentAlignment = Alignment.CenterStart) { resting ->
-                        if (resting) {
-                            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                                FolderMenuChip(list.size, folders, unfiled, showUnfiled, folderFilter, onSelect = { folderFilter = it },
-                                    onNewFolder = { dialog = LibraryDialog.NewFolder() }, onRename = renameFolder, onRemove = removeFolder)
-                            }
-                        } else Row(
-                            Modifier.fillMaxWidth().fadeEnd().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 40.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                                FolderChips(
-                                    folders = folders, unfiled = unfiled, showUnfiled = showUnfiled, selected = folderFilter, drag = drag,
-                                    onSelect = { folderFilter = it }, onNewFolder = { dialog = LibraryDialog.NewFolder() },
-                                    onRename = renameFolder, onRemove = removeFolder,
-                                )
-                        }
-                    }
-                    // The folder's own actions live on the folder (its menu in the rail, or right-click) and in
-                    // More actions, so the header only names it; its count is on the folder too.
-                    // Phones name the open folder on its chip instead.
-                    if (wide) RevealValue(folderFilter as? FolderFilter.Named) { selected ->
-                        SectionHeader(selected.name, Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp))
-                    }
-                    when {
-                        list == null -> Unit
-                        list.isEmpty() -> NoDecks(
-                            onNew = { dialog = LibraryDialog.New },
-                            onPaste = { dialog = LibraryDialog.Paste },
-                            onFromDevice = { state.select(Tab.SYNC) },
-                        )
-                        else -> {
-                            val shown = remember(list, folderFilter, search, deckSort) {
-                                list.filter {
-                                    folderFilter.matches(it) &&
-                                        it.snapshot.name.contains(search.trim(), ignoreCase = true)
-                                }.let(deckSort::sorted)
-                            }
-                            Reveal(shown.isEmpty()) {
-                                val emptyFolder = folderFilter is FolderFilter.Named && list.none(folderFilter::matches)
-                                Text(
-                                    if (emptyFolder) "This folder is empty. Create a deck while it's open, or move one here from a deck's menu."
-                                    else "No decks here match. Clear the search, or pick another folder.",
-                                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(16.dp),
-                                )
-                            }
-                            val gridState = rememberPrefetchingGridState()
-                            // A new deck (made, imported or duplicated) lands at the top, but the grid holds on to
-                            // the deck it showed first and would leave the new one above the view. It scrolls up to it.
-                            // Decks only revealed by a cleared search or another folder were there all along, so it
-                            // tracks the whole library, not what is shown.
-                            val seen = remember { mutableSetOf<String>() }
-                            // A deck made while this screen was out of sight (its editor opens over it) arrives as
-                            // the screen comes back, still faded out, so the grid is simply there, as it used to be.
-                            val away = remember { booleanArrayOf(false) }
-                            if (!LocalScreenShown.current) away[0] = true
-                            LaunchedEffect(list) {
-                                val hadSome = seen.isNotEmpty()
-                                val added = list.map { it.deckId }.filter { it !in seen }
-                                seen += added
-                                val fresh = shown.indexOfFirst { it.deckId in added }
-                                val wasAway = away[0]
-                                away[0] = false
-                                if (hadSome && fresh >= 0) { if (wasAway) gridState.scrollToItem(fresh) else gridState.animateScrollToItem(fresh) }
-                            }
-                            Box(Modifier.weight(1f).fillMaxWidth()) {
-                            LazyVerticalGrid(
-                                state = gridState,
-                                columns = GridCells.Adaptive(if (wide) 320.dp else 460.dp),
-                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp + LocalNavClearance.current),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                items(shown, key = { it.deckId }) { deck ->
-                                    val colors = remember(deck, cards) {
-                                        deck.snapshot.entries.filter { it.section == DeckSection.MAIN }.flatMap { cards[it.cardNumber]?.colors.orEmpty() }.toSet()
-                                    }
-                                    val legal = remember(deck, cards, ruleset) { DeckValidator.validate(deck.snapshot, cards, ruleset).isLegal }
-                                    val cover = remember(deck, cards) { deckCover(deck.snapshot, cards) }
-                                    // Derived, so a drag starting recomposes only the row it picked up.
-                                    val held by remember(deck.deckId) { derivedStateOf { drag.deck?.deckId == deck.deckId } }
-                                    DeckRow(
-                                        // The held deck stays in place, faded, while its plate follows the pointer.
-                                        Modifier.animateItem().deckDragSource(deck, drag).settleAlpha(if (held) 0.45f else 1f),
-                                        deck, legal, colors, ruleset, cover, compact = !wide,
-                                        showFolder = folderFilter == FolderFilter.All,
-                                        onOpen = { state.open(if (deck.hasConflict) Screen.Conflict(deck.deckId) else Screen.DeckEditor(deck.deckId)) },
-                                        onRename = { dialog = LibraryDialog.Rename(deck) },
-                                        onMove = { dialog = LibraryDialog.Move(deck) },
-                                        onDuplicate = { scope.launch { container.decks.duplicate(deck.deckId); state.notify("Deck duplicated") } },
-                                        onExport = { dialog = LibraryDialog.Export(deck) },
-                                        onDelete = { deleteDeck(deck) },
-                                    )
-                                }
-                            }
-                            VerticalScrollBar(gridState, Modifier.align(Alignment.TopEnd))
-                            }
-                        }
-                    }
+            // This screen stays built while hidden, so only Ctrl+F presses made while it shows count.
+            val focusSeen = remember { intArrayOf(state.searchFocusRequests) }
+            LaunchedEffect(state.searchFocusRequests) {
+                if (state.searchFocusRequests != focusSeen[0]) {
+                    focusSeen[0] = state.searchFocusRequests
+                    if (state.current == null && state.tab == Tab.DECKS) runCatching { searchFocus.requestFocus() }
                 }
-                // In thumb reach on phones (UX rule R3), and compact so it covers less of the last deck.
-                // Wide windows have it beside the search bar instead.
             }
-        }
-        }
-                // The empty library offers New deck itself, so the + joins only once there are decks (UX rule E3).
-                // Folder actions live in the folder chip's menu.
-                if (!wide && !list.isNullOrEmpty()) {
-                    DeckActionsButton(
-                        listOf(
-                            DeckAction("New deck", LineIcons.Plus, primary = true) { dialog = LibraryDialog.New },
-                            DeckAction("Paste a list", LineIcons.Paste) { dialog = LibraryDialog.Paste },
-                        ),
+            Row(Modifier.fillMaxSize()) {
+                if (wide && !list.isNullOrEmpty()) {
+                    FolderRail(
+                        total = list.size, legal = legalIds.size, folders = folders, unfiled = unfiled, showUnfiled = showUnfiled, selected = folderFilter, drag = drag,
+                        onSelect = { folderFilter = it }, onNewFolder = { dialog = LibraryDialog.NewFolder() },
+                        onRename = renameFolder, onRemove = removeFolder,
                     )
                 }
+                Box(Modifier.weight(1f).fillMaxSize()) {
+                    Column(Modifier.fillMaxSize()) {
+                        if (!list.isNullOrEmpty()) {
+                            FadeSwap(!wide && drag.deck != null, contentAlignment = Alignment.CenterStart) { dragging ->
+                                if (dragging) Row(
+                                    Modifier.fillMaxWidth().fadeEnd().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 40.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    FolderChips(
+                                        folders = folders, showUnfiled = showUnfiled, selected = folderFilter, drag = drag,
+                                        onSelect = { folderFilter = it }, onNewFolder = { dialog = LibraryDialog.NewFolder() },
+                                        onRename = renameFolder, onRemove = removeFolder,
+                                    )
+                                } else Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(if (wide) 12.dp else 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (roomForTitle) Text(
+                                        when (val filter = folderFilter) {
+                                            FolderFilter.All -> "All decks"
+                                            FolderFilter.Legal -> "Legal decks"
+                                            FolderFilter.Drafts -> "Drafts"
+                                            FolderFilter.Unfiled -> "No folder"
+                                            is FolderFilter.Named -> filter.name
+                                        },
+                                        Modifier.widthIn(max = 190.dp).padding(end = 8.dp),
+                                        style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    )
+                                    PillSearchField(
+                                        search, { search = it }, placeholder = searchHint,
+                                        modifier = Modifier.weight(1f).focusRequester(searchFocus),
+                                        onClear = if (search.isEmpty()) null else ({ search = "" }),
+                                        shortcut = if (wide) "Ctrl F" else null,
+                                    )
+                                    Box {
+                                        var sortMenu by remember { mutableStateOf(false) }
+                                        if (showSortLabel) {
+                                            GameButton(deckSort.label, onClick = { sortMenu = true }, style = GameButtonStyle.SECONDARY,
+                                                icon = LineIcons.Sort, trailingIcon = LineIcons.Chevd, compact = true)
+                                        } else GlassIconButton(LineIcons.Sort, "Sort: ${deckSort.label}", { sortMenu = true })
+                                        GameMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                                            DeckSort.entries.forEach { option ->
+                                                GameMenuItem(option.label, onClick = { deckSort = option; sortMenu = false }, selected = option == deckSort)
+                                            }
+                                        }
+                                    }
+                                    ViewToggle(gallery, { if (wide) wideGallery = it else narrowGallery = it }, tall = true)
+                                    if (wide) GameButton("New deck", onClick = { dialog = LibraryDialog.New }, icon = LineIcons.Plus, compact = true)
+                                }
+                            }
+                        }
+                        when {
+                            list == null -> Unit
+                            list.isEmpty() -> NoDecks(
+                                onNew = { dialog = LibraryDialog.New },
+                                onPaste = { dialog = LibraryDialog.Paste },
+                                onFromDevice = { state.select(Tab.SYNC) },
+                                catalog = cards,
+                                onBrowse = { state.select(Tab.CARDS) },
+                            )
+                            else -> {
+                                // Searching and changing folders preserve the order, even for tied records.
+                                val sorted = remember(list, deckSort) { deckSort.sorted(list) }
+                                val results = remember(sorted, search, cards) {
+                                    val query = search.trim()
+                                    if (query.isEmpty()) sorted else sorted.filter { it.snapshot.matchesSearch(query, cards) }
+                                }
+                                if (!wide && drag.deck == null && folderFilter !is FolderFilter.Named && folderFilter != FolderFilter.Unfiled) {
+                                    val legalCount = remember(results, legalIds) { results.count { it.deckId in legalIds } }
+                                    LibraryTabs(results.size, legalCount, folderFilter) { folderFilter = it }
+                                }
+                                val shown = remember(results, folderFilter, legalIds) {
+                                    if (folderFilter == FolderFilter.All) results else results.filter { folderFilter.matches(it, legalIds) }
+                                }
+                                Reveal(shown.isEmpty()) {
+                                    val emptyFolder = folderFilter is FolderFilter.Named && list.none { folderFilter.matches(it, legalIds) }
+                                    Text(
+                                        if (emptyFolder) "This folder is empty. Create a deck while it's open, or move one here from a deck's menu."
+                                        else if (search.isNotBlank()) "No matching decks. Try another deck name, card name or card number."
+                                        else if (folderFilter == FolderFilter.Legal) "No legal decks yet. Open a draft to see what it needs."
+                                        else "All your decks are legal.",
+                                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(16.dp),
+                                    )
+                                }
+                                val gridState = rememberPrefetchingGridState()
+                                // A new deck (made, imported or duplicated) lands at the top, but the grid holds on to
+                                // the deck it showed first and would leave the new one above the view. It scrolls up to it.
+                                // Decks only revealed by a cleared search or another folder were there all along, so it
+                                // tracks the whole library, not what is shown.
+                                val seen = remember { mutableSetOf<String>() }
+                                // A deck made while this screen was out of sight (its editor opens over it) arrives as
+                                // the screen comes back, still faded out, so the grid is simply there, as it used to be.
+                                val away = remember { booleanArrayOf(false) }
+                                if (!LocalScreenShown.current) away[0] = true
+                                LaunchedEffect(list) {
+                                    val hadSome = seen.isNotEmpty()
+                                    val added = list.map { it.deckId }.filter { it !in seen }
+                                    seen += added
+                                    val fresh = shown.indexOfFirst { it.deckId in added }
+                                    val wasAway = away[0]
+                                    away[0] = false
+                                    if (hadSome && fresh >= 0) { if (wasAway) gridState.scrollToItem(fresh) else gridState.animateScrollToItem(fresh) }
+                                }
+                                Box(Modifier.weight(1f).fillMaxWidth()) {
+                                    LazyVerticalGrid(
+                                        state = gridState,
+                                        columns = GridCells.Adaptive(when { !wide -> 460.dp; gallery -> 284.dp; else -> 320.dp }),
+                                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp + LocalNavClearance.current),
+                                        verticalArrangement = Arrangement.spacedBy(if (wide || gallery) 12.dp else 9.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        items(shown, key = { it.deckId }) { deck ->
+                                            val colors = remember(deck, cards) {
+                                                deck.snapshot.entries.filter { it.section == DeckSection.MAIN }.flatMap { cards[it.cardNumber]?.colors.orEmpty() }.toSet()
+                                            }
+                                            val legal = deck.deckId in legalIds
+                                            val cover = remember(deck, cards) { deckPreview(deck.snapshot, cards) }
+                                            // Derived, so a drag starting recomposes only the row it picked up.
+                                            val held by remember(deck.deckId) { derivedStateOf { drag.deck?.deckId == deck.deckId } }
+                                            DeckRow(
+                                                // The held deck stays in place, faded, while its plate follows the pointer.
+                                                Modifier.animateItem().deckDragSource(deck, drag).settleAlpha(if (held) 0.45f else 1f),
+                                                deck, legal, colors, ruleset, cover, compact = !gallery,
+                                                onOpen = { state.open(if (deck.hasConflict) Screen.Conflict(deck.deckId) else Screen.DeckEditor(deck.deckId)) },
+                                                onRename = { dialog = LibraryDialog.Rename(deck) },
+                                                onMove = { dialog = LibraryDialog.Move(deck) },
+                                                onDuplicate = { scope.launch { container.decks.duplicate(deck.deckId); state.notify("Deck duplicated") } },
+                                                onExport = { dialog = LibraryDialog.Export(deck) },
+                                                onDelete = { deleteDeck(deck) },
+                                            )
+                                        }
+                                    }
+                                    VerticalScrollBar(gridState, Modifier.align(Alignment.TopEnd))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         DeckDragGhost(drag, { deckCover(it.snapshot, cards) }, Modifier.matchParentSize())
     }
 
@@ -524,13 +478,14 @@ fun DeckLibraryScreen(container: AppContainer, state: AppState, files: FileBridg
 }
 
 /** The orders the deck grid can take. */
-private enum class DeckSort(val label: String) {
+internal enum class DeckSort(val label: String) {
     LAST_EDITED("Last edited"), NAME("Name"), WIN_RATE("Win rate");
 
     fun sorted(decks: List<DeckSummary>): List<DeckSummary> = when (this) {
         LAST_EDITED -> decks.sortedByDescending { it.updatedAt }
-        NAME -> decks.sortedBy { it.snapshot.name.lowercase() }
-        WIN_RATE -> decks.sortedByDescending { MatchStats.of(it.snapshot.matches).overall.winRate ?: -1 }
+        NAME -> decks.map { it to it.snapshot.name.lowercase() }.sortedBy { it.second }.map { it.first }
+        WIN_RATE -> decks.map { it to (MatchStats.tally(it.snapshot.matches).winRate ?: -1) }
+            .sortedByDescending { it.second }.map { it.first }
     }
 }
 
@@ -538,6 +493,7 @@ private enum class DeckSort(val label: String) {
 @Composable
 private fun FolderRail(
     total: Int,
+    legal: Int,
     folders: List<Pair<String, Int>>,
     unfiled: Int,
     showUnfiled: Boolean,
@@ -550,11 +506,21 @@ private fun FolderRail(
 ) {
     val over = drag.over
     Column(
-        Modifier.padding(start = 12.dp, top = 4.dp, end = 4.dp, bottom = 12.dp).width(232.dp)
-            .glass(LockOnShapes.panel, strong = true).verticalScroll(rememberScrollState()).padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        Modifier.width(218.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainer)
+            .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
+        @Composable
+        fun Heading(text: String) {
+            Text(text, Modifier.padding(start = 12.dp, top = 4.dp, bottom = 8.dp),
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Heading("LIBRARY")
         FolderItem("All decks", total, selected == FolderFilter.All, dropOver = false, Modifier, icon = LineIcons.Decks) { onSelect(FolderFilter.All) }
+        FolderItem("Legal decks", legal, selected == FolderFilter.Legal, false, Modifier, icon = LineIcons.Check) { onSelect(FolderFilter.Legal) }
+        FolderItem("Drafts", total - legal, selected == FolderFilter.Drafts, false, Modifier, icon = LineIcons.Edit) { onSelect(FolderFilter.Drafts) }
+        Box(Modifier.fillMaxWidth().padding(vertical = 12.dp).height(HairlineWidth).background(glassColors().line))
+        Heading("FOLDERS")
         folders.forEach { (name, count) ->
             val spot = DeckDropSpot.Folder(name)
             FolderContextMenu(name, onRename, onRemove) { openMenu ->
@@ -586,22 +552,22 @@ private fun FolderRail(
 @Composable
 private fun FolderItem(
     label: String, count: Int, selected: Boolean, dropOver: Boolean, modifier: Modifier,
-    onMenu: (() -> Unit)? = null, icon: ImageVector = Glyphs.Folder, onClick: () -> Unit,
+    onMenu: (() -> Unit)? = null, icon: ImageVector = LineIcons.Folder, onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val fill by animateColorAsState(
         when {
-            selected || dropOver -> Accent
+            selected || dropOver -> scheme.primary.copy(alpha = 0.14f)
             hovered -> scheme.onSurface.copy(alpha = 0.07f)
             else -> Color.Transparent
         },
         motion(Motion.SHORT), label = "folder",
     )
     val lit = selected || dropOver
-    val ink by animateColorAsState(if (lit) OnAccent else scheme.onSurface, motion(Motion.SHORT), label = "folder-ink")
-    val quiet by animateColorAsState(if (lit) OnAccent else scheme.onSurfaceVariant, motion(Motion.SHORT), label = "folder-count")
+    val ink by animateColorAsState(if (lit) scheme.primary else scheme.onSurface, motion(Motion.SHORT), label = "folder-ink")
+    val quiet by animateColorAsState(if (lit) scheme.primary else scheme.onSurfaceVariant, motion(Motion.SHORT), label = "folder-count")
     Row(
         modifier.fillMaxWidth().height(ControlSize).clip(LockOnShapes.button).background(fill)
             .hoverable(interaction)
@@ -663,12 +629,35 @@ private fun FolderContextMenu(name: String, onRename: (String) -> Unit, onRemove
     }
 }
 
-/**
- * Phones' folder picker (UX rule N4): one chip naming the open folder, whose menu lists every folder with
- * its count, then New folder, and Rename and Remove for the open one.
- */
+/** One-tap status filters for the whole library, counted after applying the search. */
 @Composable
-private fun FolderMenuChip(
+private fun LibraryTabs(total: Int, legal: Int, selected: FolderFilter, onSelect: (FolderFilter) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val tabs = listOf(
+        Triple(FolderFilter.All, "All", total),
+        Triple(FolderFilter.Legal, "Legal", legal),
+        Triple(FolderFilter.Drafts, "Drafts", total - legal),
+    )
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        tabs.forEach { (filter, label, count) ->
+            val active = selected == filter
+            Box(Modifier.weight(1f).heightIn(min = 44.dp)
+                .selectable(active, role = Role.Tab) { onSelect(filter) }, contentAlignment = Alignment.Center) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(label, style = MaterialTheme.typography.labelLarge, color = if (active) scheme.primary else scheme.onSurfaceVariant)
+                    Text(count.toString(), style = MaterialTheme.typography.labelMedium.merge(TabularNumbers),
+                        color = if (active) scheme.primary else scheme.onSurfaceVariant)
+                }
+                Box(Modifier.fillMaxWidth().align(Alignment.BottomCenter).height(if (active) 2.dp else HairlineWidth)
+                    .background(if (active) scheme.primary else glassColors().line))
+            }
+        }
+    }
+}
+
+/** The heading opens the folder picker and offers rename and remove for the active folder. */
+@Composable
+private fun FolderHeading(
     total: Int,
     folders: List<Pair<String, Int>>,
     unfiled: Int,
@@ -680,12 +669,23 @@ private fun FolderMenuChip(
     onRemove: (String) -> Unit,
 ) {
     val label = when (selected) {
-        FolderFilter.All -> "All decks · $total"
+        FolderFilter.All, FolderFilter.Legal, FolderFilter.Drafts -> "Decks"
         FolderFilter.Unfiled -> "No folder · $unfiled"
         is FolderFilter.Named -> "${selected.name} · ${folders.firstOrNull { it.first == selected.name }?.second ?: 0}"
     }
-    MenuChip(selected = false, tall = true, label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 240.dp)) }) { close ->
-        GameMenuItem("All decks · $total", onClick = { onSelect(FolderFilter.All); close() }, selected = selected == FolderFilter.All)
+    var expanded by remember { mutableStateOf(false) }
+    val close: () -> Unit = { expanded = false }
+    Row(
+        Modifier.heightIn(min = 48.dp).clip(LockOnShapes.button).clickable(role = Role.Button, onClickLabel = "Choose folder") { expanded = true },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(LineIcons.Chevd, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    GameMenu(expanded = expanded, onDismissRequest = close) {
+        GameMenuItem("All decks · $total", onClick = { onSelect(FolderFilter.All); close() }, selected = selected !is FolderFilter.Named && selected != FolderFilter.Unfiled)
+        if (folders.isNotEmpty()) GameMenuDivider()
         folders.forEach { (name, count) ->
             GameMenuItem("$name · $count", onClick = { onSelect(FolderFilter.Named(name)); close() }, selected = selected == FolderFilter.Named(name))
         }
@@ -704,7 +704,6 @@ private fun FolderMenuChip(
 @Composable
 private fun FolderChips(
     folders: List<Pair<String, Int>>,
-    unfiled: Int,
     showUnfiled: Boolean,
     selected: FolderFilter,
     drag: DeckDrag,
@@ -791,9 +790,8 @@ private fun DeckRow(
     legal: Boolean,
     colors: Set<CardColor>,
     ruleset: Ruleset,
-    cover: DeckCover?,
+    cover: List<Pair<Card, String?>>,
     compact: Boolean,
-    showFolder: Boolean,
     onOpen: () -> Unit,
     onRename: () -> Unit,
     onMove: () -> Unit,
@@ -804,32 +802,31 @@ private fun DeckRow(
     var menu by remember { mutableStateOf(false) }
     val press = remember { MutableInteractionSource() }
     val scheme = MaterialTheme.colorScheme
-    val dark = isTwilight()
-    val base = if (dark) scheme.surfaceContainerHigh else scheme.surfaceContainerLowest
-    val lead = colors.minByOrNull { it.ordinal }
-    val art = cover?.let { LocalArtwork.current.urlFor(it.card.cardNumber, it.printingId) }
-    if (!compact) {
-        DeckTile(modifier, deck, legal, colors, ruleset, art, press, menu, { menu = it }, onOpen, onRename, onMove, onDuplicate, onExport, onDelete)
-        return
-    }
-    // A deck on a phone: a strip of its main card's art, then its name, state and gauge.
-    Row(
-        modifier.fillMaxWidth().height(CompactDeckBoxHeight).clip(LockOnShapes.tile).background(glassColors().fill)
-            .border(HairlineWidth, glassColors().line, LockOnShapes.tile)
-            .clickable(interactionSource = press, indication = pressWash(LockOnShapes.tile, hover = false), onClick = onOpen)
-            .padding(12.dp),
-    ) {
-        DeckCoverCrop(colors, art, glassColors().fill, Modifier.width(72.dp).fillMaxHeight())
-        Column(Modifier.weight(1f).fillMaxHeight().padding(start = 16.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(deck.snapshot.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, color = scheme.onSurface)
-                ColorPips(colors)
+    val hovered by press.collectIsHoveredAsState()
+    val panel = glassColors().strong
+    val count = deck.snapshot.count(DeckSection.MAIN)
+    val record = remember(deck.snapshot.matches) { MatchStats.tally(deck.snapshot.matches) }
+    val shape = LockOnShapes.tile
+    val phoneRow = compact && !desktopControls
+    val size = if (desktopControls) 32.dp else 44.dp
+    val tile = modifier.fillMaxWidth().selectionEdge(shape, scheme.primary, hovered).clip(shape)
+        .background(panel).border(HairlineWidth, glassColors().line, shape)
+        .clickable(interactionSource = press, indication = pressWash(shape, hover = false), onClick = onOpen)
+
+    @Composable
+    fun Details(body: Modifier) {
+        Column(
+            body.padding(start = if (phoneRow) 12.dp else 14.dp, end = 8.dp, top = if (phoneRow) 2.dp else 6.dp, bottom = if (phoneRow) 10.dp else 14.dp),
+            verticalArrangement = Arrangement.spacedBy(if (phoneRow) 2.dp else 4.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(deck.snapshot.name, Modifier.weight(1f),
+                    style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, color = scheme.onSurface)
                 Box {
-                    Icon(
-                        LineIcons.More, contentDescription = "Deck actions", tint = scheme.onSurfaceVariant,
-                        modifier = Modifier.size(40.dp).clip(LockOnShapes.button).background(app.lockon.ui.components.neutralWash())
-                            .clickable(role = Role.Button) { menu = true }.padding(10.dp),
-                    )
+                    Icon(LineIcons.More, contentDescription = "Deck actions", tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(size).clip(LockOnShapes.button)
+                            .clickable(role = Role.Button) { menu = true }.padding((size - 20.dp) / 2))
                     GameMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         GameMenuItem("Rename", onClick = { menu = false; onRename() })
                         GameMenuItem("Move to folder", onClick = { menu = false; onMove() })
@@ -840,166 +837,90 @@ private fun DeckRow(
                     }
                 }
             }
-            val record = remember(deck.snapshot.matches) { MatchStats.of(deck.snapshot.matches).overall }
-            val extras = record.winRate?.let { listOf(record.score, "$it%") } ?: emptyList()
-            FadeSwap(Triple(legal, deck.hasConflict, extras)) { (isLegal, review, facts) ->
-                DeckStatusLine(isLegal, review = review, extras = facts)
-            }
-            ProgressGauge("Main deck", deck.snapshot.count(DeckSection.MAIN), ruleset.mainDeckSize, Modifier.fillMaxWidth().padding(end = 8.dp),
-                compact = true, hold = deck.hasConflict, inline = true, numberLast = true, numberSlot = DeckCountSlot * LocalDensity.current.fontScale)
-        }
-    }
-}
-
-/** One choice in the phone's + menu. */
-private class DeckAction(val label: String, val icon: ImageVector, val primary: Boolean = false, val onClick: () -> Unit)
-
-/**
- * Phones' deck actions, in thumb reach (UX rule R3): a + that opens into a stack of labelled choices,
- * with a fade behind it so it stands clear of the decks scrolling underneath.
- */
-@Composable
-private fun BoxScope.DeckActionsButton(actions: List<DeckAction>) {
-    var open by rememberSaveable { mutableStateOf(false) }
-    val scheme = MaterialTheme.colorScheme
-    val turn by animateFloatAsState(if (open) 45f else 0f, motion(Motion.SHORT), label = "deck-actions-turn")
-    Box(
-        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(170.dp + LocalNavClearance.current).background(
-            Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = if (isTwilight()) 0.42f else 0.2f))),
-        ),
-    )
-    AnimatedVisibility(open, Modifier.matchParentSize(), enter = fadeIn(motion(Motion.SHORT)), exit = fadeOut(motion(Motion.SHORT))) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)).clickable(interactionSource = null, indication = null) { open = false })
-    }
-    // A toast (such as Undo after a delete) shows over the bar, so the + rises above it rather than under it.
-    val lift by androidx.compose.animation.core.animateDpAsState(if (app.lockon.ui.components.LocalToastShowing.current) 64.dp else 0.dp, motion(), label = "deck-actions-lift")
-    Column(
-        Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp + LocalNavClearance.current + lift),
-        horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        AnimatedVisibility(open, enter = revealIn(), exit = revealOut()) {
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(bottom = 4.dp)) {
-                actions.forEach { action ->
-                    val fill = if (action.primary) scheme.primary else glassColors().strong
-                    val ink = if (action.primary) scheme.onPrimary else scheme.onSurface
-                    Row(
-                        Modifier.height(48.dp).shadow(3.dp, LockOnShapes.button).clip(LockOnShapes.button).background(fill)
-                            .clickable(role = Role.Button) { open = false; action.onClick() }.padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(action.icon, contentDescription = null, Modifier.size(20.dp), tint = ink)
-                        Text(action.label, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
+            DeckFacts(
+                Modifier.fillMaxWidth().padding(end = 8.dp),
+                lead = {
+                    FadeSwap(Triple(legal, deck.hasConflict, count - ruleset.mainDeckSize)) { (isLegal, review, over) ->
+                        DeckStatusLine(isLegal, review = review, over = over, extras = listOf("$count/${ruleset.mainDeckSize}"))
+                    }
+                },
+                age = ageLabel(deck.updatedAt),
+                record = if (phoneRow) null else record.winRate?.let { record.score to "$it%" },
+            )
+            if (phoneRow) {
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp, end = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { ColorPips(colors, size = 17.dp) }
+                    record.winRate?.let {
+                        Icon(LineIcons.Trophy, null, Modifier.size(14.dp), tint = scheme.onSurfaceVariant)
+                        Text("${record.score} · $it%", style = MaterialTheme.typography.labelMedium.merge(TabularNumbers),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, color = scheme.onSurfaceVariant)
                     }
                 }
             }
         }
-        Box(
-            Modifier.size(60.dp).shadow(3.dp, CircleShape).clip(CircleShape).background(scheme.primary)
-                .clickable(role = Role.Button, onClickLabel = if (open) "Close deck actions" else "Open deck actions") { open = !open }
-                .semantics { contentDescription = "Deck actions" },
-            contentAlignment = Alignment.Center,
-        ) { Icon(LineIcons.Plus, contentDescription = null, tint = scheme.onPrimary, modifier = Modifier.size(28.dp).graphicsLayer { rotationZ = turn }) }
+    }
+    if (compact) {
+        val coverWidth = if (phoneRow) 94.dp else 110.dp
+        // Match the illustration to the row even when a deck name wraps.
+        Box(tile) {
+            Box(Modifier.matchParentSize()) {
+                DeckShowcase(deck.snapshot.name, colors, cover, panel, Modifier.width(coverWidth).fillMaxHeight(), compact = true)
+            }
+            Details(Modifier.fillMaxWidth().padding(start = coverWidth))
+        }
+    } else Column(tile) {
+        DeckShowcase(deck.snapshot.name, colors, cover, panel, Modifier.fillMaxWidth().height(128.dp), compact = false)
+        Details(Modifier.fillMaxWidth())
     }
 }
 
 /** Before the first deck: what goes here and the ways to get one. */
 @Composable
-fun NoDecks(onNew: () -> Unit, onPaste: () -> Unit, onFromDevice: () -> Unit) {
-    // One line says what goes here and New deck fills it, with no filler picture (UX rule E3). The words
-    // sit on a solid panel, not on the sky (V3).
-    // On phones it sits at the bottom, above the bar, so New deck is in thumb reach (R3); wide windows keep it at the top.
-    val phone = LocalNavClearance.current > 0.dp
-    Box(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + LocalNavClearance.current),
-        contentAlignment = if (phone) Alignment.BottomCenter else Alignment.TopCenter,
-    ) {
-        SoftTile(Modifier.widthIn(max = 420.dp).fillMaxWidth(), solid = true, padding = 24.dp) {
-            Text("No decks yet", style = MaterialTheme.typography.titleLarge)
-            Text("Decks you build, paste or get from another device show here.", Modifier.padding(top = 8.dp, bottom = 16.dp),
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                GameButton("New deck", onClick = onNew, Modifier.fillMaxWidth(), icon = LineIcons.Plus)
-                GameButton("Paste a list", onClick = onPaste, Modifier.fillMaxWidth(), style = GameButtonStyle.SECONDARY, icon = LineIcons.Paste)
-                GameButton("Get decks from a device", onClick = onFromDevice, Modifier.fillMaxWidth(), style = GameButtonStyle.SECONDARY, icon = LineIcons.Sync)
-            }
-        }
-    }
-}
-
-/**
- * A deck on wide windows, laid out as on a phone: its cover card at the side, then its name and
- * colours, its state, record and age, and the main deck gauge.
- */
-@Composable
-private fun DeckTile(
-    modifier: Modifier,
-    deck: DeckSummary,
-    legal: Boolean,
-    colors: Set<CardColor>,
-    ruleset: Ruleset,
-    art: String?,
-    press: MutableInteractionSource,
-    menu: Boolean,
-    setMenu: (Boolean) -> Unit,
-    onOpen: () -> Unit,
-    onRename: () -> Unit,
-    onMove: () -> Unit,
-    onDuplicate: () -> Unit,
-    onExport: () -> Unit,
-    onDelete: () -> Unit,
+fun NoDecks(
+    onNew: () -> Unit, onPaste: () -> Unit, onFromDevice: () -> Unit,
+    catalog: Map<String, Card> = emptyMap(), onBrowse: () -> Unit = {},
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val hovered by press.collectIsHoveredAsState()
-    val panel = app.lockon.ui.components.glassColors().strong
-    Row(
-        modifier.fillMaxWidth().height(CompactDeckBoxHeight).selectionEdge(LockOnShapes.tile, scheme.primary, hovered).clip(LockOnShapes.tile).background(panel)
-            .clickable(interactionSource = press, indication = pressWash(LockOnShapes.tile, hover = false), onClick = onOpen)
-            .padding(12.dp),
-    ) {
-        DeckCoverCrop(colors, art, panel, Modifier.width(72.dp).fillMaxHeight(), shield = true)
-        Column(Modifier.weight(1f).fillMaxHeight().padding(start = 12.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(deck.snapshot.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    color = scheme.onSurface, modifier = Modifier.weight(1f))
-                ColorPips(colors)
-                Box {
-                    Icon(
-                        LineIcons.More, contentDescription = "Deck actions", tint = scheme.onSurfaceVariant,
-                        modifier = Modifier.size(32.dp).clip(LockOnShapes.button).background(app.lockon.ui.components.neutralWash())
-                            .clickable(role = Role.Button) { setMenu(true) }.padding(6.dp),
-                    )
-                    GameMenu(expanded = menu, onDismissRequest = { setMenu(false) }) {
-                        GameMenuItem("Rename", onClick = { setMenu(false); onRename() })
-                        GameMenuItem("Move to folder", onClick = { setMenu(false); onMove() })
-                        GameMenuItem("Duplicate", onClick = { setMenu(false); onDuplicate() })
-                        GameMenuItem("Export deck", onClick = { setMenu(false); onExport() })
-                        GameMenuDivider()
-                        GameMenuItem("Delete", onClick = { setMenu(false); onDelete() }, icon = LineIcons.Trash, danger = true)
+    val phone = LocalNavClearance.current > 0.dp
+    val picks = remember(catalog) {
+        val playable = catalog.values.filter { !it.type.isResource && !it.type.isToken }.sortedBy { it.cardNumber }
+        (playable.distinctBy { it.colors.firstOrNull() } + playable).distinctBy { it.cardNumber }.take(3).map { it to null }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().padding(bottom = LocalNavClearance.current)) {
+        val showFan = maxHeight >= 440.dp && maxWidth >= 288.dp && LocalArtwork.current.hasArtwork && picks.isNotEmpty()
+        val size = if (maxHeight < 540.dp || maxWidth < 360.dp) 68.dp else 96.dp
+        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            contentAlignment = if (phone) Alignment.BottomCenter else Alignment.Center) {
+            Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (catalog.isNotEmpty()) {
+                    Column(
+                        Modifier.fillMaxWidth().clip(LockOnShapes.tile).background(panelFill())
+                            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onBrowse).padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        if (showFan) CardFan(picks, size, spread = 0.68f, tilt = 12f, sideDrop = 12.dp)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Browse ${catalog.size} cards", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                            Icon(LineIcons.Chev, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                        }
                     }
                 }
+                SoftTile(Modifier.fillMaxWidth(), solid = true, padding = 20.dp) {
+                    Text("Your first deck", style = MaterialTheme.typography.titleLarge)
+                    Text("Start from scratch or bring in an existing deck.", Modifier.padding(bottom = 8.dp),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    GameButton("New deck", onClick = onNew, Modifier.fillMaxWidth(), icon = LineIcons.Plus)
+                    GameButton("Paste a list", onClick = onPaste, Modifier.fillMaxWidth(), style = GameButtonStyle.SECONDARY, icon = LineIcons.Paste)
+                    GameButton("Get decks from a device", onClick = onFromDevice, Modifier.fillMaxWidth(), style = GameButtonStyle.SECONDARY, icon = LineIcons.Sync)
+                }
             }
-            val count = deck.snapshot.count(DeckSection.MAIN)
-            val record = remember(deck.snapshot.matches) { MatchStats.of(deck.snapshot.matches).overall }
-            val over = count - ruleset.mainDeckSize
-            DeckFacts(
-                Modifier.fillMaxWidth().padding(end = 8.dp),
-                lead = {
-                    FadeSwap(Triple(legal, deck.hasConflict, over)) { (isLegal, review, past) ->
-                        DeckStatusLine(isLegal, review = review, over = past)
-                    }
-                },
-                age = ageLabel(deck.updatedAt),
-                record = record.winRate?.let { rate -> "${record.score}" to "$rate%" },
-            )
-            ProgressGauge("Main deck", count, ruleset.mainDeckSize, Modifier.fillMaxWidth().padding(end = 8.dp),
-                compact = true, hold = deck.hasConflict, inline = true, numberLast = true, numberSlot = DeckCountSlot * LocalDensity.current.fontScale)
         }
     }
 }
 
 /**
- * A tile's middle line: its state on the left and its age on the right, always, with the record
- * and win rate beside the age while there's room for them.
+ * Layout priority is status, match record, then age. Keep each fact intact or hide it.
  */
 @Composable
 private fun DeckFacts(modifier: Modifier, lead: @Composable () -> Unit, age: String, record: Pair<String, String>?) {
@@ -1011,6 +932,7 @@ private fun DeckFacts(modifier: Modifier, lead: @Composable () -> Unit, age: Str
             if (record != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     val style = MaterialTheme.typography.labelMedium.merge(TabularNumbers)
+                    Icon(LineIcons.Trophy, null, Modifier.size(14.dp), tint = scheme.onSurfaceVariant)
                     Text(record.first, style = style, color = scheme.onSurfaceVariant, maxLines = 1, softWrap = false)
                     Text("·", style = style, color = app.lockon.ui.components.mutedInk(), maxLines = 1)
                     Text(record.second, style = style, color = scheme.onSurfaceVariant, maxLines = 1, softWrap = false)
@@ -1019,18 +941,19 @@ private fun DeckFacts(modifier: Modifier, lead: @Composable () -> Unit, age: Str
         },
         modifier = modifier,
     ) { measurables, constraints ->
-        val gap = 8.dp.roundToPx()
+        val gap = 12.dp.roundToPx()
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
-        val agePlaced = measurables[1].measure(loose)
-        val leadPlaced = measurables[0].measure(loose.copy(maxWidth = (constraints.maxWidth - agePlaced.width - gap).coerceAtLeast(0)))
+        // Preserve status and match results ahead of recency on narrow screens.
+        val leadPlaced = measurables[0].measure(loose)
         val recordPlaced = measurables.getOrNull(2)?.measure(loose)
-            ?.takeIf { leadPlaced.width + gap + it.width + gap + agePlaced.width <= constraints.maxWidth }
-        val height = maxOf(leadPlaced.height, agePlaced.height, recordPlaced?.height ?: 0).coerceAtLeast(constraints.minHeight)
+            ?.takeIf { leadPlaced.width + gap + it.width <= constraints.maxWidth }
+        val used = leadPlaced.width + (recordPlaced?.let { gap + it.width } ?: 0)
+        val agePlaced = measurables[1].measure(loose).takeIf { used + gap + it.width <= constraints.maxWidth }
+        val height = maxOf(leadPlaced.height, agePlaced?.height ?: 0, recordPlaced?.height ?: 0).coerceAtLeast(constraints.minHeight)
         layout(constraints.maxWidth, height) {
-            leadPlaced.place(0, (height - leadPlaced.height) / 2)
-            val ageX = constraints.maxWidth - agePlaced.width
-            agePlaced.place(ageX, (height - agePlaced.height) / 2)
-            recordPlaced?.place(ageX - gap - recordPlaced.width, (height - recordPlaced.height) / 2)
+            leadPlaced.placeRelative(0, (height - leadPlaced.height) / 2)
+            recordPlaced?.placeRelative(leadPlaced.width + gap, (height - recordPlaced.height) / 2)
+            agePlaced?.placeRelative(constraints.maxWidth - agePlaced.width, (height - agePlaced.height) / 2)
         }
     }
 }
@@ -1041,43 +964,65 @@ private fun DeckFacts(modifier: Modifier, lead: @Composable () -> Unit, age: Str
  * the top, leaving the bottom edge above the name.
  * Laying it out at that size also decodes it at that size, so the crop stays sharp.
  */
-private fun Modifier.cardCrop(side: Float, top: Float): Modifier = layout { measurable, constraints ->
+internal fun Modifier.cardCrop(side: Float, top: Float): Modifier = layout { measurable, constraints ->
     val width = (constraints.maxWidth / (1f - 2f * side)).roundToInt()
     val height = (width / CARD_ASPECT).roundToInt()
     val card = measurable.measure(Constraints.fixed(width, height))
     layout(constraints.maxWidth, constraints.maxHeight) { card.place(-(width * side).roundToInt(), -(height * top).roundToInt()) }
 }
 
-/** A deck's colours at half strength over the panel, split evenly if it has two, for when there's no art to show. */
-@Composable
-private fun deckArtFill(colors: Set<CardColor>, panel: Color): Brush {
-    val hues = colors.sortedBy { it.ordinal }.map { androidx.compose.ui.graphics.lerp(panel, cardColor(it), 0.55f) }
-    return when {
-        hues.isEmpty() -> SolidColor(MaterialTheme.colorScheme.surfaceVariant)
-        hues.size == 1 -> SolidColor(hues[0])
-        else -> Brush.horizontalGradient(0f to hues.first(), 0.5f to hues.first(), 0.5f to hues.last(), 1f to hues.last())
-    }
+/** Frame the illustration above the rules text. Allow extra height for long names and large type. */
+private fun Modifier.coverPortrait(): Modifier = layout { measurable, constraints ->
+    val w = constraints.maxWidth
+    val h = constraints.maxHeight
+    val width = maxOf(w / 0.60f, h * CARD_ASPECT / 0.43f).roundToInt()
+    val height = (width / CARD_ASPECT).roundToInt()
+    val card = measurable.measure(Constraints.fixed(width, height))
+    layout(w, h) { card.place((w - width) / 2, (h / 2f - height * 0.265f).roundToInt()) }
 }
 
-private val CompactDeckBoxHeight = 120.dp
-
-/** Room for "50/50" after a deck's gauge, so every row's gauge ends at the same x. */
-/** Room for "Main 50/50" at the default font size; it grows with the system font so the count never wraps. */
-private val DeckCountSlot = 88.dp
-
-/**
- * A deck's cover: a crop of its main card's art inset in the row, with one hairline instead of a shadow
- * (UX rule V1). The deck's colours lie under the art, so they show while it loads and if it never does;
- * with [shield], a deck without art shows a shield on them.
- */
+/** Let the cards extend below the fold while keeping the top edge and the illustration visible. */
 @Composable
-private fun DeckCoverCrop(colors: Set<CardColor>, art: String?, under: Color, modifier: Modifier, shield: Boolean = false) {
-    val shape = RoundedCornerShape(4.dp)
-    Box(modifier.clip(shape).background(deckArtFill(colors, under)).border(HairlineWidth, glassColors().line, shape)) {
-        if (shield && art == null && colors.isNotEmpty()) {
-            Icon(LineIcons.Shield, contentDescription = null, tint = Color.White.copy(alpha = 0.75f), modifier = Modifier.align(Alignment.Center).size(28.dp))
+private fun DeckShowcase(name: String, colors: Set<CardColor>, cover: List<Pair<Card, String?>>, panel: Color, modifier: Modifier, compact: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    val hues = colors.sortedBy { it.ordinal }.map { cardColor(it) }
+    val first = hues.firstOrNull() ?: scheme.primary
+    val last = hues.lastOrNull() ?: first
+    val backdrop = Brush.linearGradient(listOf(lerp(panel, first, 0.38f), lerp(panel, first, 0.12f), lerp(panel, last, 0.36f)))
+    val artwork = LocalArtwork.current
+    val lead = cover.firstOrNull()?.let { artwork.urlFor(it.first.cardNumber, it.second) }
+    val portrait = compact && !desktopControls
+    val showCards = if (portrait) lead != null else artwork.hasArtwork && cover.isNotEmpty()
+    Box(modifier.clipToBounds().background(backdrop).drawBehind {
+        val spacing = 9.dp.toPx()
+        var x = 0f
+        while (x < size.width + size.height) {
+            drawLine(scheme.onSurface.copy(alpha = 0.045f), Offset(x, 0f), Offset(x - size.height, size.height))
+            x += spacing
         }
-        CardArtwork(art, null, Modifier.matchParentSize().cardCrop(side = 0.16f, top = 0.035f), ContentScale.FillBounds) { Box(Modifier.fillMaxSize()) }
+    }) {
+        if (showCards && !portrait) CardFan(
+            cards = cover,
+            cardWidth = if (compact) 60.dp else 104.dp,
+            modifier = Modifier.matchParentSize().wrapContentSize(Alignment.TopCenter, unbounded = true)
+                .padding(top = if (compact) 10.dp else 13.dp),
+            spread = if (compact) 0.38f else 0.66f, tilt = if (compact) 10f else 13f,
+            sideDrop = if (compact) 9.dp else 14.dp, elevation = 5.dp,
+        ) else {
+            val initials = remember(name) {
+                name.split(' ').filter(String::isNotBlank).take(2).joinToString("") { it.take(1) }.uppercase()
+            }
+            Text(initials, Modifier.align(Alignment.Center).padding(bottom = if (compact && desktopControls && colors.isNotEmpty()) 23.dp else 0.dp),
+                style = if (compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.displayMedium,
+                color = scheme.onSurface, maxLines = 1)
+            // Leave the initials behind the artwork for slow loads and missing cached files.
+            if (portrait && lead != null) CardArtwork(lead, null, Modifier.matchParentSize().coverPortrait(), ContentScale.FillBounds) { }
+        }
+        if (colors.isNotEmpty() && !portrait) {
+            ColorPips(colors, Modifier.align(if (compact && !showCards) Alignment.BottomCenter else Alignment.BottomStart).padding(8.dp)
+                .background(scheme.surfaceContainer, LockOnShapes.pill).padding(4.dp),
+                size = when { !compact || colors.size <= 3 -> 18.dp; colors.size == 4 -> 15.dp; else -> 11.dp })
+        }
     }
 }
 

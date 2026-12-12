@@ -101,7 +101,7 @@ class DeckDragTest {
             shot("deck-drag-before")
             // From the Beta box to the Testing folder in the rail, at this size and density.
             val from = Offset(500f, 260f)
-            val to = Offset(150f, 213f)
+            val to = Offset(150f, 468f)
             val held = PointerButtons(isPrimaryPressed = true)
             scene.sendPointerEvent(PointerEventType.Move, from, type = PointerType.Mouse)
             scene.sendPointerEvent(PointerEventType.Press, from, type = PointerType.Mouse, buttons = held, button = PointerButton.Primary)

@@ -52,6 +52,8 @@ kotlin {
     }
     jvm { compilerOptions { jvmTarget = JvmTarget.JVM_17 } }
 
+    applyDefaultHierarchyTemplate()
+
     compilerOptions {
         optIn.addAll("kotlin.uuid.ExperimentalUuidApi", "kotlin.time.ExperimentalTime")
     }
@@ -80,16 +82,16 @@ kotlin {
             implementation("io.coil-kt.coil3:coil-compose:3.4.0")
             implementation("io.coil-kt.coil3:coil-network-ktor3:3.4.0")
         }
-        // Plain HTTPS downloads (catalog updates) use the system trust store, unlike sync.
-        // zxing draws the deck image's share QR code; both platforms already ship it for pairing.
         androidMain.dependencies {
             implementation("androidx.core:core:1.16.0")
             // Back closes the phone editor's More sheet before it leaves the screen.
             implementation("androidx.activity:activity-compose:1.12.4")
-            implementation("io.ktor:ktor-client-okhttp:$ktorVersion")
-            implementation("com.google.zxing:core:3.5.3")
         }
-        jvmMain.dependencies {
+        // Both targets use the same Java APIs, HTTP clients and QR encoder.
+        val jvmSharedMain by creating { dependsOn(commonMain.get()) }
+        jvmMain.get().dependsOn(jvmSharedMain)
+        androidMain.get().dependsOn(jvmSharedMain)
+        jvmSharedMain.dependencies {
             implementation("io.ktor:ktor-client-okhttp:$ktorVersion")
             implementation("com.google.zxing:core:3.5.3")
         }

@@ -50,23 +50,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 
-/** Names used around the app for the outline icons. */
-object Glyphs {
-    val Folder get() = LineIcons.Folder
-    val Paste get() = LineIcons.Paste
-    val Shield get() = LineIcons.Unit
-    val Link get() = LineIcons.Link
-    val Bolt get() = LineIcons.Command
-    val Monitor get() = LineIcons.Desktop
-    val Phone get() = LineIcons.Phone
-    val Filters get() = LineIcons.Filter
-    val Sort get() = LineIcons.Sort
-    val Grid get() = LineIcons.Grid
-    val Rows get() = LineIcons.List
-    val SideCard get() = LineIcons.Side
-    val Undo get() = LineIcons.Undo
-}
-
 /** A deck's state as an outlined tag: Legal with a check, Needs review in red with a warning, Draft plain. */
 @Composable
 fun StateTag(legal: Boolean, review: Boolean = false, modifier: Modifier = Modifier, label: String? = null, icon: Boolean = true, checkShown: () -> Float = { 1f }) {
@@ -161,7 +144,7 @@ fun LegalStamp(legal: Boolean, modifier: Modifier = Modifier) {
 fun DeckStatusLine(legal: Boolean, modifier: Modifier = Modifier, review: Boolean = false, over: Int = 0, extras: List<String> = emptyList()) {
     val scheme = MaterialTheme.colorScheme
     val problem = review || over > 0
-    val ink = when { problem -> scheme.error; legal -> scheme.onSurface; else -> scheme.onSurfaceVariant }
+    val ink = when { problem -> scheme.error; legal -> scheme.primary; else -> scheme.onSurfaceVariant }
     val style = MaterialTheme.typography.labelMedium
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         if (legal && !problem) Icon(LineIcons.Check, contentDescription = null, Modifier.size(14.dp), tint = ink)
@@ -179,9 +162,9 @@ fun DeckStatusLine(legal: Boolean, modifier: Modifier = Modifier, review: Boolea
  * chip or small icon button.
  */
 @Composable
-fun ViewToggle(asCards: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, small: Boolean = false) {
+fun ViewToggle(asCards: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, small: Boolean = false, tall: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
-    val height = if (!desktopControls) 36.dp else if (small) SmallControlSize else ControlSize
+    val height = if (tall && !desktopControls) ControlSize else if (!desktopControls) 36.dp else if (small) SmallControlSize else ControlSize
     val inset = if (desktopControls && !small) 4.dp else 3.dp
     val trackShape = if (desktopControls && small) SmallControlShape else LockOnShapes.button
     val thumbShape = if (!desktopControls) RoundedCornerShape(10.dp) else if (small) RoundedCornerShape(7.dp) else InsetControlShape
@@ -189,7 +172,7 @@ fun ViewToggle(asCards: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier
         listOf(LineIcons.Grid to true, LineIcons.List to false).forEach { (icon, cards) ->
             val on = asCards == cards
             Box(
-                Modifier.fillMaxHeight().width(if (desktopControls && small) 30.dp else 36.dp).clip(thumbShape).background(softThumbFill(on))
+                Modifier.fillMaxHeight().width(if (desktopControls && small) 30.dp else if (tall && !desktopControls) 44.dp else 36.dp).clip(thumbShape).background(softThumbFill(on))
                     .selectable(on, role = Role.RadioButton) { onChange(cards) }.semantics { contentDescription = if (cards) "Show as cards" else "Show as list" },
                 contentAlignment = Alignment.Center,
             ) { Icon(icon, contentDescription = null, Modifier.size(18.dp), tint = softThumbTone(on)) }

@@ -1,68 +1,59 @@
 package app.lockon.ui.decks
-import androidx.compose.ui.draw.rotate
-import app.lockon.ui.components.panelFill
-import app.lockon.ui.components.LocalTopBand
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.height
-import app.lockon.ui.components.LineIcons
-import androidx.compose.animation.animateContentSize
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Icon
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import app.lockon.platform.dayAndTimeLabel
-import app.lockon.ui.components.CostOrb
-import app.lockon.ui.components.Glyphs
-import app.lockon.ui.theme.cardColor
-import app.lockon.ui.components.glassColors
-import app.lockon.ui.components.motion
-import app.lockon.ui.theme.onCardColor
-import app.lockon.ui.theme.LockOnShapes
-import app.lockon.ui.components.rememberPrefetchingListState
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.Alignment
-import androidx.compose.foundation.layout.Box
-import app.lockon.ui.components.VerticalScrollBar
-import app.lockon.ui.components.LocalNavClearance
-import app.lockon.ui.components.GameDialog
-import app.lockon.ui.components.GameButton
-import app.lockon.ui.components.GameButtonStyle
-
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.lockon.data.DeckRepository
 import app.lockon.model.Card
 import app.lockon.model.DeckSection
 import app.lockon.model.DeckSnapshot
 import app.lockon.model.DeckVersion
-import app.lockon.platform.formatTimestamp
+import app.lockon.platform.dayAndTimeLabel
 import app.lockon.rules.DeckDiff
+import app.lockon.ui.components.CardImage
+import app.lockon.ui.components.CostOrb
+import app.lockon.ui.components.GameButton
+import app.lockon.ui.components.GameButtonStyle
+import app.lockon.ui.components.glassColors
+import app.lockon.ui.components.LineIcons
+import app.lockon.ui.components.LocalNavClearance
+import app.lockon.ui.components.LocalTopBand
+import app.lockon.ui.components.motion
+import app.lockon.ui.components.panelFill
+import app.lockon.ui.components.rememberPrefetchingListState
 import app.lockon.ui.components.SectionHeader
+import app.lockon.ui.components.SoftTile
+import app.lockon.ui.components.VerticalScrollBar
+import app.lockon.ui.theme.cardColor
+import app.lockon.ui.theme.LockOnShapes
+import app.lockon.ui.theme.onCardColor
 import app.lockon.ui.theme.TabularNumbers
 
 /**
@@ -86,21 +77,49 @@ fun VersionsPanel(
     // On a phone the versions read as one solid panel, and keeping one stays above the bar under the thumb.
     val phone = LocalTopBand.current.height == 0.dp
     val fill = panelFill()
-    val headChanges = @Composable { versions.firstOrNull()?.let { head -> versions.getOrNull(1)?.let { Changes(it.snapshot, head.snapshot, "", onlyChanges = true) } } }
+    val previous = versions.getOrNull(1)?.snapshot
+    val changes = remember(previous, current) { previous?.let { DeckDiff.cards(it, current) }.orEmpty() }
+    var showAll by remember { mutableStateOf(false) }
     Column(modifier) {
     Box(Modifier.weight(1f).fillMaxWidth()) {
     LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = if (phone) 8.dp else 16.dp, bottom = if (phone) 8.dp else 16.dp + LocalNavClearance.current),
         verticalArrangement = Arrangement.spacedBy(if (phone) 0.dp else 8.dp)) {
-        if (!phone) item(key = "now") {
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(LockOnShapes.tile).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
-                    .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text("Now", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                headChanges()
-                GameButton("Keep as a version", onClick = onKeep, compact = true)
+        item(key = "now") {
+            SoftTile(Modifier.fillMaxWidth(), solid = phone) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Current deck", style = MaterialTheme.typography.titleMedium)
+                        Text("${current.count(DeckSection.MAIN)} main · ${current.count(DeckSection.SIDE)} side", style = MaterialTheme.typography.labelMedium.merge(TabularNumbers), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (!phone) GameButton("Keep as a version", onClick = onKeep, compact = true)
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+                val summary = when {
+                    previous == null -> "Keep a version to compare future edits."
+                    changes.isEmpty() -> "Same cards as version ${versions.size - 1}"
+                    else -> "Changes since version ${versions.size - 1}"
+                }
+                Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                for (change in if (showAll) changes else changes.take(3)) {
+                    val card = cards[change.cardNumber]
+                    val delta = change.after - change.before
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CardImage(card, Modifier.width(32.dp), shadow = false)
+                        Column(Modifier.weight(1f)) {
+                            Text(card?.name ?: change.cardNumber, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            val section = if (change.section == DeckSection.SIDE) "Side deck" else "Main deck"
+                            Text("$section · ${change.before} to ${change.after}", style = MaterialTheme.typography.labelMedium.merge(TabularNumbers), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(if (delta > 0) "+$delta" else "−${-delta}", style = MaterialTheme.typography.titleMedium.merge(TabularNumbers),
+                            color = if (delta > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                    }
+                }
+                if (changes.size > 3) GameButton(if (showAll) "Show fewer" else "Show all ${changes.size} changes",
+                    onClick = { showAll = !showAll }, Modifier.fillMaxWidth(), style = GameButtonStyle.SECONDARY)
             }
+        }
+        if (previous != null) item(key = "history") {
+            SectionHeader("Earlier versions", Modifier.padding(top = 16.dp, bottom = 8.dp), readout = "${versions.size - 1}")
         }
         itemsIndexed(versions.drop(1), key = { _, v -> v.revisionId }) { index, version ->
             val older = versions.getOrNull(index + 2)?.snapshot
@@ -124,7 +143,7 @@ fun VersionsPanel(
                         .padding(horizontal = 12.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(if (fromPhone(version.originDeviceId)) Glyphs.Phone else Glyphs.Monitor, deviceLabel(version.originDeviceId), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(if (fromPhone(version.originDeviceId)) LineIcons.Phone else LineIcons.Desktop, deviceLabel(version.originDeviceId), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     val note = when {
                         older == null -> "Created"
                         older.name != version.snapshot.name -> "Renamed"
@@ -134,7 +153,7 @@ fun VersionsPanel(
                     // it, in words: "50 cards · +1 −1 vs previous" (UX rule C5).
                     Column(Modifier.weight(1f)) {
                         // A stable number, oldest first, so two versions saved the same minute still read apart.
-                        Text("Version ${versions.size - 1 - index} · ${dayAndTimeLabel(version.createdAt)}", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                        Text("Version ${versions.size - 1 - index} · ${dayAndTimeLabel(version.createdAt)}", style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Changes(older, version.snapshot, note)
                     }
                     Icon(LineIcons.Chev, contentDescription = null, Modifier.size(20.dp).rotate(90f * opening), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -149,7 +168,6 @@ fun VersionsPanel(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = LocalNavClearance.current + 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        headChanges()
         GameButton("Keep as a version", onClick = onKeep, Modifier.weight(1f).height(48.dp))
     }
     }
@@ -157,7 +175,7 @@ fun VersionsPanel(
 
 /** A version's main-deck size, and the copies added and taken away since [before], the version under it. */
 @Composable
-private fun Changes(before: DeckSnapshot?, after: DeckSnapshot, note: String, onlyChanges: Boolean = false) {
+private fun Changes(before: DeckSnapshot?, after: DeckSnapshot, note: String) {
     val changes = remember(before, after) { if (before == null) emptyList() else DeckDiff.cards(before, after) }
     val added = changes.sumOf { (it.after - it.before).coerceAtLeast(0) }
     val removed = changes.sumOf { (it.before - it.after).coerceAtLeast(0) }
@@ -165,8 +183,6 @@ private fun Changes(before: DeckSnapshot?, after: DeckSnapshot, note: String, on
     val style = MaterialTheme.typography.labelMedium
     val figures = style.merge(TabularNumbers)
     val count = after.count(DeckSection.MAIN)
-    // Beside Keep as a version, it says something only when the deck has changed since the last one.
-    if (onlyChanges && added == 0 && removed == 0) return
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (note.isNotEmpty()) Text("$note ·", style = style, color = quiet, maxLines = 1)
         Text("$count", style = figures, color = quiet, maxLines = 1)
@@ -203,7 +219,7 @@ private fun Compared(version: DeckVersion, current: DeckSnapshot, cards: Map<Str
             }
         }
         if (changes.isNotEmpty()) Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.CenterEnd) {
-            GameButton("Restore these cards", onClick = onRestore, icon = Glyphs.Undo, compact = true)
+            GameButton("Restore these cards", onClick = onRestore, icon = LineIcons.Undo, compact = true)
         }
     }
 }

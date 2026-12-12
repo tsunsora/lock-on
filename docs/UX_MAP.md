@@ -23,7 +23,7 @@ flowchart LR
     D -->|"Needs review" deck| X[Compare versions]
 
     E -->|card body| CD{{Card details}}
-    E -->|Export| EXP{{Export: List / Image / Print sheet}}
+    E -->|Export| EXP{{Export: List / Image / Mobile QR code}}
     E -->|Versions: older version| VC{{Compare with now, restore cards}}
     E -->|conflict banner| X
     X -->|Keep a version| E
@@ -41,20 +41,20 @@ Rectangles are screens. Hexagons are sheets or dialogs that sit over the current
 ## Screens
 
 ### Decks (top level)
-- **Purpose:** find a deck and start working on it. On the desktop's wide windows this is the **Home** tab, and each open deck has a tab beside it (N6).
-- **Shows:** each deck as a tile with its cover card (the one picked in the editor, else its highest-level Unit, or a card back for an empty deck) on a band in the deck's colours, its name, `n/50` gauge, Legal / Draft / Needs review tag and win/loss record. On desktop the tiles form a grid four or more across; phones keep a row with the cover beside the name, plus the folder.
-- **Folders:** a list beside the decks on desktop (**All decks**, each folder with its count, **No folder**, **New folder**), a chip row on phones. A folder is a filter, not a screen (N2).
+- **Purpose:** find a deck and start working on it. On the desktop's wide windows this is the **Decks** tab, and each open deck has a tab beside it (N6).
+- **Decks** show color initials, name, status and main deck count. Compact phone rows feature the cover illustration. The gallery displays up to three cards with the chosen cover in front. Match results and the last edit appear when space allows. Desktop opens in a gallery when artwork is enabled. Phones open in compact rows. Without artwork, deck initials take the place of the cards. Switch views beside Sort without clearing search or changing folders.
+- **Folders:** a list beside the decks on desktop (**All decks**, **Legal decks**, **Drafts**, each folder with its count, **No folder**, **New folder**), a menu in the heading on phones. The phone library has All, Legal and Drafts tabs. Their counts follow the search. Hold a deck on a phone to show folder drop targets.
   - **New folder** names the folder and can put decks in it in the same step; picking none makes an empty folder. A folder stays, even empty, until it is removed.
-  - **Rename** and **Remove folder** are on the folder: its ⋮ button on hover or a right-click in the desktop list, a right-click on a phone chip, and the **More actions** menu while the folder is open. Removing asks first, says how many decks it holds, then only takes its decks out, with Undo.
+  - **Rename** and **Remove folder** are on the folder: its ⋮ button on hover or a right-click in the desktop list, or the folder menu on a phone while the folder is open. Removing asks first, says how many decks it holds, then only takes its decks out, with Undo.
   - **New deck** inside a folder puts the deck in it.
   - Drag a deck onto a folder, or onto **No folder**, to move it, with Undo. A mouse drags at once; a finger holds the deck first so the list still scrolls. Dropping on **New folder** opens it with that deck ticked.
   - Folders sync with the decks.
 - **Actions:**
-  - Beside search on desktop, a round **+** at the bottom right on phones: **New deck**.
+  - **New deck** sits beside search on desktop and beside the folder name on phones.
   - **New deck** names the deck, picks a folder (or a new one), and starts **Empty** or from **Paste a list**, which reads the list as you type, opens a file, and also takes a Lock On backup. **Back up all decks** is in Settings.
-  - Search decks by name (Ctrl+F on a computer), sort by **Last edited**, **Name** or **Win rate**, and filter by folder and tag.
-  - Each tile's menu: Rename, Move to folder (pick a folder in use, or type a new one), Edit tags, Duplicate (keeps folder and cover, not matches), Export, Delete (with Undo).
-- **Empty state:** explains the three ways to get a deck: create one, import one, or pair a device.
+  - Search by deck name or by any card name or number, including the side deck (Ctrl+F on a computer). Sort by **Last edited**, **Name** or **Win rate**. Pick a folder or a status. **Drafts** includes decks awaiting conflict review.
+  - Each tile's menu: Rename, Move to folder (pick a folder in use, or type a new one), Duplicate (keeps folder and cover, not matches), Export, Delete (with Undo).
+- **Empty state** offers New deck, Paste a list and Get decks from a device. When a catalog is installed, tapping the card preview or Browse opens Cards. The shortcut works with artwork off too.
 
 ### Deck editor (level 2)
 - **Header:**
@@ -64,11 +64,11 @@ Rectangles are screens. Hexagons are sheets or dialogs that sit over the current
 - **Panes:** wide windows show two areas, the card list and a deck panel: the gauge, **Export** and **More** (Edit as text, Card view or List view) above **Deck · Analysis · Test · Matches · Versions** tabs. Phones show them in a bottom bar built around building the deck: **Deck · Add · More**, with Analysis, Test, Matches, Versions, Export and Edit as text under More, which opens them as a two-row grid of tiles just above the bar (Settings › Deck editor can leave any of them out):
   1. **Add cards:** catalog search with filters, as a grid of whole cards (3 across on phones), with the deck count, outline and − / + under each card.
      - **Deck · Side deck** beside the search picks where + and dropped cards go.
-     - Each card shows its in-deck count and − / +, and gets **Max** at the copy limit and **Off-color** when it would add a third color. Adding to the side deck, the counts are side deck copies, and a card already in the deck is tagged **Deck n**.
+     - The phone grid shows each card name and an **Add** button for the first available copy. After the first copy, the button becomes the − / + control with a count. Each card gets **Max** at the copy limit and **Off-color** when it would add a third color. Adding to the side deck, the counts are side deck copies, and a card already in the deck is tagged **Deck n**.
      - **Deck colors** narrows the list to the deck's colors.
      - Sort by number, level, cost or name.
-  2. **Deck:** grouped by type (Units, Pilots, Commands, then Bases), each with a HUD header and count, sorted by level and then cost, with − / + on every row.
-     - On phones a fixed bar above the list holds the level curve (opens Analysis), a chip per section with its count that jumps to it, **List / Cards**, and the first legality problem. An empty deck offers **Add cards**.
+  2. **Deck** groups cards by type, then sorts by level and cost. A fixed row shows each group’s count. Tap a count to jump to that group or the side deck. Switch views here too. Desktop starts with a named list beside the catalog and phones start with whole cards. An explicit view preference in Settings wins on either device.
+     - On phones the first legality problem opens Analysis. An empty deck offers **Add cards**.
      - The **Side deck** comes after the deck, never counted toward size, colors or legality. Each row has **To deck** (moves one copy in) and − / +.
      - Card details have no − / +: copies come and go with − / + in the card list and the deck list. They offer **Move 1 to side deck** or **Move 1 to deck**, depending on where the card already is, and the printings pick the art the deck uses, or the art the next copy added comes in as when the card isn't in the deck yet.
      - In the card list, a card with side deck copies is tagged **Side n**.
@@ -76,8 +76,8 @@ Rectangles are screens. Hexagons are sheets or dialogs that sit over the current
      - Notes go at the end.
   3. **Analysis:**
      - what keeps the deck from being legal, only while something does
-     - **Burst**, **Blockers** and **Links** as three tiles; **Links** opens the Unit–Pilot pairs
-     - **Level** and **Cost** curves
+     - **Burst**, **Blockers** and **Links** as three tiles. The chevron on **Links** opens the units and their compatible pilots.
+     - **Level** and **Cost** curves with the average above the bars. The tallest bars use a stronger slate shade. Empty bins show zero.
      - one bar split by type with a legend, and one split by color
   4. **Test (sample hand):**
      - Shuffle and draw 5, held in a fan, with cards left and the turn above it. The card under the pointer or finger rises out of the fan; a finger can slide along the fan, and letting go opens the raised card.
@@ -86,17 +86,17 @@ Rectangles are screens. Hexagons are sheets or dialogs that sit over the current
      - **Draw** adds one card per turn; the first draw keeps the hand and sets the shields.
      - **New game** shuffles again.
   5. **Matches (win/loss log):**
-     - win rate as a ring, the record, and a bar each for going first and second
+     - The record and win rate sit above the ten most recent results, with the latest at the right. Turn order bars appear when players record who went first.
      - **Log a match:** an optional opponent (picked from earlier opponents or typed), **1st** or **2nd**, a note behind the pencil, then **Win**, **Loss** or **Draw** logs it in one tap
-     - a bar per opponent, then every game, newest first; tapping one shows its time and removes it with Undo
+     - A bar per named opponent, then every game, newest first. Games without an opponent show their number. Tap a game to edit it or remove it with Undo.
      - Matches sync. When a conflict is settled, games logged on every device are kept.
   6. **Versions:**
-     - **Now** on top, with what has changed so far and **Keep as a version**.
+     - **Current deck** shows main and side counts and the first three changes since the last version. Each row shows the card, section and quantity before and after. **Show all** expands longer lists. On phones, **Keep as a version** stays above the bottom bar.
      - Every older version newest first, with its device as an icon, time, card count, cards added and taken away, and **Renamed** or **Created**.
      - Edits join the current version until you choose **Keep as a version**, it syncs, or the deck sits for 30 minutes.
      - Opening a version shows in place what restoring would change, and **Restore these cards** brings them back with Undo. Name, notes, folder and matches stay as they are.
-- **Export dialog:** **List** (copy or save the text list), **Image** (a 2160-pixel-wide picture of the main deck, five cards a row, with its cover, colors, legality, curve, type counts and a QR code holding the list, saved as PNG), and **Print sheet** (a deck registration sheet saved as a web page to print from any browser). On wide windows the preview sits beside the controls and shows the whole image at once (**View: Full width** zooms it to scroll); on phones the dialog fills the screen and the preview takes every row the controls leave.
-- **Leaving:** back or the navigation, which saves first. On the desktop's wide windows there is no back button: click another tab or **Home** (or press Esc) to leave the deck open in its tab, or close the tab.
+- **Export** offers List and Image. List shows card thumbnails, quantities and numbers. Plain text previews the exact text that Copy and Save file use. Both formats share the chosen order within card types. Image saves a 2160-pixel-wide PNG of the main deck with five cards per row. View full size opens the image for zooming. Phones also offer QR code for sharing the deck list.
+- **Leaving:** back or the navigation, which saves first. On the desktop's wide windows there is no back button: click another tab or **Decks** (or press Esc) to leave the deck open in its tab, or close the tab.
 
 ### Compare versions (level 2)
 - **Purpose:** settle a deck that was edited on two devices before they synced.
@@ -105,7 +105,7 @@ Rectangles are screens. Hexagons are sheets or dialogs that sit over the current
 
 ### Cards (top level)
 - **Purpose:** browse and learn cards outside any deck.
-- **Shows:** a search field with the card count, then one chip row (results, Filters, Sort, Grid/List, colors, types), as a gallery of whole cards or a list. On desktop, tapping a card opens its details in a side panel; on phones, in a dialog.
+- **Shows:** a search field with the card count, then one chip row (results, Filters, Sort, Grid/List, colors, types), as a gallery of whole cards or a list. On desktop, the **Tokens** menu collects the token and EX filters. Tapping a card opens its details in a side panel on desktop and a dialog on phones.
 - **Card details:** artwork when the catalog has it (tap a printing to switch art), type and stats, corrected text, traits, zones, link, and printings.
 - The catalog is managed from **Settings → Card database**, not from here, so the header has no actions.
 
@@ -121,14 +121,14 @@ Rectangles are screens. Hexagons are sheets or dialogs that sit over the current
 Two pages: **Sync devices** (first) and **Send decks**.
 - **Sync devices** (both devices):
   - this device's name with a slowly turning beacon: it can be found on the same Wi-Fi
-  - **Your devices:** paired devices, each with last sync or the last error, a live line while it keeps merging (*Merging automatically* or *Waiting for the desktop*), and **Sync**. A running sync shows a bar and *Making this phone match Desk…*; then *This phone now matches Desk: 2 decks added, 1 deck removed, settings.* in gold with **OK**, or why it failed.
+  - **Paired devices** shows the last sync or error for each device. With one device, Sync now opens its options. With multiple devices, use Sync on the intended row. Active transfers show progress and the result.
   - **Sync** opens *Sync with Desk*: **Make this phone match Desk** (first, tinted), **Make Desk match this phone**, then under *Or keep both* **Merge both ways**. On a phone, a **Keep merging** switch per desktop (off for a newly paired one, so it can be matched first). **Forget device** is here too.
   - Either match asks *Replace everything on Desk?*, naming what is replaced and that decks only there are removed, with **Replace** or **Cancel** (C2).
   - **Nearby:** devices not paired yet, each *Tap to pair and sync*; once paired, the choice above opens by itself. A desktop shows *Waiting for Pixel to accept pairing…* with **Cancel** while it waits.
-  - **+** opens other ways to connect: the desktop's QR code, address, port and pairing code, or on a phone **Scan QR code** and address entry.
+  - On desktop, **Show QR code and address** opens the connection details. On phones with a scanner, **Scan QR code** opens it directly. **Enter address** opens the manual form.
   - A sync started on the desktop waits for the phone (*Waiting for Pixel… Open Lock On on it.*, with **Cancel**). A phone asked to match the desktop shows *Make this phone match Desk?* with **Replace** or **Not now**; other requests run without asking.
 - **Send decks** (both devices), LocalSend-style:
-  - **Choose decks** opens a checklist of decks. The chosen names show on the card, with **Change**.
+  - **Choose decks** opens a checklist. The selection shows a count and a Clear action. On phones, chosen decks scroll horizontally. A single folder has its own shortcut. With multiple folders, **Folders** lists each one and its count. If a selection exceeds 50 decks, the checklist lets you decide which decks to leave out.
   - Every Lock On device nearby is listed, paired or not (phones on a computer, computers on a phone), each with **Send**.
   - While the other device decides, the row reads *Waiting for Pixel to accept…* with **Cancel**. Then it reads *Pixel saved 2 decks.*, *Pixel declined.*, or why it failed.
   - The receiver sees *"Desk wants to send you 2 decks"*, listing each deck and its main deck count, with **Accept** or **Decline**. Accepted decks are added as new decks with their cards, notes, tags and cover. Folders and match logs stay with the sender.
@@ -137,7 +137,7 @@ Two pages: **Sync devices** (first) and **Send decks**.
 
 ### Settings (top level, beside Sync)
 - **Purpose:** this device's preferences. Merging leaves them alone; making this device match another copies that device's over.
-- **Layout:** each group is a card of rows: the setting's name on the left, its control at the end. Choices of a few options are sliding segmented controls. Wide windows show two centred columns; phones stack the groups and put segmented choices under their names.
+- **Layout** groups settings under General, Appearance, Deck editor, and Data & updates. Use the left sidebar on desktop or the General, Theme, Editor and Data tabs on phones. Each group keeps related controls together.
 - **General:** **Open on** (Decks · Cards · Last screen), **Device name** with **Rename** (used from the next launch), **Welcome tour** with **Show again**.
 - **Appearance:** **Theme** (System · Sky · Twilight), **Material You colors** (on by default: a full Material 3 scheme from the wallpaper or the system accent, UX rule V3a), **Theme color** (Lock On's own Sky and Twilight, ready-made colours or a hex colour, while Material You colors aren't in use; Material's baseline purple by default), **Color style** (Tonal spot · Neutral · Vibrant · Expressive, while Material You colors are in use), **Pure black** (the dark theme's ground in black; hidden while the theme is Sky), **Interface size** (Small · Default · Large · Larger, scaling everything together), **Animations** (System · Reduced · Full), **Show card artwork**.
 - **Deck editor:** on phones and in narrow windows, **Bar order** and **In the More menu** (a grid of the sections, at least one stays); always the *Deck colors only* switch; in wide windows, **Reset** for the divider between cards and deck.

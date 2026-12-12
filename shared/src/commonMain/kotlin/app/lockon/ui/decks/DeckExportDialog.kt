@@ -1,5 +1,4 @@
 package app.lockon.ui.decks
-import app.lockon.ui.components.Reveal
 import app.lockon.ui.components.FadeSwap
 import app.lockon.ui.components.LineIcons
 import app.lockon.ui.components.rememberArrival
@@ -27,11 +26,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.sp
 import app.lockon.ui.theme.LockOnShapes
-import app.lockon.ui.components.Gold
 import app.lockon.ui.components.glass
 import app.lockon.ui.components.SkyBackground
-import app.lockon.ui.components.PillTabs
-import app.lockon.ui.components.Glyphs
 import app.lockon.ui.components.GameButton
 import app.lockon.ui.components.GameButtonStyle
 import app.lockon.ui.components.GameMenuItem
@@ -54,23 +50,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.delay
-
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import app.lockon.ui.components.Motion
 import app.lockon.ui.components.glassFrame
 import app.lockon.ui.components.isTwilight
-import app.lockon.ui.components.motion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -85,12 +77,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import app.lockon.ui.components.GameToastHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -154,7 +142,6 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -249,10 +236,11 @@ private fun DeckExport(
     var viewing by remember { mutableStateOf(false) }
     // Where the preview is, so the large view grows out of it and shrinks back into it.
     val viewSource = remember { ViewSource() }
-    val text = remember(deck, cards, order) { DeckListFormat.export(deck, cards, order) }
-    // What the QR tab's code carries, the same as the code on the image.
-    val qrText = remember(deck, cards) { deckQrText(deck, cards) }
-    val qr = remember(qrText, qrTab) { if (qrTab) deckQr(qrText) else null }
+    // The cards view doesn't need formatted text. Image, zoom and QR share one encoding
+    // per deck even while the user changes the sort order or switches formats.
+    val text by remember(deck, cards, order) { lazy { DeckListFormat.export(deck, cards, order) } }
+    val qrText by remember(deck, cards) { lazy { deckQrText(deck, cards) } }
+    val qr by remember(deck, cards) { lazy { deckQr(qrText) } }
     val baseName = deck.name.filter { it.isLetterOrDigit() || it in " -_" }.trim().ifBlank { "deck" }
     val clipboard = LocalClipboardManager.current
     val layer = rememberGraphicsLayer()
@@ -267,14 +255,18 @@ private fun DeckExport(
         }
     }
 
-    val header = @Composable {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(deck.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(end = 12.dp))
+    var plainText by rememberSaveable { mutableStateOf(false) }
+    val header = @Composable { wide: Boolean ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (wide) Icon(LineIcons.Export, null, Modifier.size(24.dp), tint = scheme.primary)
+            Column(Modifier.weight(1f)) {
+                if (wide) Text("Export deck", style = MaterialTheme.typography.labelMedium, color = scheme.primary)
+                Text(deck.name, style = if (wide) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
             if (onDismiss != null) GameButton("Close", onClick = onDismiss, style = GameButtonStyle.SECONDARY, compact = true)
         }
     }
-    val tabs = @Composable { PillTabs(formats, tab, { tab = it }, fill = true, soft = true) }
     val orderChips = @Composable {
         ExportOrder.entries.forEach { option ->
             PillChip(selected = order == option, onClick = { order = option }, label = { Text(option.label) })
@@ -289,7 +281,7 @@ private fun DeckExport(
         }
     }
     // Phones confirm a copy in the button itself, so the phone layout doesn't add a toast of its own.
-    var copied by remember { mutableStateOf(false) }
+    var copied by remember(tab, order, deck, cards) { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(1600); copied = false } }
     // Encoding takes seconds, so the button says so, and a second tap can't start another.
     var saving by remember { mutableStateOf(false) }
@@ -333,7 +325,7 @@ private fun DeckExport(
                             else if (files.saveBytes("$baseName.png", "image/png", png)) toast("Deck image saved")
                         } finally { saving = false }
                     }
-                }, Modifier.weight(1f), enabled = !saving, icon = LineIcons.Save)
+                }, Modifier.weight(1f), enabled = !saving, icon = LineIcons.Download)
             }
         }
     }
@@ -345,25 +337,35 @@ private fun DeckExport(
             // The orders fold into one chip, like the card list's Colors and Type on phones (UX rule N4),
             // so none is cut off and the preview keeps the row.
             // The QR's list always goes by card number, so it has no order to pick.
-            if (tab != 2) MenuChip(selected = false, label = { Text("Order: ${order.label}") }) { close ->
-                ExportOrder.entries.forEach { option ->
-                    GameMenuItem(option.label, onClick = { order = option; close() }, selected = order == option)
+            if (tab != 2) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) {
+                    MenuChip(selected = false, label = { Text("Sort by ${order.label.lowercase()}") }) { close ->
+                        ExportOrder.entries.forEach { option ->
+                            GameMenuItem(option.label, onClick = { order = option; close() }, selected = order == option)
+                        }
+                    }
                 }
+                if (tab == 0) PillChip(selected = plainText, onClick = { plainText = !plainText },
+                    label = { Text("Plain text") }, leadingIcon = { Icon(LineIcons.Text, null, Modifier.size(16.dp)) })
+                else PillChip(selected = false, onClick = { viewing = true },
+                    label = { Text("Full size") }, leadingIcon = { Icon(LineIcons.Expand, null, Modifier.size(16.dp)) })
             }
             // Switching formats slides the preview the way the switch's pill went.
             SlidingPages(tab, Modifier.weight(1f).fillMaxWidth()) { page ->
                 val glassPane = Modifier.fillMaxSize().glass(LockOnShapes.tile)
-                if (page == 0) DeckListPreview(deck, cards, order, glassPane)
+                if (page == 0 && plainText) listText(glassPane)
+                else if (page == 0) DeckListPreview(deck, cards, order, glassPane)
                 else if (page == 2) QrPage(qr, glassPane)
-                else Box(glassPane.clip(LockOnShapes.tile)) {
-                    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                else BoxWithConstraints(glassPane.clip(LockOnShapes.tile)) {
+                    // Center a short image and let a tall one scroll from its first row.
+                    val viewport = maxHeight
+                    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = viewport),
+                        contentAlignment = Alignment.Center) {
                         CaptureAtFixedWidth(layer, Modifier.viewSource(viewSource).holdToView { viewing = true }) {
-                            DeckImage(deck, cards, ruleset, order)
+                            DeckImage(deck, cards, ruleset, order, qr)
                         }
                     }
-                    // Holding the image opens it too; this shows that it opens.
-                    GlassIconButton(LineIcons.Expand, "View full size", onClick = { viewing = true },
-                        Modifier.align(Alignment.BottomEnd).padding(12.dp))
                 }
             }
             buttons(true)
@@ -376,7 +378,7 @@ private fun DeckExport(
             phone(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp + LocalNavClearance.current))
             GameToastHost(toasts, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp + LocalNavClearance.current))
             // Over the whole window, so the deck's banner and the editor's bar don't sit on it.
-            ZoomView(viewing, viewSource, onClose = { viewing = false }, overWindow = true) { DeckImage(deck, cards, ruleset, order) }
+            ZoomView(viewing, viewSource, onClose = { viewing = false }, overWindow = true) { DeckImage(deck, cards, ruleset, order, qr) }
         }
         return
     }
@@ -399,52 +401,61 @@ private fun DeckExport(
                 if (wide) {
                     // The deck's name across the top, then the preview at full height on the left and
                     // the controls in a column on the right, with the save buttons at its foot.
-                    val controlsWidth = 300.dp
+                    val controlsWidth = (maxWidth * 0.32f).coerceIn(256.dp, 320.dp)
                     val previewMax = (maxWidth - 48.dp - 44.dp - 24.dp - controlsWidth).coerceAtLeast(240.dp)
                     // Every tab's preview gets the same box, so switching tabs never resizes the dialog.
-                    val previewWidth = minOf(440.dp, previewMax)
+                    val previewWidth = minOf(IMAGE_WIDTH, previewMax)
                     val previewBox = Modifier.width(previewWidth).fillMaxHeight()
-                    // Tall windows don't stretch it: a deck list fits well within this, and the panes scroll.
-                    val height = minOf(maxHeight - 48.dp, 640.dp)
+                    val height = minOf(maxHeight - 48.dp, 760.dp)
                     Column(Modifier.width(previewWidth + 24.dp + controlsWidth + 44.dp).height(height).padding(start = 24.dp, end = 20.dp, top = 12.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Text("Export", Modifier.align(Alignment.CenterStart), style = MaterialTheme.typography.titleLarge)
-                            PillTabs(formats, tab, { tab = it }, Modifier.width(IntrinsicSize.Max), soft = true, icons = listOf(LineIcons.Text, LineIcons.Image, LineIcons.Qr).take(formats.size))
-                        }
+                        header(true)
                         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                             FadeSwap(tab, contentAlignment = Alignment.TopCenter) { page ->
-                                if (page == 0) listText(pane.then(previewBox))
+                                if (page == 0 && plainText) listText(pane.then(previewBox))
+                                else if (page == 0) DeckListPreview(deck, cards, order, pane.then(previewBox))
                                 else if (page == 2) QrPage(qr, pane.then(previewBox))
-                                else Box(previewBox, contentAlignment = Alignment.TopCenter) {
+                                else Box(pane.then(previewBox), contentAlignment = Alignment.Center) {
                                     // The whole picture in view at once, as it will be saved; a short hold shows it large.
                                     CaptureAtFixedWidth(
                                         layer,
                                         Modifier.clip(LockOnShapes.tile).viewSource(viewSource).holdToView { viewing = true },
                                         fit = true,
-                                    ) { DeckImage(deck, cards, ruleset, order) }
+                                    ) { DeckImage(deck, cards, ruleset, order, qr) }
                                 }
                             }
                             Column(Modifier.width(controlsWidth).fillMaxHeight().padding(end = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Reveal(tab != 2) { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    SectionHeader("Order")
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        orderChips()
+                                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        SectionHeader("Format")
+                                        PillSegmented(formats, tab, { tab = it }, Modifier.fillMaxWidth())
                                     }
-                                } }
-                                Spacer(Modifier.height(8.dp))
-                                FadeSwap(tab == 0, Modifier.fillMaxWidth()) { listing ->
-                                    if (listing) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        GameButton("Save file", onClick = {
-                                            state.appScope.launch { if (files.saveText("$baseName.txt", "text/plain", text)) toast("Deck list saved") }
-                                        }, Modifier.fillMaxWidth(), icon = LineIcons.Save)
-                                        GameButton("Copy", onClick = {
-                                            clipboard.setText(AnnotatedString(text))
-                                            toast("Deck list copied")
-                                        }, Modifier.fillMaxWidth(), style = GameButtonStyle.SECONDARY, icon = LineIcons.Copy)
-                                    } else Box(Modifier.fillMaxWidth().height(44.dp)) { buttons(false) }
+                                    if (tab != 2) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        SectionHeader("Sort within each type")
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            orderChips()
+                                        }
+                                    }
+                                    if (tab == 0) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            SectionHeader("Preview")
+                                            PillSegmented(listOf("Cards", "Plain text"), if (plainText) 1 else 0, { plainText = it == 1 }, Modifier.fillMaxWidth())
+                                        }
+                                    } else if (tab == 1) {
+                                        GameButton("View full size", onClick = { viewing = true }, Modifier.fillMaxWidth(),
+                                            icon = LineIcons.Expand, style = GameButtonStyle.SECONDARY)
+                                    }
                                 }
-                                if (onDismiss != null) GameButton("Close", onClick = onDismiss, Modifier.fillMaxWidth(), style = GameButtonStyle.SECONDARY)
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    val suffix = when (tab) { 0 -> ".txt"; 1 -> ".png"; else -> " QR.png" }
+                                    Text(baseName + suffix, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(when (tab) {
+                                        0 -> "Plain text with all deck sections"
+                                        1 -> if (qr != null) "Main deck with QR code · $IMAGE_WIDTH_PX px wide" else "Main deck · $IMAGE_WIDTH_PX px wide"
+                                        else -> "Main and resource decks"
+                                    }, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                                }
+                                buttons(false)
                             }
                         }
                     }
@@ -452,14 +463,14 @@ private fun DeckExport(
                     // The sky behind the sheet, as on the editor's Export page, so the preview's glass reads.
                     SkyBackground(Modifier.fillMaxSize()) {
                         Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            header()
+                            header(false)
                             phone(Modifier.weight(1f).padding(end = 8.dp))
                         }
                     }
                 }
             }
             GameToastHost(toasts, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
-            ZoomView(viewing, viewSource, onClose = { viewing = false }) { DeckImage(deck, cards, ruleset, order) }
+            ZoomView(viewing, viewSource, onClose = { viewing = false }) { DeckImage(deck, cards, ruleset, order, qr) }
         }
     }
 }
@@ -496,7 +507,7 @@ private fun Modifier.holdToView(onView: () -> Unit): Modifier = composed {
 }
 
 /**
- * The phone's List preview: the same list as the saved text, set like the rest of the app. Sections
+ * The list preview follows the saved text order on both platforms. Sections
  * get headers with their counts, and each card its count in a teal pill, its name and its number.
  * Rows deal in when it opens or the order changes, so a new order is seen to land. It stays selectable.
  */
@@ -506,39 +517,53 @@ private fun DeckListPreview(deck: DeckSnapshot, cards: Map<String, Card>, order:
     // Rows past the first screenful start together, so a long list still lands quickly.
     var row = 0
     fun next() = minOf(row++, 14)
-    SelectionContainer(modifier) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)) {
-            for (section in DeckSection.entries) {
-                val entries = deck.entries.filter { it.section == section }
-                if (entries.isEmpty()) continue
-                SectionHeader(
-                    section.label, Modifier.padding(top = if (row == 0) 0.dp else 16.dp, bottom = 4.dp).dealIn(order, next()),
-                    readout = "${entries.sumOf { it.quantity }}",
-                )
-                for ((label, group) in order.groups(entries, cards)) {
-                    // The main deck is long, so its types get a quiet line each, as in the saved text.
-                    if (section == DeckSection.MAIN) Text(
-                        "$label · ${group.sumOf { it.quantity }}", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 2.dp, top = 8.dp, bottom = 2.dp).dealIn(order, next()),
+    BoxWithConstraints(modifier) {
+        val stackNumber = maxWidth < 320.dp
+        val scroll = rememberScrollState()
+        SelectionContainer {
+            Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)) {
+                for (section in DeckSection.entries) {
+                    val entries = deck.entries.filter { it.section == section }
+                    if (entries.isEmpty()) continue
+                    SectionHeader(
+                        section.label, Modifier.padding(top = if (row == 0) 0.dp else 16.dp, bottom = 4.dp).dealIn(order, next()),
+                        readout = "${entries.sumOf { it.quantity }}",
                     )
-                    group.forEach { entry -> DeckListRow(entry, cards[entry.cardNumber], Modifier.dealIn(order, next())) }
+                    for ((label, group) in order.groups(entries, cards)) {
+                        // The main deck is long, so its types get a quiet line each, as in the saved text.
+                        if (section == DeckSection.MAIN) Text(
+                            "$label · ${group.sumOf { it.quantity }}", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 2.dp, top = 8.dp, bottom = 2.dp).dealIn(order, next()),
+                        )
+                        group.forEach { entry -> DeckListRow(entry, cards[entry.cardNumber], stackNumber, Modifier.dealIn(order, next())) }
+                    }
                 }
             }
         }
+        app.lockon.ui.components.VerticalScrollBar(scroll, Modifier.align(Alignment.TopEnd))
     }
 }
 
 @Composable
-private fun DeckListRow(entry: DeckEntry, card: Card?, modifier: Modifier = Modifier) {
+private fun DeckListRow(entry: DeckEntry, card: Card?, stackNumber: Boolean, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     Row(modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             "${entry.quantity}", style = MaterialTheme.typography.labelLarge.merge(TabularNumbers), color = scheme.primary, textAlign = TextAlign.Center,
             modifier = Modifier.widthIn(min = 32.dp).clip(LockOnShapes.button).background(scheme.primary.copy(alpha = 0.14f)).padding(horizontal = 8.dp, vertical = 2.dp),
         )
-        Text(card?.name ?: entry.cardNumber, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        if (card != null) Text(entry.cardNumber, style = MaterialTheme.typography.labelSmall.merge(TabularNumbers), color = scheme.onSurfaceVariant)
+        if (card != null && LocalArtwork.current.urlFor(card.cardNumber, entry.printingId) != null) {
+            CardImage(card, Modifier.width(24.dp), entry.printingId, shadow = false)
+        }
+        val number: @Composable () -> Unit = {
+            if (card != null) Text(entry.cardNumber, style = MaterialTheme.typography.labelSmall.merge(TabularNumbers), color = scheme.onSurfaceVariant)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(card?.name ?: entry.cardNumber, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (stackNumber) number()
+        }
+        if (!stackNumber) number()
     }
 }
 
@@ -790,14 +815,14 @@ private fun CaptureAtFixedWidth(layer: GraphicsLayer, modifier: Modifier = Modif
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DeckImage(deck: DeckSnapshot, cards: Map<String, Card>, ruleset: Ruleset, order: ExportOrder) {
+private fun DeckImage(deck: DeckSnapshot, cards: Map<String, Card>, ruleset: Ruleset, order: ExportOrder, qr: QrMatrix?) {
     val scheme = MaterialTheme.colorScheme
     val legal = remember(deck, cards, ruleset) { DeckValidator.validate(deck, cards, ruleset).isLegal }
-    val main = deck.entries.filter { it.section == DeckSection.MAIN }
-    val count = main.sumOf { it.quantity }
-    val colors = main.flatMap { cards[it.cardNumber]?.colors.orEmpty() }.toSet()
+    val main = remember(deck) { deck.entries.filter { it.section == DeckSection.MAIN } }
+    val count = remember(main) { main.sumOf { it.quantity } }
+    val colors = remember(main, cards) { main.flatMap { cards[it.cardNumber]?.colors.orEmpty() }.toSet() }
+    val rows = remember(main, cards, order) { order.groups(main, cards).flatMap { it.second }.chunked(CARDS_PER_ROW) }
     val stats = remember(deck, cards) { DeckAnalysis.stats(deck, cards) }
-    val qr = remember(deck, cards) { deckQr(deckQrText(deck, cards)) }
     // The same sky and glass as the app, so a shared deck looks like Lock On (UX rule V1).
     SkyBackground(Modifier.width(IMAGE_WIDTH)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -825,7 +850,7 @@ private fun DeckImage(deck: DeckSnapshot, cards: Map<String, Card>, ruleset: Rul
             // The count is in the header, so the grid needs no title row of its own.
             Column(Modifier.fillMaxWidth().glass().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 // One continuous grid: the groups keep their order but get no headings, so no row is left half empty.
-                order.groups(main, cards).flatMap { (_, group) -> group }.chunked(CARDS_PER_ROW).forEach { row ->
+                rows.forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         row.forEach { entry ->
                             // The count sits near the top-right corner, just under the card's number and rarity, so
@@ -934,7 +959,7 @@ private fun QrPage(qr: QrMatrix?, modifier: Modifier = Modifier) {
             if (qr != null) {
                 QrCodeView(qr, Modifier.size(side))
                 Text(
-                    "Scan with a phone camera to get the deck list, then paste it into Decks › ⋮ › Import.",
+                    "Scan to copy the list. In Decks, choose New deck, then Paste a list.",
                     style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center,
                     modifier = Modifier.widthIn(max = 360.dp),
                 )

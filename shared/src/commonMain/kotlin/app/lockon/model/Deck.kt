@@ -55,10 +55,10 @@ data class DeckSnapshot(
     /** True for the synced deletion record that keeps an older device from restoring the deck. */
     val deleted: Boolean = false,
 ) {
-    fun count(section: DeckSection): Int = entries.filter { it.section == section }.sumOf { it.quantity }
+    fun count(section: DeckSection): Int = entries.sumOf { if (it.section == section) it.quantity else 0 }
 
     fun quantityOf(cardNumber: String, section: DeckSection): Int =
-        entries.filter { it.cardNumber == cardNumber && it.section == section }.sumOf { it.quantity }
+        entries.sumOf { if (it.cardNumber == cardNumber && it.section == section) it.quantity else 0 }
 
     /** Sets the total for a card in a section, keeping its preferred printing. Zero removes it. */
     fun withQuantity(cardNumber: String, section: DeckSection, quantity: Int, printingId: String? = null): DeckSnapshot {

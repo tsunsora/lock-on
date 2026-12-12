@@ -1,9 +1,12 @@
 package app.lockon.data.db
 
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Relation
+import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
@@ -40,13 +43,15 @@ interface MetaDao {
     suspend fun put(entry: MetaEntity)
 }
 
+data class DeckWithEntries(
+    @Embedded val deck: DeckEntity,
+    @Relation(parentColumn = "deckId", entityColumn = "deckId") val entries: List<DeckEntryEntity>,
+)
+
 @Dao
 interface DeckDao {
     @Query("SELECT * FROM decks WHERE deleted = 0 ORDER BY updatedAt DESC")
     fun observeDecks(): Flow<List<DeckEntity>>
-
-    @Query("SELECT * FROM decks WHERE deckId = :deckId")
-    fun observeDeck(deckId: String): Flow<DeckEntity?>
 
     @Query("SELECT * FROM decks WHERE deckId = :deckId")
     suspend fun deck(deckId: String): DeckEntity?
@@ -57,8 +62,9 @@ interface DeckDao {
     @Query("SELECT DISTINCT folder FROM decks WHERE deleted = 0 AND folder IS NOT NULL")
     suspend fun folders(): List<String>
 
-    @Query("SELECT * FROM deck_entries")
-    fun observeAllEntries(): Flow<List<DeckEntryEntity>>
+    @Transaction
+    @Query("SELECT * FROM decks WHERE deleted = 0 ORDER BY updatedAt DESC")
+    fun observeLibrary(): Flow<List<DeckWithEntries>>
 
     @Upsert
     suspend fun upsert(deck: DeckEntity)
@@ -114,13 +120,7 @@ interface RevisionDao {
     suspend fun discardParents(revisionId: String)
 
     @Query("SELECT COALESCE(MAX(seq), 0) FROM revisions")
-    suspend fun maxSeq(): Long
-
-    @Query("SELECT COALESCE(MAX(seq), 0) FROM revisions")
     fun observeMaxSeq(): Flow<Long>
-
-    @Query("SELECT COUNT(*) FROM revisions WHERE seq > :after AND (receivedFrom IS NULL OR receivedFrom != :peer)")
-    fun observePendingFor(peer: String, after: Long): Flow<Int>
 }
 
 @Dao

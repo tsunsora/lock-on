@@ -2,6 +2,7 @@ package app.lockon.data
 
 import app.lockon.data.db.DeckEntity
 import app.lockon.data.db.DeckEntryEntity
+import app.lockon.data.db.DeckWithEntries
 import app.lockon.data.db.LockOnDatabase
 import app.lockon.data.db.MetaEntity
 import app.lockon.data.db.RevisionEntity
@@ -26,12 +27,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.runningReduce
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
@@ -53,26 +53,27 @@ class DeckRepository(
     private val revisions = db.revisionDao()
     private val meta = db.metaDao()
 
-    val decks: Flow<List<DeckSummary>> =
-        combine(decksDao.observeDecks(), decksDao.observeAllEntries()) { decks, entries ->
-            val byDeck = entries.groupBy { it.deckId }
-            decks.map { it.toSummary(byDeck[it.deckId].orEmpty()) }
+    private class CachedDeck(val row: DeckWithEntries, val summary: DeckSummary)
+
+    // Read both tables in one transaction so a save never pairs new metadata with old entries.
+    // Keep only the last emission per collector. Unchanged decks skip JSON decoding and sorting.
+    val decks: Flow<List<DeckSummary>> = flow {
+        var previous = emptyMap<String, CachedDeck>()
+        decksDao.observeLibrary().collect { rows ->
+            previous = rows.associateBy({ it.deck.deckId }) { row ->
+                previous[row.deck.deckId]?.takeIf { it.row == row }
+                    ?: CachedDeck(row, row.deck.toSummary(row.entries))
+            }
+            emit(previous.values.map { it.summary })
         }
+    }
 
     /**
      * [decks] for screens: one read per change shared by every screen, decoded off the main thread.
      * It can trail a write by a moment, so code that reads straight after writing uses [decks].
      */
     val liveDecks: SharedFlow<List<DeckSummary>> =
-        // A save writes both tables, so the combine emits the same list twice; the copy is dropped here,
-        // off the main thread, instead of in every screen collecting it.
         decks.distinctUntilChanged()
-            // Every read builds each deck anew. A deck that didn't change keeps the object it was, so a
-            // screen can tell at a glance which decks a save left alone and not draw them again.
-            .runningReduce { before, now ->
-                val known = before.associateBy { it.deckId }
-                now.map { deck -> known[deck.deckId]?.takeIf { it == deck } ?: deck }
-            }
             .shareIn(CoroutineScope(SupervisorJob() + Dispatchers.Default), SharingStarted.WhileSubscribed(5_000), replay = 1)
 
     /** One deck from [liveDecks]; it emits only when that deck changes. */

@@ -79,7 +79,6 @@ class CatalogRepository(private val db: LockOnDatabase, private val now: () -> L
     private val _rulesets = MutableStateFlow<List<Ruleset>>(emptyList())
     private val _ruleset = MutableStateFlow(FALLBACK_RULESET)
     private val _info = MutableStateFlow<CatalogInfo?>(null)
-    private val _catalogName = MutableStateFlow("")
     private val _showArtwork = MutableStateFlow(true)
     private val _updateAvailable = MutableStateFlow<String?>(null)
     private var bundledRulesetsJson = ""
@@ -89,7 +88,6 @@ class CatalogRepository(private val db: LockOnDatabase, private val now: () -> L
     val rulesets: StateFlow<List<Ruleset>> = _rulesets.asStateFlow()
     val ruleset: StateFlow<Ruleset> = _ruleset.asStateFlow()
     val info: StateFlow<CatalogInfo?> = _info.asStateFlow()
-    val catalogName: StateFlow<String> = _catalogName.asStateFlow()
     /** Set when a background check found a newer card database; shown quietly in the Cards tab. */
     val updateAvailable: StateFlow<String?> = _updateAvailable.asStateFlow()
 
@@ -119,7 +117,7 @@ class CatalogRepository(private val db: LockOnDatabase, private val now: () -> L
             val bundled = check(bundledCatalogJson).file
             // No origin means a first launch or an install from before catalog metadata existed.
             if (origin == null || meta.get(KEY_CATALOG) != "${bundled.catalogId}@${bundled.version}") {
-                install(bundled, CatalogOrigin.BUNDLED, null)
+                return install(bundled, CatalogOrigin.BUNDLED, null) // install already refreshes the catalog.
             }
         }
         refresh()
@@ -247,7 +245,6 @@ class CatalogRepository(private val db: LockOnDatabase, private val now: () -> L
             cardCount = _cards.value.size,
         )
         _info.value = info
-        _catalogName.value = info.name
         _updateAvailable.value = null
         _showArtwork.value = meta.get(KEY_SHOW_ARTWORK) != "false"
 

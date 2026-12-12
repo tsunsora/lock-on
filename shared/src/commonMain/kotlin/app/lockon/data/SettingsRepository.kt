@@ -66,7 +66,10 @@ enum class EditorMoreItem(val label: String, val tab: Int) {
  * This device's preferences. Merging leaves them alone, so a phone and a computer can each look the
  * way their owner likes; making one device match another copies them over with everything else.
  */
-class SettingsRepository(private val meta: MetaDao) {
+class SettingsRepository(
+    private val meta: MetaDao,
+    private val defaultDeckAsCards: Boolean = app.lockon.platform.isMobile,
+) {
     private val _theme = MutableStateFlow(ThemeChoice.SYSTEM)
     private val _motion = MutableStateFlow(MotionChoice.SYSTEM)
     private val _start = MutableStateFlow(StartChoice.DECKS)
@@ -80,7 +83,7 @@ class SettingsRepository(private val meta: MetaDao) {
     private val _editorBar = MutableStateFlow(EditorBarOrder.DECK_ADD_MORE)
     private val _moreHidden = MutableStateFlow<Set<EditorMoreItem>>(emptySet())
     private val _cardSort = MutableStateFlow(CardSort.NUMBER)
-    private val _deckAsCards = MutableStateFlow(true)
+    private val _deckAsCards = MutableStateFlow(defaultDeckAsCards)
     private val _systemColors = MutableStateFlow(true)
     private val _colorStyle = MutableStateFlow(ColorStyle.TONAL_SPOT)
     private val _pureBlack = MutableStateFlow(false)
@@ -149,7 +152,7 @@ class SettingsRepository(private val meta: MetaDao) {
         _editorSplit.value = meta.get(KEY_EDITOR_SPLIT)?.toFloatOrNull()
         _editorBar.value = enumOr(meta.get(KEY_EDITOR_BAR), EditorBarOrder.DECK_ADD_MORE)
         _cardSort.value = enumOr(meta.get(KEY_CARD_SORT), CardSort.NUMBER)
-        _deckAsCards.value = meta.get(KEY_DECK_AS_CARDS) != "false"
+        _deckAsCards.value = meta.get(KEY_DECK_AS_CARDS)?.toBooleanStrictOrNull() ?: defaultDeckAsCards
         _systemColors.value = meta.get(KEY_SYSTEM_COLORS) != "false"
         _colorStyle.value = enumOr(meta.get(KEY_COLOR_STYLE), ColorStyle.TONAL_SPOT)
         _pureBlack.value = meta.get(KEY_PURE_BLACK) == "true"

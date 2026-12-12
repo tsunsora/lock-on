@@ -28,7 +28,6 @@ import app.lockon.ui.components.GlassIconButton
 import app.lockon.ui.components.PlainIconButton
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import app.lockon.rules.DeckAnalysis
 import app.lockon.ui.components.FloatingPillNav
 import app.lockon.ui.components.floatingPillWidth
 import app.lockon.ui.components.LocalNavClearance
@@ -40,11 +39,9 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import app.lockon.ui.components.BottomItem
 import app.lockon.ui.components.ProgressGauge
 import app.lockon.ui.components.GameMenu
-import app.lockon.ui.components.GameMenuDivider
 import app.lockon.ui.components.GameMenuItem
 import app.lockon.ui.components.LegalStamp
 import app.lockon.ui.components.ViewToggle
-import app.lockon.ui.components.Glyphs
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.LocalContentColor
 import app.lockon.data.EditorMoreItem
@@ -54,12 +51,9 @@ import app.lockon.ui.components.collectIsPressedHeld
 import androidx.compose.foundation.layout.size
 import app.lockon.ui.components.DeckCard
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
 import app.lockon.ui.components.glassColors
 import app.lockon.ui.components.Motion
-import app.lockon.ui.components.PillChip
 import app.lockon.ui.components.motion
 
 import androidx.compose.foundation.clickable
@@ -74,23 +68,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -107,7 +95,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.lockon.AppContainer
@@ -133,6 +120,7 @@ import app.lockon.platform.FileBridge
 import app.lockon.rules.DeckValidator
 import app.lockon.ui.AppState
 import app.lockon.ui.Screen
+import app.lockon.ui.cards.CardLists
 import app.lockon.ui.cards.CardSearchPanel
 import app.lockon.ui.cards.DeckControls
 import app.lockon.ui.cards.CardDrag
@@ -147,42 +135,32 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import app.lockon.ui.components.Badge
-import app.lockon.ui.components.DeckGauge
 import app.lockon.ui.components.LockIndicator
 import app.lockon.ui.components.RollingNumber
 import app.lockon.ui.components.ColorPips
 import app.lockon.ui.components.SectionHeader
 import app.lockon.ui.components.CardDetailDialog
 import app.lockon.ui.components.CardImage
-import app.lockon.ui.components.CardThumb
 import app.lockon.ui.components.EmptyState
 import app.lockon.ui.components.Panel
 import app.lockon.ui.theme.LockOnShapes
-import app.lockon.ui.theme.cardColor
+import androidx.compose.ui.graphics.Brush
 import app.lockon.ui.components.CardArtwork
-import app.lockon.ui.components.CardBack
 import app.lockon.ui.components.DeckStrip
 import app.lockon.ui.components.GameButton
 import app.lockon.ui.components.GameButtonStyle
 import app.lockon.ui.components.PillTabs
 import app.lockon.ui.components.LocalArtwork
-import app.lockon.ui.components.MiniCurve
 import app.lockon.ui.components.PlateStepper
-import app.lockon.ui.components.glassFrame
 import app.lockon.rules.LegalityMessage
 import app.lockon.platform.isMobile
-import app.lockon.ui.components.glass
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
-import kotlin.math.roundToInt
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.BoxWithConstraints
 import app.lockon.ui.components.clearOfNav
@@ -205,7 +183,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.withFrameNanos
 import app.lockon.platform.resizeHorizontalPointer
 import app.lockon.ui.components.VerticalScrollBar
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import app.lockon.ui.components.rememberPrefetchingListState
@@ -215,7 +192,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.runtime.rememberCoroutineScope
 import app.lockon.ui.components.fadeEnd
 
 private const val AUTOSAVE_DELAY_MS = 400L
@@ -231,7 +207,7 @@ private val MIN_DECK_WIDTH = 380.dp
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DeckEditorScreen(container: AppContainer, state: AppState, files: FileBridge, deckId: String, wide: Boolean, startTab: Int = 0) {
+internal fun DeckEditorScreen(container: AppContainer, state: AppState, files: FileBridge, lists: CardLists, deckId: String, wide: Boolean, startTab: Int = 0) {
     // Coming from the library the deck is already loaded, so the whole editor draws on the first frame,
     // before the screen starts sliding in, instead of halfway through it.
     val cached = remember(deckId) { container.decks.cachedDeck(deckId) }
@@ -241,7 +217,7 @@ fun DeckEditorScreen(container: AppContainer, state: AppState, files: FileBridge
     val summary = produceState(cached, deckId) { container.decks.liveDeck(deckId).collect { value = it; loaded = true } }
     val missing by remember(deckId) { derivedStateOf { summary.value == null } }
     val hasConflict by remember(deckId) { derivedStateOf { summary.value?.hasConflict == true } }
-    val cards by container.catalog.cards.collectAsState()
+    val cards = lists.cards
     val printings by container.catalog.printings.collectAsState()
     val ruleset by container.catalog.ruleset.collectAsState()
     val autoDeckColors by container.settings.autoDeckColors.collectAsState()
@@ -370,7 +346,11 @@ fun DeckEditorScreen(container: AppContainer, state: AppState, files: FileBridge
 
     // Main-deck colors, kept as one object while they stay the same so the card list can skip
     // recomposing when a change doesn't touch them.
-    val colorsNow = deck.entries.filter { it.section == DeckSection.MAIN }.flatMap { cards[it.cardNumber]?.colors.orEmpty() }.toSet()
+    val colorsNow = remember(deck.entries, cards) {
+        buildSet {
+            for (entry in deck.entries) if (entry.section == DeckSection.MAIN) addAll(cards[entry.cardNumber]?.colors.orEmpty())
+        }
+    }
     val deckColors = remember(colorsNow) { colorsNow }
 
     // The phone editor's tab (0 Deck, 1 Add cards, then Analysis, Test, Matches, Versions, Export, Edit as text).
@@ -388,6 +368,9 @@ fun DeckEditorScreen(container: AppContainer, state: AppState, files: FileBridge
         // Header: a hero banner with the cover art behind it. Who the deck is sits on the left, its
         // health is grouped on the right (UX rule I2).
         val cover = remember(deck, cards) { deckCover(deck, cards) }
+        val mainCount = deck.count(DeckSection.MAIN)
+        val holdGauge = hasConflict || (!legality.isLegal && mainCount == ruleset.mainDeckSize)
+        val showProblem = (if (wide) deckTab else phoneTab) == 0 && deck.entries.isNotEmpty() && !legality.isLegal
         DeckBanner(cover, wide) {
             // On wide windows the whole header sits in the band between the floating navigation
             // plates, so the editor spends no extra row on it (UX rule N5).
@@ -426,27 +409,28 @@ fun DeckEditorScreen(container: AppContainer, state: AppState, files: FileBridge
                         if (wide && roomy) Icon(LineIcons.Edit, contentDescription = null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val c = MaterialTheme.colorScheme
                         FadeSwap(deckColors) { ColorPips(it, size = 22.dp) }
                         // The state alone; Analysis has the rest.
                         // The tag turns over and lights for the Lock On moment; keyed by deck, so opening
                         // another deck never plays it.
                         key(deckId) { LegalStamp(legality.isLegal) }
-                        DeckProblemLine(
-                            if ((if (wide) deckTab else phoneTab) == 0 && deck.entries.isNotEmpty()) legality.errors else emptyList(),
-                            onOpenAnalysis = { if (wide) deckTab = 1 else phoneTab = 2 }, Modifier.weight(1f),
+                        if (wide) DeckProblemLine(
+                            if (showProblem) legality.errors else emptyList(),
+                            onOpenAnalysis = { deckTab = 1 }, Modifier.weight(1f),
                         )
                     }
                 }
             }
             }
-            // The row keeps one height on every tab, so the chip coming and going never moves the page.
+            // A phone needs the full line to explain a draft, especially with multiple colors.
+            if (!wide && showProblem) DeckProblemLine(legality.errors, onOpenAnalysis = { phoneTab = 2 },
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(min = 44.dp), lines = 2)
             if (!wide) Row(
                 Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 0.dp, bottom = 2.dp).heightIn(min = 26.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                ProgressGauge("Main deck", deck.count(DeckSection.MAIN), ruleset.mainDeckSize, Modifier.weight(1f),
-                    compact = true, hold = hasConflict, inline = true, numberLast = true)
+                ProgressGauge("Main deck", mainCount, ruleset.mainDeckSize, Modifier.weight(1f),
+                    compact = true, hold = holdGauge, inline = true, numberLast = true)
             }
         }
         AnimatedVisibility(hasConflict, enter = revealIn(), exit = revealOut()) {
@@ -498,11 +482,8 @@ fun DeckEditorScreen(container: AppContainer, state: AppState, files: FileBridge
                 onNotes = { notes -> draft = draft?.copy(notes = notes) },
             )
         }
-        // Resource cards stay out of the card list: the editor doesn't track the resource deck.
-        // Tokens are made during play, so they can't be added either.
-        val addable = remember(cards) { cards.values.filter { !it.type.isResource && !it.type.isToken } }
         // Copies by section and card number, looked up per card instead of scanning the deck.
-        val counts = remember(deck) {
+        val counts = remember(deck.entries) {
             deck.entries.groupBy { it.section }.mapValues { (_, entries) -> entries.groupingBy { it.cardNumber }.fold(0) { n, e -> n + e.quantity } }
         }
         val countsNow = rememberUpdatedState(counts)
@@ -527,13 +508,13 @@ fun DeckEditorScreen(container: AppContainer, state: AppState, files: FileBridge
             BoxWithConstraints(modifier) {
                 @Composable
                 fun AddTo(tabs: Modifier) {
-                    PillTabs(listOf("Deck", "Side"), if (addToSide.value) 1 else 0, { addToSide.value = it == 1 }, tabs, soft = true, icons = if (wide) listOf(Glyphs.Rows, Glyphs.SideCard) else null, flush = true, bare = !wide)
+                    PillTabs(listOf("Deck", "Side"), if (addToSide.value) 1 else 0, { addToSide.value = it == 1 }, tabs, soft = true, icons = if (wide) listOf(LineIcons.List, LineIcons.Side) else null, flush = true, bare = !wide)
                 }
                 // A wide card list fits the switch in the search row, so the cards get a row's height back (UX
                 // rule N4, space goes to cards). Below this width the search would lose its placeholder to the
                 // row's chips, so it rides above. Phones give it a row of its own beside Deck colors.
                 CardSearchPanel(
-                    addable, onCardClick = { detail = it }, modifier = Modifier.fillMaxSize(),
+                    lists.addable, onCardClick = { detail = it }, modifier = Modifier.fillMaxSize(),
                     focusRequests = focusSeen[0], deckColors = deckColors, maxColors = ruleset.maxColors.takeIf { autoDeckColors }, wide = wide,
                     controls = controls, scrollToTop = cardsToTop, jumpToTop = opened,
                     leading = { AddTo(Modifier.width(IntrinsicSize.Max)) },
@@ -661,8 +642,8 @@ fun DeckEditorScreen(container: AppContainer, state: AppState, files: FileBridge
                             Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            ProgressGauge("Main deck", deck.count(DeckSection.MAIN), ruleset.mainDeckSize, Modifier.weight(1f).padding(end = 8.dp),
-                                compact = true, hold = hasConflict, inline = true)
+                            ProgressGauge("Main deck", mainCount, ruleset.mainDeckSize, Modifier.weight(1f).padding(end = 8.dp),
+                                compact = true, hold = holdGauge, inline = true)
                             GlassIconButton(LineIcons.Export, "Export", { exporting = true }, compact = true)
                             Box {
                                 GlassIconButton(LineIcons.More, "More", { deckMenu = true }, compact = true)
@@ -828,8 +809,19 @@ private fun DeckList(
     // The end padding clears the scroll bar's lane so section counts don't sit under it.
     // Phones keep three across down to about 390 dp, like the card list, instead of two large cards.
     val columns = ((maxWidth - 28.dp + gap) / ((if (compact) 104.dp else 112.dp) + gap)).toInt().coerceAtLeast(2)
-    Box(Modifier.fillMaxSize()) {
-    LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(start = 8.dp, end = 20.dp, top = if (compact) 8.dp else 0.dp, bottom = 8.dp + LocalNavClearance.current),
+    // The first heading lives in the pinned navigator. Later headings each occupy a lazy item.
+    val sections = remember(groups, columns, cardView, side) {
+        var index = 0
+        groups.mapIndexed { position, (label, entries) ->
+            val section = DeckJump(label, entries.sumOf { it.quantity }, index)
+            index += (if (position == 0) 0 else 1) + if (cardView) (entries.size + columns - 1) / columns else entries.size
+            section
+        } + DeckJump("Side deck", side.sumOf { it.quantity }, index)
+    }
+    Column(Modifier.fillMaxSize()) {
+        if (groups.isNotEmpty()) DeckNavigator(sections, listState, compact, cardView, onCardView, narrow = this@BoxWithConstraints.maxWidth < 360.dp)
+    Box(Modifier.fillMaxWidth().weight(1f)) {
+    LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(start = 8.dp, end = 20.dp, top = 0.dp, bottom = 8.dp + LocalNavClearance.current),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (deck.entries.isEmpty()) {
             item(key = "empty-deck", contentType = "empty") {
@@ -862,16 +854,11 @@ private fun DeckList(
                 }
             }
         }
-        for ((label, entries) in groups) {
-            item(key = "header-$label", contentType = "header") {
-                SectionHeader(label, Modifier.animateItem().padding(start = if (compact) 8.dp else 0.dp, end = if (compact) 8.dp else 0.dp, top = if (!compact && label == groups.first().first) 0.dp else 8.dp, bottom = 4.dp).solidOnPhone(!compact),
-                    readout = "${entries.sumOf { it.quantity }}") {
-                    if (compact && label == groups.first().first) ViewToggle(
-                        cardView, onCardView, small = true,
-                        // Out to the edge of the cards below, past the header's inset for its label.
-                        modifier = if (app.lockon.platform.isMobile) Modifier else Modifier.offset(x = 6.dp),
-                    )
-                }
+        for ((position, group) in groups.withIndex()) {
+            val (label, entries) = group
+            if (position > 0) item(key = "header-$label", contentType = "header") {
+                SectionHeader(label, Modifier.animateItem().padding(horizontal = if (compact) 8.dp else 0.dp, vertical = 6.dp)
+                    .solidOnPhone(!compact), readout = sections[position].count.toString())
             }
             if (cardView) {
                 // Whole cards, small, a row at a time so the list stays lazy (UX rule V4a).
@@ -972,14 +959,59 @@ private fun DeckList(
     VerticalScrollBar(listState, Modifier.align(Alignment.TopEnd))
     }
     }
+    }
 }
 
-/**
- * The header's line for the deck's first problem in words (UX rule I3), which opens Analysis.
- * It is laid out even with nothing to say, so a problem coming or going never moves the list.
- */
+private data class DeckJump(val label: String, val count: Int, val index: Int)
+
 @Composable
-private fun DeckProblemLine(errors: List<LegalityMessage>, onOpenAnalysis: () -> Unit, modifier: Modifier) {
+private fun DeckNavigator(
+    sections: List<DeckJump>,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    compact: Boolean,
+    cardView: Boolean,
+    onCardView: (Boolean) -> Unit,
+    narrow: Boolean,
+) {
+    var requested by remember(sections) { mutableStateOf<Int?>(null) }
+    val active by remember(listState, sections) {
+        derivedStateOf {
+            // The last headings can share one viewport. They cannot all scroll to the top.
+            requested?.takeIf { i ->
+                !listState.canScrollForward && listState.layoutInfo.visibleItemsInfo.any { it.index == sections[i].index }
+            } ?: sections.indexOfLast { it.index <= listState.firstVisibleItemIndex }
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 12.dp, top = if (compact) 6.dp else 0.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val scroll = rememberScrollState()
+        Row(Modifier.weight(1f).then(if (scroll.canScrollForward) Modifier.fadeEnd() else Modifier)
+            .horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            sections.forEachIndexed { i, section ->
+                val selected = i == active
+                val scheme = MaterialTheme.colorScheme
+                Row(Modifier.heightIn(min = if (compact) 36.dp else 44.dp)
+                    .clip(LockOnShapes.button)
+                    .background(if (selected) scheme.primary.copy(alpha = 0.14f) else Color.Transparent)
+                    .selectable(selected, role = Role.Tab) {
+                        requested = i
+                        listState.requestScrollToItem(section.index)
+                    }.padding(horizontal = if (narrow) 5.dp else 9.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (narrow) 3.dp else 5.dp)) {
+                    Text(if (i == sections.lastIndex) "Side" else section.label, style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) scheme.primary else scheme.onSurface)
+                    RollingNumber(section.count, MaterialTheme.typography.labelLarge.merge(app.lockon.ui.theme.TabularNumbers),
+                        if (selected) scheme.primary else scheme.onSurfaceVariant)
+                }
+            }
+        }
+        ViewToggle(cardView, onCardView, small = true, tall = true)
+    }
+}
+
+/** The first problem opens Analysis. On desktop reserve its inline space even as it fades. */
+@Composable
+private fun DeckProblemLine(errors: List<LegalityMessage>, onOpenAnalysis: () -> Unit, modifier: Modifier, lines: Int = 1) {
     val hasProblem = errors.isNotEmpty()
     val shown by animateFloatAsState(if (hasProblem) 1f else 0f, motion(), label = "problem")
     // The last problem stays while the line fades out.
@@ -992,8 +1024,9 @@ private fun DeckProblemLine(errors: List<LegalityMessage>, onOpenAnalysis: () ->
             .clickable(enabled = hasProblem, onClickLabel = "Open analysis", onClick = onOpenAnalysis).padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, Modifier.weight(1f, fill = false), color, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, Modifier.weight(1f, fill = false), color, style = MaterialTheme.typography.bodySmall, maxLines = lines, overflow = TextOverflow.Ellipsis)
         if (more > 0) Text("+$more", color = color, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+        if (hasProblem) Icon(LineIcons.Chev, null, Modifier.size(16.dp), tint = color)
     }
 }
 
@@ -1059,16 +1092,21 @@ private fun copyLimit(card: GameCard, ruleset: Ruleset): Int? =
 private fun DeckBanner(cover: DeckCover?, wide: Boolean, content: @Composable () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val art = cover?.let { LocalArtwork.current.urlFor(it.card.cardNumber, it.printingId) }
-    val color = cardColor(cover?.card?.colors?.firstOrNull())
-    val glassFill = glassColors().fill
-    // The cover art is fainter on wide windows, where the strip runs behind the navigation's labels.
-    val artAlpha = if (wide) 0.3f else 0.55f
-    // A frosted strip the full width of the window, so the sky shows through it and the floating
-    // navigation sits over its ends. The cover art fades in from the right through an alpha mask.
-    // On phones it reaches up under the status bar; only the header clears it.
-    // By day a phone's header is a flat white surface, so the full deck's gold count (#9A6200) reads on white (UX rule V3).
-    val surface = if (!wide && !app.lockon.ui.components.isTwilight()) Modifier.background(Color.White) else Modifier
-    Box(Modifier.fillMaxWidth().then(surface).clipToBounds()) {
+    val surface = scheme.background
+    Box(Modifier.fillMaxWidth().background(surface).clipToBounds()) {
+        if (art != null) Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd) {
+            // Limit both the decode size and how far art can spread beneath the controls.
+            Box(Modifier.fillMaxHeight().width(if (wide) 340.dp else 164.dp).clipToBounds()) {
+                CardArtwork(art, null, Modifier.matchParentSize().cardCrop(side = 0.17f, top = if (wide) 0.19f else 0.08f),
+                    ContentScale.FillBounds) { }
+                Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
+                    0f to surface, 0.5f to surface.copy(alpha = 0.83f), 1f to surface.copy(alpha = 0.7f),
+                )))
+                if (!wide) Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                    0.35f to Color.Transparent, 0.75f to surface,
+                )))
+            }
+        }
         Column(Modifier.windowInsetsPadding(ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Top))) { content() }
     }
 }
@@ -1131,6 +1169,18 @@ private fun BoxScope.EditorNav(
     val currentSlots by rememberUpdatedState(slots)
     // Sections with a button of their own leave the More menu.
     val inMenu = more.filter { it.tab !in slots }
+    val menuTiles: @Composable (Modifier) -> Unit = { modifier ->
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            inMenu.chunked(MORE_COLUMNS).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    row.forEach { item ->
+                        MoreTile(item, selected = tab == item.tab, Modifier.weight(1f)) { moreOpen = false; onSelect(item.tab) }
+                    }
+                    repeat(if (inMenu.size > MORE_COLUMNS) MORE_COLUMNS - row.size else 0) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
     val select by rememberUpdatedState(onSelect)
     // How far a swipe along the bar must travel before it switches.
     val swipe = with(LocalDensity.current) { 40.dp.toPx() }
@@ -1209,33 +1259,14 @@ private fun BoxScope.EditorNav(
         val pillWidth = floatingPillWidth(maxWidth, EDITOR_NAV_WIDTH)
         Box(Modifier.align(Alignment.BottomCenter).padding(bottom = navClearance() + 1.dp).width(pillWidth)) {
             GameMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }, modifier = Modifier.width(pillWidth)) {
-                Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    inMenu.chunked(MORE_COLUMNS).forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            row.forEach { item ->
-                                MoreTile(item, selected = tab == item.tab, Modifier.weight(1f)) { moreOpen = false; onSelect(item.tab) }
-                            }
-                            // A short last row keeps its tiles the same size as the rows above.
-                            repeat(if (inMenu.size > MORE_COLUMNS) MORE_COLUMNS - row.size else 0) { Spacer(Modifier.weight(1f)) }
-                        }
-                    }
-                }
+                menuTiles(Modifier.padding(horizontal = 4.dp))
             }
         }
     }
     // Phones: the same floating card, drawn in the screen rather than in a pop-up window, so the bar under it
     // stays live (More closes it, Add and Deck open their section in one tap) while a tap anywhere else closes it.
     if (isMobile) PhoneMoreMenu(moreOpen) { pillWidth ->
-        Column(Modifier.width(pillWidth).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            inMenu.chunked(MORE_COLUMNS).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    row.forEach { item ->
-                        MoreTile(item, selected = tab == item.tab, Modifier.weight(1f)) { moreOpen = false; onSelect(item.tab) }
-                    }
-                    repeat(if (inMenu.size > MORE_COLUMNS) MORE_COLUMNS - row.size else 0) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-        }
+        menuTiles(Modifier.width(pillWidth).padding(8.dp))
     }
 }
 

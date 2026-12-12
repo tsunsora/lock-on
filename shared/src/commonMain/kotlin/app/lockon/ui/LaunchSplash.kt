@@ -5,7 +5,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -34,11 +33,10 @@ import app.lockon.ui.theme.LocalTones
  * in beneath. From that first frame on it takes no touches.
  *
  * The background is the app's ground in the current theme, Material You colours included (UX rule V3a),
- * so the opening is only the icon going. [trailing] holds the window's controls, where the
- * app draws them.
+ * so the opening is only the icon going.
  */
 @Composable
-fun LaunchSplash(modifier: Modifier = Modifier, leaving: (() -> Float)? = null, trailing: (@Composable () -> Unit)? = null) {
+fun LaunchSplash(modifier: Modifier = Modifier, leaving: (() -> Float)? = null) {
     val still = LocalReduceMotion.current
     val ground = if (leaving == null) Modifier else Modifier.graphicsLayer { alpha = LaunchOpening.groundAlpha(leaving()) }
     Box(modifier.fillMaxSize()) {
@@ -63,7 +61,6 @@ fun LaunchSplash(modifier: Modifier = Modifier, leaving: (() -> Float)? = null, 
         Box(Modifier.align(Alignment.Center).then(lock).size(160.dp).clip(CircleShape).background(AppIconTile), contentAlignment = Alignment.Center) {
             LockOnMark(Modifier.requiredSize(156.dp), size = 156.dp, reticleColor = AppIconMark)
         }
-        trailing?.let { Box(Modifier.align(Alignment.TopEnd).then(ground).padding(12.dp)) { it() } }
     }
 }
 

@@ -40,7 +40,7 @@ class DeviceMirrorTest {
         val db = LockOnDatabase.build(Room.inMemoryDatabaseBuilder<LockOnDatabase>())
         val decks = DeckRepository(db, id, tick)
         val devices = DeviceRepository(db)
-        val settings = SettingsRepository(db.metaDao())
+        val settings = SettingsRepository(db.metaDao(), defaultDeckAsCards = id == "phone")
         val catalog = CatalogRepository(db)
         val mirror = DeviceMirror(LocalIdentity(id, id), decks, settings, catalog)
 
@@ -82,6 +82,19 @@ class DeviceMirrorTest {
         desktop.settings.load()
         assertEquals(false, desktop.settings.deckAsCards.value)
         return Triple(shared, phoneOnly, desktopOnly)
+    }
+
+    @Test fun deviceDefaultsRespectExplicitChoices() = runTest {
+        phone.settings.load()
+        desktop.settings.load()
+        assertEquals(true, phone.settings.deckAsCards.value)
+        assertEquals(false, desktop.settings.deckAsCards.value)
+        desktop.settings.setDeckAsCards(true)
+        phone.settings.setDeckAsCards(false)
+        desktop.settings.load()
+        phone.settings.load()
+        assertEquals(true, desktop.settings.deckAsCards.value)
+        assertEquals(false, phone.settings.deckAsCards.value)
     }
 
     @Test fun phoneTakesOnTheDesktop() = runTest {

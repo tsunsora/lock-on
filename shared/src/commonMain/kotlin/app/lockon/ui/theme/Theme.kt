@@ -1,6 +1,5 @@
 package app.lockon.ui.theme
 
-import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
@@ -114,16 +113,15 @@ object SuitColors {
  * controls. Only the floating navigation keeps pill ends ([pill]).
  */
 object LockOnShapes {
-    val panel = RoundedCornerShape(22.dp)
-    val tile = RoundedCornerShape(16.dp)
-    /** Corner radius of [tile], for parts of one that round only some corners. */
-    val tileRadius = 16.dp
+    val panel = RoundedCornerShape(14.dp)
+    val tileRadius = 12.dp
+    val tile = RoundedCornerShape(tileRadius)
     val thumb = RoundedCornerShape(8.dp)
     /** The corners of a thumb or button 4 dp inside a [button]-shaped track, so the two curves run parallel. */
     val insetRadius get() = buttonRadius - 4.dp
     val inset get() = RoundedCornerShape(insetRadius)
     /** Corner radius of [button], for controls that draw their own fill. Desktop's controls are shorter, so a little tighter. */
-    val buttonRadius = if (app.lockon.platform.isMobile) 14.dp else 12.dp
+    val buttonRadius = if (app.lockon.platform.isMobile) 10.dp else 8.dp
     /** Buttons, chips, tabs, search fields, icon buttons and stamps. */
     val button = RoundedCornerShape(buttonRadius)
     /** The floating nav pill and its items, and switches. */
@@ -158,23 +156,17 @@ private val MaterialShapes = Shapes(
  */
 val TabularNumbers = TextStyle(fontFamily = FontFamily.SansSerif, fontFeatureSettings = "tnum")
 
-/**
- * Friendly rounded type in mixed case, like a game's menus (UX rule V2a). Quicksand (SIL OFL,
- * licenses/Quicksand-OFL.txt) sets headings, labels and numbers at one weight, 600; body text stays the
- * platform sans at 400 for long-form readability. Size and colour make the hierarchy, not weight.
- */
+/** Rounded display type and system labels for dense navigation and card metadata. */
 @OptIn(ExperimentalTextApi::class)
 @Composable
 private fun lockOnTypography(): Typography {
     val base = Typography()
     val rounded = FontFamily(
-        Font(Res.font.quicksand, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+        Font(Res.font.quicksand, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
     )
     fun TextStyle.game(grow: Float = 0f, tracking: Double = 0.0) =
-        copy(fontFamily = rounded, fontWeight = FontWeight.SemiBold, fontSize = (fontSize.value + grow).sp, letterSpacing = tracking.sp)
-    // Quicksand's capitals and numbers sit below the middle of its line, which shows in small labels
-    // centred in a chip, bar or button. Each size is raised by what it needs to look centred.
-    fun TextStyle.raised(by: Float) = copy(baselineShift = BaselineShift(by))
+        copy(fontFamily = rounded, fontWeight = FontWeight.Bold, fontSize = (fontSize.value + grow).sp, letterSpacing = tracking.sp)
+    fun TextStyle.ui() = copy(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp)
     return base.copy(
         displayLarge = base.displayLarge.game(),
         displayMedium = base.displayMedium.game(),
@@ -182,12 +174,12 @@ private fun lockOnTypography(): Typography {
         headlineLarge = base.headlineLarge.game(),
         headlineMedium = base.headlineMedium.game(-2f),
         headlineSmall = base.headlineSmall.game(-1f),
-        titleLarge = base.titleLarge.game(-1f),
-        titleMedium = base.titleMedium.game(),
+        titleLarge = base.titleLarge.game(-3f, -0.3),
+        titleMedium = base.titleMedium.game(1f, -0.2),
         titleSmall = base.titleSmall.game(),
-        labelLarge = base.labelLarge.game(tracking = 0.2).raised(0.02f),
-        labelMedium = base.labelMedium.game(tracking = 0.2).raised(0.05f),
-        labelSmall = base.labelSmall.game(tracking = 0.2).raised(0.05f),
+        labelLarge = base.labelLarge.ui(),
+        labelMedium = base.labelMedium.ui(),
+        labelSmall = base.labelSmall.ui(),
         bodyLarge = base.bodyLarge.copy(fontFamily = FontFamily.SansSerif),
         bodyMedium = base.bodyMedium.copy(fontFamily = FontFamily.SansSerif),
         bodySmall = base.bodySmall.copy(fontFamily = FontFamily.SansSerif),

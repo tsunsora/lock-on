@@ -9,6 +9,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.ui.unit.dp
 
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerButtons
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.use
 import androidx.room.Room
@@ -156,15 +161,14 @@ class ScreenshotTest {
     /** Desktop-sized shots (phones are 600 px wide) include the title bar, as the Windows app shows it. */
     private fun shoot(
         name: String, width: Int, height: Int, dark: Boolean = true, controller: SyncController = sync,
-        taps: List<androidx.compose.ui.geometry.Offset> = emptyList(), hover: androidx.compose.ui.geometry.Offset? = null,
-        scrollAt: androidx.compose.ui.geometry.Offset? = null,
+        taps: List<Offset> = emptyList(), hover: Offset? = null,
+        scrollAt: Offset? = null,
         titleBar: Boolean = width > 600,
         /** Whether the top band carries the brand, as it does where the window has no title bar of Lock On's own. */
         brand: Boolean = !titleBar,
         setup: AppState.() -> Unit,
     ) {
-        // Frames here step 50-100 ms, faster than the boot clock follows, so it starts past its first lock.
-        val state = AppState(CoroutineScope(Dispatchers.Default)).apply(setup)
+        val state = AppState(CoroutineScope(Dispatchers.Default)).apply { booted = true }.apply(setup)
         ImageComposeScene(width, height, Density(1.5f)) {
             androidx.compose.foundation.layout.Column {
                 if (titleBar) app.lockon.ui.theme.LockOnTheme(dark, app.lockon.ui.theme.themeLook(container.settings)) {
@@ -172,44 +176,45 @@ class ScreenshotTest {
                 }
                 LockOnApp(container, state, controller, files, artworkDir = File("build/artwork-cache").absolutePath, dark = dark, titleBar = !brand)
             }
-        }.use { scene ->
-            var image = scene.render()
-            // Let Room flows settle and the boot screen's 2.5 s minimum pass, and advance the frame clock
-            // so animations reach their end state.
-            repeat(15) { frame -> Thread.sleep(200); image = scene.render((frame + 1) * 100_000_000L) }
-            // Taps are in pixels, each followed by time for what it opens to finish animating.
-            var time = 15 * 100_000_000L
-            for (tap in taps) {
-                scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Move, tap, type = androidx.compose.ui.input.pointer.PointerType.Mouse)
-                scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Press, tap, type = androidx.compose.ui.input.pointer.PointerType.Mouse,
-                    buttons = androidx.compose.ui.input.pointer.PointerButtons(isPrimaryPressed = true), button = androidx.compose.ui.input.pointer.PointerButton.Primary)
-                scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Release, tap, type = androidx.compose.ui.input.pointer.PointerType.Mouse,
-                    button = androidx.compose.ui.input.pointer.PointerButton.Primary)
-                repeat(8) { Thread.sleep(150); time += 100_000_000L; image = scene.render(time) }
-            }
-            // Wheel turns at [scrollAt], far enough to reach the end of a short list.
-            if (scrollAt != null) {
-                repeat(10) {
-                    scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Scroll, scrollAt, type = androidx.compose.ui.input.pointer.PointerType.Mouse,
-                        scrollDelta = androidx.compose.ui.geometry.Offset(0f, 3f))
-                    Thread.sleep(60); time += 50_000_000L; image = scene.render(time)
-                }
-                repeat(8) { Thread.sleep(150); time += 100_000_000L; image = scene.render(time) }
-            }
-            // A mouse resting at [hover], for hover effects.
-            if (hover != null) {
-                scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Move, hover, type = androidx.compose.ui.input.pointer.PointerType.Mouse)
-                repeat(8) { Thread.sleep(150); time += 100_000_000L; image = scene.render(time) }
-            }
-            File(out, "$name.png").writeBytes(image.encodeToData(EncodedImageFormat.PNG)!!.bytes)
+        }.use { it.capture(name, taps, hover, scrollAt) }
+    }
+
+    private fun ImageComposeScene.capture(name: String, taps: List<Offset>, hover: Offset? = null, scrollAt: Offset? = null, tapFrames: Int = 8) {
+        var time = 0L
+        fun advance(frames: Int = 8) = repeat(frames) {
+            // Give Room time to emit while advancing Compose animations in 100 ms steps.
+            Thread.sleep(50)
+            time += 100_000_000L
+            render(time)
         }
+        val mouse = PointerType.Mouse
+        advance(15)
+        for (tap in taps) {
+            sendPointerEvent(PointerEventType.Move, tap, type = mouse)
+            sendPointerEvent(PointerEventType.Press, tap, type = mouse,
+                buttons = PointerButtons(isPrimaryPressed = true), button = PointerButton.Primary)
+            sendPointerEvent(PointerEventType.Release, tap, type = mouse, button = PointerButton.Primary)
+            advance(tapFrames)
+        }
+        if (scrollAt != null) {
+            repeat(10) {
+                sendPointerEvent(PointerEventType.Scroll, scrollAt, type = mouse, scrollDelta = Offset(0f, 3f))
+                advance(1)
+            }
+            advance()
+        }
+        if (hover != null) {
+            sendPointerEvent(PointerEventType.Move, hover, type = mouse)
+            advance()
+        }
+        File(out, "$name.png").writeBytes(render(time).encodeToData(EncodedImageFormat.PNG)!!.bytes)
     }
 
     /**
      * The Test tab's panel on its own over the sky, at the size it gets on a phone (with the nav pill's
      * clearance) or in the desktop editor's deck panel. [taps] are in pixels.
      */
-    private fun shootHandPanel(name: String, width: Int, height: Int, dark: Boolean, phone: Boolean, taps: List<androidx.compose.ui.geometry.Offset> = emptyList()) {
+    private fun shootHandPanel(name: String, width: Int, height: Int, dark: Boolean, phone: Boolean, taps: List<Offset> = emptyList()) {
         val deck = runBlocking { container.decks.currentSnapshot(deckId)!! }
         ImageComposeScene(width, height, Density(1.5f)) {
             app.lockon.ui.theme.LockOnTheme(dark = dark) {
@@ -219,35 +224,22 @@ class ScreenshotTest {
                     }
                 }
             }
-        }.use { scene ->
-            var time = 0L
-            fun settle(frames: Int) = repeat(frames) { Thread.sleep(120); time += 100_000_000L; scene.render(time) }
-            settle(10)
-            for (tap in taps) {
-                scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Move, tap, type = androidx.compose.ui.input.pointer.PointerType.Mouse)
-                scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Press, tap, type = androidx.compose.ui.input.pointer.PointerType.Mouse,
-                    buttons = androidx.compose.ui.input.pointer.PointerButtons(isPrimaryPressed = true), button = androidx.compose.ui.input.pointer.PointerButton.Primary)
-                scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Release, tap, type = androidx.compose.ui.input.pointer.PointerType.Mouse,
-                    button = androidx.compose.ui.input.pointer.PointerButton.Primary)
-                settle(10)
-            }
-            File(out, "$name.png").writeBytes(scene.render(time).encodeToData(EncodedImageFormat.PNG)!!.bytes)
-        }
+        }.use { it.capture(name, taps, tapFrames = 16) } // Let all six staggered shield reveals finish.
     }
 
     @Test fun renderTestHandPanel() {
-        val keep = androidx.compose.ui.geometry.Offset(60f, 927f)
-        val keepDesktop = androidx.compose.ui.geometry.Offset(60f, 992f)
+        val keep = Offset(300f, 933f)
+        val keepDesktop = Offset(370f, 1004f)
         for (dark in listOf(true, false)) {
             val theme = if (dark) "dark" else "light"
             shootHandPanel("panel-phone-open-$theme", 600, 1095, dark, phone = true)
-            shootHandPanel("panel-phone-kept-$theme", 600, 1095, dark, phone = true, taps = listOf(keep, keep))
+            shootHandPanel("panel-phone-kept-$theme", 600, 1095, dark, phone = true, taps = listOf(keep))
             shootHandPanel("panel-desktop-open-$theme", 740, 1040, dark, phone = false)
-            shootHandPanel("panel-desktop-kept-$theme", 740, 1040, dark, phone = false, taps = listOf(keepDesktop, keepDesktop))
-            shootHandPanel("panel-phone-drawn-$theme", 600, 1095, dark, phone = true, taps = listOf(keep, keep, keep, keep))
+            shootHandPanel("panel-desktop-kept-$theme", 740, 1040, dark, phone = false, taps = listOf(keepDesktop))
+            shootHandPanel("panel-phone-drawn-$theme", 600, 1095, dark, phone = true, taps = listOf(keep, keep, keep))
             // Reveal sits at the end of the Shields header.
-            shootHandPanel("panel-phone-revealed-$theme", 600, 1095, dark, phone = true, taps = listOf(keep, keep, androidx.compose.ui.geometry.Offset(518f, 672f)))
-            shootHandPanel("panel-desktop-revealed-$theme", 740, 1040, dark, phone = false, taps = listOf(keepDesktop, keepDesktop, androidx.compose.ui.geometry.Offset(658f, 728f)))
+            shootHandPanel("panel-phone-revealed-$theme", 600, 1095, dark, phone = true, taps = listOf(Offset(510f, 510f)))
+            shootHandPanel("panel-desktop-revealed-$theme", 740, 1040, dark, phone = false, taps = listOf(Offset(650f, 600f)))
         }
     }
 
@@ -286,8 +278,8 @@ class ScreenshotTest {
         shoot("phone-sync-devices", 600, 1260, controller = client) { select(Tab.SYNC) }
         shoot("light-phone-sync-devices", 600, 1260, dark = false, controller = client) { select(Tab.SYNC) }
         shoot("desktop-sync-devices-idle", 1980, 1290, controller = client) { select(Tab.SYNC) }
-        shoot("desktop-sync-hover", 1980, 1290, controller = client, hover = androidx.compose.ui.geometry.Offset(1180f, 600f)) { select(Tab.SYNC) }
-        shoot("light-desktop-sync-hover", 1980, 1290, dark = false, controller = client, hover = androidx.compose.ui.geometry.Offset(1180f, 600f)) { select(Tab.SYNC) }
+        shoot("desktop-sync-hover", 1980, 1290, controller = client, hover = Offset(1180f, 600f)) { select(Tab.SYNC) }
+        shoot("light-desktop-sync-hover", 1980, 1290, dark = false, controller = client, hover = Offset(1180f, 600f)) { select(Tab.SYNC) }
         client.transfers.value = mapOf("desk-1" to app.lockon.sync.SyncTransfer("DESKTOP-VPP8OD2", app.lockon.sync.SyncMode.MERGE,
             app.lockon.sync.SyncTransfer.State.WORKING, null))
         shoot("phone-sync-working", 600, 1260, controller = client) { select(Tab.SYNC) }
@@ -295,7 +287,7 @@ class ScreenshotTest {
         val summary = app.lockon.sync.MirrorSummary(updated = 3, added = 2, removed = 1, settings = true)
         client.transfers.value = mapOf("desk-1" to app.lockon.sync.SyncTransfer("DESKTOP-VPP8OD2", app.lockon.sync.SyncMode.TAKE,
             app.lockon.sync.SyncTransfer.State.DONE, app.lockon.sync.matchedMessage("This phone", "DESKTOP-VPP8OD2", summary)))
-        shoot("phone-sync-matched", 600, 1260, controller = client, hover = androidx.compose.ui.geometry.Offset(5f, 5f)) { select(Tab.SYNC) }
+        shoot("phone-sync-matched", 600, 1260, controller = client, hover = Offset(5f, 5f)) { select(Tab.SYNC) }
         shoot("desktop-sync-devices", 1980, 1290, controller = client) { select(Tab.SYNC) }
         client.transfers.value = emptyMap()
     }
@@ -309,16 +301,14 @@ class ScreenshotTest {
     /** Settings in both layouts and themes, and the phone editor's More menu open over the Deck page. */
     @Test fun renderPhoneDeckViews() {
         // A small phone, where the header's problem line has the least room, with a legal deck and one card short.
-        // Hovering off to the side only gives the boot screen time to finish.
-        val settled = androidx.compose.ui.geometry.Offset(1f, 1f)
         val short = runBlocking {
             val full = container.decks.liveDeck(deckId).filterNotNull().first().snapshot
             container.decks.create(full.withQuantity("SMP-001", DeckSection.MAIN, full.quantityOf("SMP-001", DeckSection.MAIN) - 1))
         }
-        shoot("phone-editor-small", 540, 1200, hover = settled) { open(Screen.DeckEditor(deckId)) }
-        shoot("phone-editor-small-short", 540, 1200, hover = settled) { open(Screen.DeckEditor(short)) }
+        shoot("phone-editor-small", 540, 1200) { open(Screen.DeckEditor(deckId)) }
+        shoot("phone-editor-small-short", 540, 1200) { open(Screen.DeckEditor(short)) }
         runBlocking { container.settings.setDeckAsCards(true) }
-        shoot("phone-editor-card-images", 600, 1260, hover = settled) { open(Screen.DeckEditor(deckId)) }
+        shoot("phone-editor-card-images", 600, 1260) { open(Screen.DeckEditor(deckId)) }
         runBlocking { container.settings.setDeckAsCards(false) }
     }
 
@@ -330,7 +320,7 @@ class ScreenshotTest {
         shoot("phone-settings-full", 600, 3000) { select(Tab.SETTINGS) }
         shoot("light-phone-settings-full", 600, 3000, dark = false) { select(Tab.SETTINGS) }
         // More is the bar's last button: the pill spans most of the 400 dp phone, 42 dp above the bottom.
-        val more = androidx.compose.ui.geometry.Offset(476f, 1260f - 1.5f * 42f)
+        val more = Offset(476f, 1260f - 1.5f * 42f)
         shoot("phone-more-menu", 600, 1260, taps = listOf(more)) { open(Screen.DeckEditor(deckId)) }
         shoot("light-phone-more-menu", 600, 1260, dark = false, taps = listOf(more)) { open(Screen.DeckEditor(deckId)) }
     }
@@ -341,19 +331,19 @@ class ScreenshotTest {
             container.decks.create(DeckSnapshot(name = "Zeon Midrange With A Long Name", entries = (1..9).map { DeckEntry("SMP-%03d".format(it), 4) }))
             container.decks.liveDecks.first { it.size == 4 }.sortedBy { it.snapshot.name }.map { it.deckId }
         }
-        val rest = androidx.compose.ui.geometry.Offset(5f, 700f)
-        fun AppState.tabs(ids: List<String>) { booted = true; ids.forEach { open(Screen.DeckEditor(it)); goBack() } }
+        val rest = Offset(5f, 700f)
+        fun AppState.tabs(ids: List<String>) { ids.forEach { open(Screen.DeckEditor(it)); goBack() } }
         shoot("tmp-tabs-first", 1980, 1290) { tabs(decks.take(1)) }
         for (dark in listOf(true, false)) {
             val t = if (dark) "dark" else "light"
             shoot("tabs-home-$t", 1980, 1290, dark = dark, hover = rest) { tabs(decks - decks[2]) }
             shoot("tabs-editor-$t", 1980, 1290, dark = dark, hover = rest) { tabs(decks - decks[2]); showTab(decks[0]) }
-            shoot("tabs-phone-library-$t", 600, 1260, dark = dark) { booted = true; select(Tab.DECKS) }
+            shoot("tabs-phone-library-$t", 600, 1260, dark = dark) { select(Tab.DECKS) }
         }
-        shoot("tabs-hover", 1980, 1290, hover = androidx.compose.ui.geometry.Offset(350f, 90f)) { tabs(decks - decks[2]) }
+        shoot("tabs-hover", 1980, 1290, hover = Offset(350f, 90f)) { tabs(decks - decks[2]) }
         for (tab in listOf(Tab.CARDS, Tab.SYNC, Tab.SETTINGS)) shoot("tabs-${tab.name.lowercase()}", 1980, 1290, hover = rest) { tabs(decks.take(2)); select(tab) }
         // Closing the open deck's tab with its x shows the one to its right.
-        shoot("tabs-closed", 1980, 1290, taps = listOf(androidx.compose.ui.geometry.Offset(411f, 90f)), hover = rest) { tabs(decks); showTab(decks[0]) }
+        shoot("tabs-closed", 1980, 1290, taps = listOf(Offset(411f, 90f)), hover = rest) { tabs(decks); showTab(decks[0]) }
         shoot("tabs-compare", 1980, 1290, hover = rest) { tabs(decks.take(2)); open(Screen.Conflict(decks[0])) }
         val full = decks + runBlocking { (1..8).map { container.decks.create(DeckSnapshot(name = "Practice list $it")) } }
         shoot("tabs-full", 1980, 1290, hover = rest) { tabs(full); showTab(full.last()) }
@@ -369,16 +359,16 @@ class ScreenshotTest {
     @Test fun renderMaterialYou() {
         val seeds = listOf("blue" to androidx.compose.ui.graphics.Color(0xFF0078D4), "pink" to androidx.compose.ui.graphics.Color(0xFFD0507A),
             "green" to androidx.compose.ui.graphics.Color(0xFF4E9A4F), "yellow" to androidx.compose.ui.graphics.Color(0xFFE0B000))
-        val rest = androidx.compose.ui.geometry.Offset(5f, 700f)
+        val rest = Offset(5f, 700f)
         shoot("tmp-my-first", 1980, 1290) { select(Tab.DECKS) }
         try {
             for ((name, seed) in listOf("own" to null) + seeds) {
                 app.lockon.ui.theme.SystemAccent.color.value = seed
                 for (dark in listOf(true, false)) {
                     val t = if (dark) "dark" else "light"
-                    shoot("my-$name-editor-$t", 1980, 1290, dark = dark, hover = rest) { booted = true; open(Screen.DeckEditor(deckId)) }
-                    shoot("my-$name-phone-library-$t", 600, 1260, dark = dark) { booted = true; select(Tab.DECKS) }
-                    shoot("my-$name-phone-settings-$t", 600, 1260, dark = dark) { booted = true; select(Tab.SETTINGS) }
+                    shoot("my-$name-editor-$t", 1980, 1290, dark = dark, hover = rest) { open(Screen.DeckEditor(deckId)) }
+                    shoot("my-$name-phone-library-$t", 600, 1260, dark = dark) { select(Tab.DECKS) }
+                    shoot("my-$name-phone-settings-$t", 600, 1260, dark = dark) { select(Tab.SETTINGS) }
                 }
             }
             // Material's other colour styles, and the dark theme's pure black ground.
@@ -387,17 +377,17 @@ class ScreenshotTest {
                 runBlocking { container.settings.setColorStyle(style) }
                 for (dark in listOf(true, false)) {
                     val t = if (dark) "dark" else "light"
-                    shoot("my-blue-${style.name.lowercase()}-editor-$t", 1980, 1290, dark = dark, hover = rest) { booted = true; open(Screen.DeckEditor(deckId)) }
+                    shoot("my-blue-${style.name.lowercase()}-editor-$t", 1980, 1290, dark = dark, hover = rest) { open(Screen.DeckEditor(deckId)) }
                 }
             }
             runBlocking { container.settings.setColorStyle(app.lockon.data.ColorStyle.TONAL_SPOT); container.settings.setPureBlack(true) }
-            shoot("my-blue-black-editor-dark", 1980, 1290, hover = rest) { booted = true; open(Screen.DeckEditor(deckId)) }
-            shoot("my-blue-black-phone-library-dark", 600, 1260) { booted = true; select(Tab.DECKS) }
+            shoot("my-blue-black-editor-dark", 1980, 1290, hover = rest) { open(Screen.DeckEditor(deckId)) }
+            shoot("my-blue-black-phone-library-dark", 600, 1260) { select(Tab.DECKS) }
             runBlocking { container.settings.setPureBlack(false) }
             // Turned off in Settings, the accent is passed over.
             app.lockon.ui.theme.SystemAccent.color.value = seeds[1].second
             runBlocking { container.settings.setSystemColors(false) }
-            shoot("my-off-phone-settings-dark", 600, 1260) { booted = true; select(Tab.SETTINGS) }
+            shoot("my-off-phone-settings-dark", 600, 1260) { select(Tab.SETTINGS) }
         } finally {
             app.lockon.ui.theme.SystemAccent.color.value = null
             runBlocking {
@@ -414,7 +404,7 @@ class ScreenshotTest {
      * has no accent, where it shows with Material You colours left on.
      */
     @Test fun renderThemeColors() {
-        val rest = androidx.compose.ui.geometry.Offset(5f, 700f)
+        val rest = Offset(5f, 700f)
         shoot("tmp-tc-first", 600, 1260) { select(Tab.SETTINGS) }
         try {
             runBlocking { container.settings.setSystemColors(false) }
@@ -422,14 +412,14 @@ class ScreenshotTest {
                 runBlocking { container.settings.setThemeColor(rgb) }
                 for (dark in listOf(true, false)) {
                     val t = if (dark) "dark" else "light"
-                    shoot("tc-$name-phone-settings-$t", 600, 1500, dark = dark) { booted = true; select(Tab.SETTINGS) }
-                    shoot("tc-$name-editor-$t", 1980, 1290, dark = dark, hover = rest) { booted = true; open(Screen.DeckEditor(deckId)) }
+                    shoot("tc-$name-phone-settings-$t", 600, 1500, dark = dark) { select(Tab.SETTINGS) }
+                    shoot("tc-$name-editor-$t", 1980, 1290, dark = dark, hover = rest) { open(Screen.DeckEditor(deckId)) }
                 }
             }
             runBlocking { container.settings.setThemeColor(0x6750A4) }
-            shoot("tc-purple-desktop-settings-dark", 1980, 1290, hover = rest) { booted = true; select(Tab.SETTINGS) }
+            shoot("tc-purple-desktop-settings-dark", 1980, 1290, hover = rest) { select(Tab.SETTINGS) }
             runBlocking { container.settings.setSystemColors(true) }
-            shoot("tc-noaccent-phone-settings-dark", 600, 1500) { booted = true; select(Tab.SETTINGS) }
+            shoot("tc-noaccent-phone-settings-dark", 600, 1500) { select(Tab.SETTINGS) }
         } finally {
             runBlocking { container.settings.setSystemColors(true); container.settings.setThemeColor(null) }
         }
@@ -448,16 +438,16 @@ class ScreenshotTest {
                 app.lockon.ui.theme.SystemAccent.color.value = seed
                 for (dark in listOf(true, false)) {
                     val t = if (dark) "dark" else "light"
-                    shoot("my-$name-phone-add-$t", 600, 1260, dark = dark) { booted = true; open(Screen.DeckEditor(deckId, startTab = 1)) }
+                    shoot("my-$name-phone-add-$t", 600, 1260, dark = dark) { open(Screen.DeckEditor(deckId, startTab = 1)) }
                 }
             }
             app.lockon.ui.theme.SystemAccent.color.value = seeds[0].second
             for (style in app.lockon.data.ColorStyle.entries - app.lockon.data.ColorStyle.TONAL_SPOT) {
                 runBlocking { container.settings.setColorStyle(style) }
-                shoot("my-blue-${style.name.lowercase()}-phone-add-dark", 600, 1260) { booted = true; open(Screen.DeckEditor(deckId, startTab = 1)) }
+                shoot("my-blue-${style.name.lowercase()}-phone-add-dark", 600, 1260) { open(Screen.DeckEditor(deckId, startTab = 1)) }
             }
             runBlocking { container.settings.setColorStyle(app.lockon.data.ColorStyle.TONAL_SPOT); container.settings.setPureBlack(true) }
-            shoot("my-blue-black-phone-add-dark", 600, 1260) { booted = true; open(Screen.DeckEditor(deckId, startTab = 1)) }
+            shoot("my-blue-black-phone-add-dark", 600, 1260) { open(Screen.DeckEditor(deckId, startTab = 1)) }
         } finally {
             app.lockon.ui.theme.SystemAccent.color.value = null
             runBlocking {
@@ -467,50 +457,48 @@ class ScreenshotTest {
         }
     }
 
-    /** The phone deck editor, with a throwaway first shot since the first can catch the boot cover. */
     @Test fun renderPhoneEditor() {
-        shoot("tmp-phone-first", 600, 1260) { open(Screen.DeckEditor(deckId)) }
         shoot("phone-editor", 600, 1260) { open(Screen.DeckEditor(deckId)) }
         shoot("light-phone-editor", 600, 1260, dark = false) { open(Screen.DeckEditor(deckId)) }
         shoot("phone-add-cards", 600, 1260) { open(Screen.DeckEditor(deckId, startTab = 1)) }
         shoot("light-phone-add-cards", 600, 1260, dark = false) { open(Screen.DeckEditor(deckId, startTab = 1)) }
-        val filters = androidx.compose.ui.geometry.Offset(545f, 181f)
+        val filters = Offset(545f, 181f)
         // The way a person gets there: open the deck, tap Add in the bar, then Filters.
-        val add = androidx.compose.ui.geometry.Offset(300f, 1198f)
+        val add = Offset(300f, 1198f)
         // Opened from the Decks list after the app has started, not restored while it boots.
-        val row = androidx.compose.ui.geometry.Offset(350f, 640f)
+        val row = Offset(350f, 640f)
         shoot("light-phone-add-filters-path", 600, 1260, dark = false, taps = listOf(row, add, filters)) { select(Tab.DECKS) }
         shoot("phone-add-filters-path", 600, 1260, taps = listOf(row, add, filters)) { select(Tab.DECKS) }
-        shoot("phone-add-filters-picked", 600, 1260, taps = listOf(row, add, filters, androidx.compose.ui.geometry.Offset(105f, 642f), androidx.compose.ui.geometry.Offset(270f, 798f), androidx.compose.ui.geometry.Offset(335f, 798f))) { select(Tab.DECKS) }
-        shoot("light-phone-add-filters-picked", 600, 1260, dark = false, taps = listOf(row, add, filters, androidx.compose.ui.geometry.Offset(105f, 642f), androidx.compose.ui.geometry.Offset(270f, 798f), androidx.compose.ui.geometry.Offset(335f, 798f))) { select(Tab.DECKS) }
-        shoot("phone-small-filters", 540, 960, taps = listOf(androidx.compose.ui.geometry.Offset(485f, 181f))) { open(Screen.DeckEditor(deckId, startTab = 1)) }
-        shoot("phone-card-details", 600, 1260, taps = listOf(androidx.compose.ui.geometry.Offset(110f, 330f))) { select(Tab.CARDS) }
-        shoot("light-phone-card-details", 600, 1260, dark = false, taps = listOf(androidx.compose.ui.geometry.Offset(110f, 330f))) { select(Tab.CARDS) }
+        shoot("phone-add-filters-picked", 600, 1260, taps = listOf(row, add, filters, Offset(105f, 642f), Offset(270f, 798f), Offset(335f, 798f))) { select(Tab.DECKS) }
+        shoot("light-phone-add-filters-picked", 600, 1260, dark = false, taps = listOf(row, add, filters, Offset(105f, 642f), Offset(270f, 798f), Offset(335f, 798f))) { select(Tab.DECKS) }
+        shoot("phone-small-filters", 540, 960, taps = listOf(Offset(485f, 181f))) { open(Screen.DeckEditor(deckId, startTab = 1)) }
+        shoot("phone-card-details", 600, 1260, taps = listOf(Offset(110f, 330f))) { select(Tab.CARDS) }
+        shoot("light-phone-card-details", 600, 1260, dark = false, taps = listOf(Offset(110f, 330f))) { select(Tab.CARDS) }
         shoot("phone-cards-closed", 600, 1260) { select(Tab.CARDS) }
         shoot("light-phone-cards-closed", 600, 1260, dark = false) { select(Tab.CARDS) }
-        shoot("phone-cards-filters", 600, 1260, taps = listOf(androidx.compose.ui.geometry.Offset(545f, 114f))) { select(Tab.CARDS) }
-        shoot("light-phone-cards-filters", 600, 1260, dark = false, taps = listOf(androidx.compose.ui.geometry.Offset(545f, 114f))) { select(Tab.CARDS) }
-        shoot("phone-add-filters", 600, 1260, taps = listOf(filters), hover = androidx.compose.ui.geometry.Offset(5f, 5f)) { open(Screen.DeckEditor(deckId, startTab = 1)) }
-        shoot("light-phone-add-filters", 600, 1260, dark = false, taps = listOf(filters), hover = androidx.compose.ui.geometry.Offset(5f, 5f)) { open(Screen.DeckEditor(deckId, startTab = 1)) }
+        shoot("phone-cards-filters", 600, 1260, taps = listOf(Offset(545f, 114f))) { select(Tab.CARDS) }
+        shoot("light-phone-cards-filters", 600, 1260, dark = false, taps = listOf(Offset(545f, 114f))) { select(Tab.CARDS) }
+        shoot("phone-add-filters", 600, 1260, taps = listOf(filters), hover = Offset(5f, 5f)) { open(Screen.DeckEditor(deckId, startTab = 1)) }
+        shoot("light-phone-add-filters", 600, 1260, dark = false, taps = listOf(filters), hover = Offset(5f, 5f)) { open(Screen.DeckEditor(deckId, startTab = 1)) }
     }
 
     /** One deck section at a time, for going through them: both themes, and a tall shot of the whole page. */
     @Test fun renderPhoneSections() {
-        shoot("tmp-phone-first", 600, 1260) { open(Screen.DeckEditor(deckId)) }
-        val rest = androidx.compose.ui.geometry.Offset(5f, 5f)
-        val draw = androidx.compose.ui.geometry.Offset(300f, 1115f)
+        val rest = Offset(5f, 5f)
+        val draw = Offset(300f, 1115f)
         shoot("phone-test-settled", 600, 1260, hover = rest) { open(Screen.DeckEditor(deckId, startTab = 3)) }
         shoot("light-phone-test-settled", 600, 1260, dark = false, hover = rest) { open(Screen.DeckEditor(deckId, startTab = 3)) }
         shoot("phone-test-long", 600, 1260, taps = listOf(draw, draw, draw)) { open(Screen.DeckEditor(deckId, startTab = 3)) }
         shoot("phone-test-small", 540, 960, hover = rest) { open(Screen.DeckEditor(deckId, startTab = 3)) }
-        shoot("phone-matches-picked", 600, 1260, taps = listOf(androidx.compose.ui.geometry.Offset(380f, 985f)), hover = rest) { open(Screen.DeckEditor(deckId, startTab = 4)) }
-        shoot("light-phone-matches-picked", 600, 1260, dark = false, taps = listOf(androidx.compose.ui.geometry.Offset(380f, 985f)), hover = rest) { open(Screen.DeckEditor(deckId, startTab = 4)) }
+        shoot("phone-matches-picked", 600, 1260, taps = listOf(Offset(380f, 985f)), hover = rest) { open(Screen.DeckEditor(deckId, startTab = 4)) }
+        shoot("light-phone-matches-picked", 600, 1260, dark = false, taps = listOf(Offset(380f, 985f)), hover = rest) { open(Screen.DeckEditor(deckId, startTab = 4)) }
         shoot("phone-matches-small", 540, 960, hover = rest) { open(Screen.DeckEditor(deckId, startTab = 4)) }
         listOf(2 to "analysis", 3 to "test", 4 to "matches", 5 to "versions").forEach { (tab, name) ->
             shoot("s-phone-$name", 600, 1260) { open(Screen.DeckEditor(deckId, startTab = tab)) }
             shoot("s-light-phone-$name", 600, 1260, dark = false) { open(Screen.DeckEditor(deckId, startTab = tab)) }
             shoot("s-light-phone-$name-full", 600, 2800, dark = false) { open(Screen.DeckEditor(deckId, startTab = tab)) }
-            // Cards taken out, so the list shows a loss as well as gains.
+        }
+        // Cards taken out, so the list shows a loss as well as gains.
         runBlocking {
             val now = container.decks.currentSnapshot(deckId)!!
             val fewer = now.withQuantity("SMP-001", DeckSection.MAIN, 2)
@@ -519,9 +507,8 @@ class ScreenshotTest {
         }
         shoot("phone-versions-losses", 600, 1260, hover = rest) { open(Screen.DeckEditor(deckId, startTab = 5)) }
         shoot("light-phone-versions-losses", 600, 1260, dark = false, hover = rest) { open(Screen.DeckEditor(deckId, startTab = 5)) }
-        shoot("light-phone-versions-open", 600, 1260, dark = false, taps = listOf(androidx.compose.ui.geometry.Offset(300f, 245f)), hover = rest) { open(Screen.DeckEditor(deckId, startTab = 5)) }
-        shoot("phone-versions-open", 600, 1260, taps = listOf(androidx.compose.ui.geometry.Offset(300f, 245f)), hover = rest) { open(Screen.DeckEditor(deckId, startTab = 5)) }
-    }
+        shoot("light-phone-versions-open", 600, 1260, dark = false, taps = listOf(Offset(300f, 245f)), hover = rest) { open(Screen.DeckEditor(deckId, startTab = 5)) }
+        shoot("phone-versions-open", 600, 1260, taps = listOf(Offset(300f, 245f)), hover = rest) { open(Screen.DeckEditor(deckId, startTab = 5)) }
     }
 
     /**
@@ -533,42 +520,40 @@ class ScreenshotTest {
         val top = cards.first { it.cost != null }.copy(cardNumber = "RNG-001", level = 10, cost = 10, ap = 7, hp = 7)
         val low = top.copy(cardNumber = "RNG-002", level = 1, cost = 1, ap = 0, hp = 0)
         runBlocking { container.catalog.install(CatalogFile(catalogId = "range-test", version = 1, name = "Range test", cards = cards + top + low, printings = emptyList()), CatalogOrigin.FILE, null) }
-        shoot("tmp-phone-first", 600, 1260) { select(Tab.DECKS) }
-        val row = androidx.compose.ui.geometry.Offset(350f, 640f)
-        val add = androidx.compose.ui.geometry.Offset(300f, 1198f)
-        val filters = androidx.compose.ui.geometry.Offset(545f, 181f)
+        val row = Offset(350f, 640f)
+        val add = Offset(300f, 1198f)
+        val filters = Offset(545f, 181f)
         shoot("phone-filters-real", 600, 1260, taps = listOf(row, add, filters)) { select(Tab.DECKS) }
         shoot("light-phone-filters-real", 600, 1260, dark = false, taps = listOf(row, add, filters)) { select(Tab.DECKS) }
-        shoot("phone-small-filters-real", 540, 960, taps = listOf(androidx.compose.ui.geometry.Offset(485f, 181f))) { open(Screen.DeckEditor(deckId, startTab = 1)) }
-        shoot("light-phone-cards-filters-real", 600, 1260, dark = false, taps = listOf(androidx.compose.ui.geometry.Offset(545f, 114f))) { select(Tab.CARDS) }
+        shoot("phone-small-filters-real", 540, 960, taps = listOf(Offset(485f, 181f))) { open(Screen.DeckEditor(deckId, startTab = 1)) }
+        shoot("light-phone-cards-filters-real", 600, 1260, dark = false, taps = listOf(Offset(545f, 114f))) { select(Tab.CARDS) }
         runBlocking { container.catalog.restoreBundled(File("../shared/src/commonMain/composeResources/files/catalog/sample-catalog.json").readText()) }
     }
 
     /** The phone Decks screen, and its + opened. */
     /** The header on every page of a deck on a phone. */
     @Test fun renderPhoneDeckHeaders() {
-        shoot("tmp-phone-first", 600, 1260) { select(Tab.DECKS) }
         (0..7).forEach { tab ->
-            shoot("head-phone-$tab", 600, 1260, hover = androidx.compose.ui.geometry.Offset(5f, 5f)) { open(Screen.DeckEditor(deckId, startTab = tab)) }
+            shoot("head-phone-$tab", 600, 1260, hover = Offset(5f, 5f)) { open(Screen.DeckEditor(deckId, startTab = tab)) }
         }
-        shoot("head-light-phone-0", 600, 1260, dark = false, hover = androidx.compose.ui.geometry.Offset(5f, 5f)) { open(Screen.DeckEditor(deckId, startTab = 0)) }
+        shoot("head-light-phone-0", 600, 1260, dark = false, hover = Offset(5f, 5f)) { open(Screen.DeckEditor(deckId, startTab = 0)) }
     }
 
     /** What desktop took from the phone review. */
     /** The desktop's controls side by side: the editor's two panels, the card browser and the deck list, in both themes. */
     @Test fun renderDesktopButtons() {
-        val rest = androidx.compose.ui.geometry.Offset(5f, 700f)
+        val rest = Offset(5f, 700f)
         for (dark in listOf(true, false)) {
             val t = if (dark) "dark" else "light"
             shoot("btn-editor-$t", 1980, 1290, dark = dark, hover = rest) { open(Screen.DeckEditor(deckId)) }
             shoot("btn-cards-$t", 1980, 1290, dark = dark, hover = rest) { select(Tab.CARDS) }
             shoot("btn-decks-$t", 1980, 1290, dark = dark, hover = rest) { select(Tab.DECKS) }
             // Deck colors off and scrolled: cards with room for more copies, so + is teal, and − disabled at zero.
-            shoot("btn-steppers-$t", 1980, 1290, dark = dark, taps = listOf(androidx.compose.ui.geometry.Offset(1015f, 266f)),
-                scrollAt = androidx.compose.ui.geometry.Offset(600f, 800f), hover = rest) { open(Screen.DeckEditor(deckId)) }
-            shoot("btn-filters-$t", 1980, 1290, dark = dark, taps = listOf(androidx.compose.ui.geometry.Offset(795f, 192f)), hover = rest) { open(Screen.DeckEditor(deckId)) }
+            shoot("btn-steppers-$t", 1980, 1290, dark = dark, taps = listOf(Offset(1015f, 266f)),
+                scrollAt = Offset(600f, 800f), hover = rest) { open(Screen.DeckEditor(deckId)) }
+            shoot("btn-filters-$t", 1980, 1290, dark = dark, taps = listOf(Offset(795f, 192f)), hover = rest) { open(Screen.DeckEditor(deckId)) }
             // A + under the pointer, to see the hover step.
-            shoot("btn-hover-$t", 1980, 1290, dark = dark, hover = androidx.compose.ui.geometry.Offset(216f, 649f)) { open(Screen.DeckEditor(deckId)) }
+            shoot("btn-hover-$t", 1980, 1290, dark = dark, hover = Offset(216f, 649f)) { open(Screen.DeckEditor(deckId)) }
         }
     }
 
@@ -576,31 +561,41 @@ class ScreenshotTest {
     @Test fun renderSelectionEdges() {
         for (dark in listOf(true, false)) {
             val t = if (dark) "dark" else "light"
-            shoot("edge-deck-$t", 1980, 1290, dark = dark, hover = androidx.compose.ui.geometry.Offset(580f, 500f)) { select(Tab.DECKS) }
-            shoot("edge-card-$t", 1980, 1290, dark = dark, taps = listOf(androidx.compose.ui.geometry.Offset(300f, 460f))) { select(Tab.CARDS) }
-            shoot("edge-editor-$t", 1980, 1290, dark = dark, hover = androidx.compose.ui.geometry.Offset(140f, 460f)) { open(Screen.DeckEditor(deckId)) }
+            shoot("edge-deck-$t", 1980, 1290, dark = dark, hover = Offset(580f, 500f)) { select(Tab.DECKS) }
+            shoot("edge-card-$t", 1980, 1290, dark = dark, taps = listOf(Offset(300f, 460f))) { select(Tab.CARDS) }
+            shoot("edge-editor-$t", 1980, 1290, dark = dark, hover = Offset(140f, 460f)) { open(Screen.DeckEditor(deckId)) }
         }
     }
 
     @Test fun renderDesktopParity() {
         shoot("tmp-desktop-first", 1980, 1290) { select(Tab.DECKS) }
-        val rest = androidx.compose.ui.geometry.Offset(5f, 700f)
+        val rest = Offset(5f, 700f)
         for (dark in listOf(true, false)) {
             val t = if (dark) "dark" else "light"
             shoot("par-settings-$t", 1980, 1290, dark = dark, hover = rest) { select(Tab.SETTINGS) }
             shoot("par-sync-$t", 1980, 1290, dark = dark, controller = client, hover = rest) { select(Tab.SYNC) }
-            shoot("par-filters-$t", 1980, 1290, dark = dark, taps = listOf(androidx.compose.ui.geometry.Offset(930f, 195f)), hover = rest) { open(Screen.DeckEditor(deckId)) }
-            shoot("par-details-$t", 1980, 1290, dark = dark, taps = listOf(androidx.compose.ui.geometry.Offset(140f, 460f)), hover = rest) { open(Screen.DeckEditor(deckId)) }
-            shoot("par-versions-$t", 1980, 1290, dark = dark, taps = listOf(androidx.compose.ui.geometry.Offset(1880f, 243f)), hover = rest) { open(Screen.DeckEditor(deckId)) }
+            shoot("par-filters-$t", 1980, 1290, dark = dark, taps = listOf(Offset(930f, 195f)), hover = rest) { open(Screen.DeckEditor(deckId)) }
+            shoot("par-details-$t", 1980, 1290, dark = dark, taps = listOf(Offset(140f, 460f)), hover = rest) { open(Screen.DeckEditor(deckId)) }
+            shoot("par-versions-$t", 1980, 1290, dark = dark, taps = listOf(Offset(1880f, 243f)), hover = rest) { open(Screen.DeckEditor(deckId)) }
         }
     }
 
     @Test fun renderPhoneDecks() {
-        val plus = androidx.compose.ui.geometry.Offset(531f, 1068f)
-        shoot("phone-library", 600, 1260) { select(Tab.DECKS) }
-        shoot("light-phone-library", 600, 1260, dark = false) { select(Tab.DECKS) }
-        shoot("phone-decks-actions", 600, 1260, taps = listOf(plus)) { select(Tab.DECKS) }
-        shoot("light-phone-decks-actions", 600, 1260, dark = false, taps = listOf(plus)) { select(Tab.DECKS) }
+        val create = Offset(490f, 54f)
+        val gallery = Offset(465f, 148f)
+        val drafts = Offset(480f, 216f)
+        app.lockon.ui.components.previewPhoneControls = true
+        try {
+            for (light in listOf(false, true)) {
+                val prefix = if (light) "light-" else ""
+                shoot("${prefix}phone-library", 600, 1260, dark = !light) { select(Tab.DECKS) }
+                shoot("${prefix}phone-drafts", 600, 1260, dark = !light, taps = listOf(drafts)) { select(Tab.DECKS) }
+                shoot("${prefix}phone-gallery", 600, 1260, dark = !light, taps = listOf(gallery)) { select(Tab.DECKS) }
+                shoot("${prefix}phone-new-deck", 600, 1260, dark = !light, taps = listOf(create)) { select(Tab.DECKS) }
+            }
+        } finally {
+            app.lockon.ui.components.previewPhoneControls = false
+        }
     }
 
     /** New deck, drawn on its own because it opens from a button. */
@@ -689,8 +684,8 @@ class ScreenshotTest {
         seed("over", "Over the limit", full + DeckEntry("SMP-012", 3), record, day)
         seed("legal", "Newtype Control", full, record, day)
 
-        shoot("desktop-tiles", 1980, 1290, hover = androidx.compose.ui.geometry.Offset(1380f, 300f)) { select(Tab.DECKS) }
-        shoot("light-desktop-tiles", 1980, 1290, dark = false, hover = androidx.compose.ui.geometry.Offset(1380f, 300f)) { select(Tab.DECKS) }
+        shoot("desktop-tiles", 1980, 1290, hover = Offset(1380f, 300f)) { select(Tab.DECKS) }
+        shoot("light-desktop-tiles", 1980, 1290, dark = false, hover = Offset(1380f, 300f)) { select(Tab.DECKS) }
         container.catalog.restoreBundled(File("../shared/src/commonMain/composeResources/files/catalog/sample-catalog.json").readText())
     }
 
@@ -699,7 +694,7 @@ class ScreenshotTest {
      * tall phone page. Designers may add shots of their own states (editing a game) after these.
      */
     @Test fun renderMatchesCouncil() {
-        val rest = androidx.compose.ui.geometry.Offset(5f, 5f)
+        val rest = Offset(5f, 5f)
         shoot("council-desktop-matches", 1980, 1290) { open(Screen.DeckEditor(deckId, startTab = 4)) }
         shoot("council-light-desktop-matches", 1980, 1290, dark = false) { open(Screen.DeckEditor(deckId, startTab = 4)) }
         shoot("council-phone-matches", 600, 1260, hover = rest) { open(Screen.DeckEditor(deckId, startTab = 4)) }
@@ -707,12 +702,12 @@ class ScreenshotTest {
         shoot("council-phone-matches-small", 540, 960, hover = rest) { open(Screen.DeckEditor(deckId, startTab = 4)) }
         shoot("council-light-phone-matches-full", 600, 2800, dark = false, hover = rest) { open(Screen.DeckEditor(deckId, startTab = 4)) }
         // Tapping a game opens it for editing.
-        shoot("council-phone-matches-edit", 600, 1260, taps = listOf(androidx.compose.ui.geometry.Offset(250f, 705f)), hover = rest) { open(Screen.DeckEditor(deckId, startTab = 4)) }
-        shoot("council-light-desktop-matches-edit", 1980, 1290, dark = false, taps = listOf(androidx.compose.ui.geometry.Offset(1500f, 987f))) { open(Screen.DeckEditor(deckId, startTab = 4)) }
+        shoot("council-phone-matches-edit", 600, 1260, taps = listOf(Offset(250f, 705f)), hover = rest) { open(Screen.DeckEditor(deckId, startTab = 4)) }
+        shoot("council-light-desktop-matches-edit", 1980, 1290, dark = false, taps = listOf(Offset(1500f, 987f))) { open(Screen.DeckEditor(deckId, startTab = 4)) }
         // Last, since these log a game.
         // Just after logging a win: the new game is lit at the top of the list.
-        shoot("council-phone-matches-logged", 600, 1260, taps = listOf(androidx.compose.ui.geometry.Offset(123f, 1080f))) { open(Screen.DeckEditor(deckId, startTab = 4)) }
-        shoot("council-desktop-matches-logged", 1980, 1290, taps = listOf(androidx.compose.ui.geometry.Offset(1372f, 593f))) { open(Screen.DeckEditor(deckId, startTab = 4)) }
+        shoot("council-phone-matches-logged", 600, 1260, taps = listOf(Offset(123f, 1080f))) { open(Screen.DeckEditor(deckId, startTab = 4)) }
+        shoot("council-desktop-matches-logged", 1980, 1290, taps = listOf(Offset(1372f, 593f))) { open(Screen.DeckEditor(deckId, startTab = 4)) }
     }
 
     /**
@@ -720,7 +715,7 @@ class ScreenshotTest {
      * phone controls) in both themes, with the deck as strips and as card images, and on desktop.
      */
     @Test fun renderQuantityCouncil() {
-        val rest = androidx.compose.ui.geometry.Offset(5f, 5f)
+        val rest = Offset(5f, 5f)
         // Full, partial, single and missing copies side by side, so every state of the control shows.
         val deckId = runBlocking {
             container.decks.create(DeckSnapshot(name = "Blue Red Counts", entries = listOf(
@@ -740,7 +735,7 @@ class ScreenshotTest {
                 shoot("qty-phone-deck-cards-$theme", 600, 1260, dark = dark, hover = rest) { open(Screen.DeckEditor(deckId)) }
                 runBlocking { container.settings.setDeckAsCards(false) }
                 // Add cards as a list: Filters, the list toggle, then Show.
-                val asList = listOf(androidx.compose.ui.geometry.Offset(300f, 140f), androidx.compose.ui.geometry.Offset(545f, 181f), androidx.compose.ui.geometry.Offset(530f, 720f), androidx.compose.ui.geometry.Offset(362f, 1188f))
+                val asList = listOf(Offset(300f, 140f), Offset(545f, 181f), Offset(530f, 720f), Offset(362f, 1188f))
                 shoot("tmp-qty-filters-$theme", 600, 1260, dark = dark, taps = asList.take(2), hover = rest) { open(Screen.DeckEditor(deckId, startTab = 1)) }
                 shoot("qty-phone-add-list-$theme", 600, 1260, dark = dark, taps = asList, hover = rest) { open(Screen.DeckEditor(deckId, startTab = 1)) }
             }
@@ -750,10 +745,10 @@ class ScreenshotTest {
         shoot("qty-desktop-dark", 1980, 1290, hover = rest) { open(Screen.DeckEditor(deckId)) }
         shoot("qty-desktop-light", 1980, 1290, dark = false, hover = rest) { open(Screen.DeckEditor(deckId)) }
         // The card list as a list, and the deck panel as card images.
-        val listToggle = androidx.compose.ui.geometry.Offset(1153f, 183f)
-        val deckCards = androidx.compose.ui.geometry.Offset(1907f, 321f)
-        shoot("qty-desktop-lists-dark", 1980, 1290, taps = listOf(androidx.compose.ui.geometry.Offset(1000f, 120f), listToggle, deckCards), hover = rest) { open(Screen.DeckEditor(deckId)) }
-        shoot("qty-desktop-lists-light", 1980, 1290, dark = false, taps = listOf(androidx.compose.ui.geometry.Offset(1000f, 120f), listToggle, deckCards), hover = rest) { open(Screen.DeckEditor(deckId)) }
+        val listToggle = Offset(1153f, 183f)
+        val deckCards = Offset(1907f, 321f)
+        shoot("qty-desktop-lists-dark", 1980, 1290, taps = listOf(Offset(1000f, 120f), listToggle, deckCards), hover = rest) { open(Screen.DeckEditor(deckId)) }
+        shoot("qty-desktop-lists-light", 1980, 1290, dark = false, taps = listOf(Offset(1000f, 120f), listToggle, deckCards), hover = rest) { open(Screen.DeckEditor(deckId)) }
     }
 
     /** The Card database dialog with the official list installed, as on a computer and a phone, in both themes. */
@@ -808,12 +803,12 @@ class ScreenshotTest {
         fun set(name: String, titleBar: Boolean = true, brand: Boolean = !titleBar) {
             for (dark in listOf(true, false)) {
                 val theme = if (dark) "dark" else "light"
-                shoot("header-$name-library-$theme", 1980, 1290, dark = dark, titleBar = titleBar, brand = brand) { booted = true; select(Tab.DECKS) }
-                shoot("header-$name-cards-$theme", 1980, 1290, dark = dark, titleBar = titleBar, brand = brand) { booted = true; select(Tab.CARDS) }
-                shoot("header-$name-editor-$theme", 1980, 1290, dark = dark, titleBar = titleBar, brand = brand) { booted = true; open(Screen.DeckEditor(deckId)) }
-                shoot("header-$name-settings-$theme", 1980, 1290, dark = dark, titleBar = titleBar, brand = brand) { booted = true; select(Tab.SETTINGS) }
-                shoot("header-$name-narrow-library-$theme", 1320, 1290, dark = dark, titleBar = titleBar, brand = brand) { booted = true; select(Tab.DECKS) }
-                shoot("header-$name-narrow-editor-$theme", 1320, 1290, dark = dark, titleBar = titleBar, brand = brand) { booted = true; open(Screen.DeckEditor(deckId)) }
+                shoot("header-$name-library-$theme", 1980, 1290, dark = dark, titleBar = titleBar, brand = brand) { select(Tab.DECKS) }
+                shoot("header-$name-cards-$theme", 1980, 1290, dark = dark, titleBar = titleBar, brand = brand) { select(Tab.CARDS) }
+                shoot("header-$name-editor-$theme", 1980, 1290, dark = dark, titleBar = titleBar, brand = brand) { open(Screen.DeckEditor(deckId)) }
+                shoot("header-$name-settings-$theme", 1980, 1290, dark = dark, titleBar = titleBar, brand = brand) { select(Tab.SETTINGS) }
+                shoot("header-$name-narrow-library-$theme", 1320, 1290, dark = dark, titleBar = titleBar, brand = brand) { select(Tab.DECKS) }
+                shoot("header-$name-narrow-editor-$theme", 1320, 1290, dark = dark, titleBar = titleBar, brand = brand) { open(Screen.DeckEditor(deckId)) }
             }
         }
         set("new")
@@ -943,7 +938,7 @@ class ScreenshotTest {
 
     /** The phone export in both themes: the editor's Export page and the dialog the library opens. */
     @Test fun renderCardFilters() {
-        val at = { x: Int, y: Int -> androidx.compose.ui.geometry.Offset(x.toFloat(), y.toFloat()) }
+        val at = { x: Int, y: Int -> Offset(x.toFloat(), y.toFloat()) }
         shoot("desktop-card-filters", 1980, 1290, taps = listOf(at(910, 195))) { select(Tab.CARDS) }
         shoot("phone-card-filters", 600, 1260, taps = listOf(at(528, 126))) { select(Tab.CARDS) }
         shoot("light-phone-card-filters", 600, 1260, dark = false, taps = listOf(at(528, 126), at(328, 463), at(399, 463), at(258, 340))) { select(Tab.CARDS) }
@@ -987,11 +982,11 @@ class ScreenshotTest {
         val deck = runBlocking { container.decks.currentSnapshot(deckId)!! }
         val cards = container.catalog.cards.value
         val ruleset = container.catalog.ruleset.value
-        zoomFrames("zoom-desktop", 1980, 1290, at = androidx.compose.ui.geometry.Offset(750f, 700f), closeAt = androidx.compose.ui.geometry.Offset(60f, 640f)) {
+        zoomFrames("zoom-desktop", 1980, 1290, at = Offset(750f, 700f), closeAt = Offset(60f, 640f)) {
             app.lockon.ui.decks.DeckExportDialog(deck, cards, ruleset, files, AppState(CoroutineScope(Dispatchers.Default)), onDismiss = {}, startTab = 1)
         }
-        zoomFrames("zoom-phone", 600, 1260, at = androidx.compose.ui.geometry.Offset(300f, 700f), closeAt = androidx.compose.ui.geometry.Offset(549f, 45f),
-            first = androidx.compose.ui.geometry.Offset(450f, 232f)) {
+        zoomFrames("zoom-phone", 600, 1260, at = Offset(300f, 700f), closeAt = Offset(549f, 45f),
+            first = Offset(450f, 232f)) {
             app.lockon.ui.components.SkyBackground(androidx.compose.ui.Modifier.fillMaxSize()) {
                 androidx.compose.runtime.CompositionLocalProvider(app.lockon.ui.components.LocalNavClearance provides 84.dp) {
                     app.lockon.ui.decks.DeckExportPanel(deck, cards, ruleset, files, AppState(CoroutineScope(Dispatchers.Default)),
@@ -1002,7 +997,7 @@ class ScreenshotTest {
     }
 
     /** Holds at [at] past the hold time, records the opening, then clicks [closeAt] and records the closing. */
-    private fun zoomFrames(name: String, width: Int, height: Int, at: androidx.compose.ui.geometry.Offset, closeAt: androidx.compose.ui.geometry.Offset, first: androidx.compose.ui.geometry.Offset? = null, content: @androidx.compose.runtime.Composable () -> Unit) {
+    private fun zoomFrames(name: String, width: Int, height: Int, at: Offset, closeAt: Offset, first: Offset? = null, content: @androidx.compose.runtime.Composable () -> Unit) {
         val dir = File("build/animation-frames/$name").apply { deleteRecursively(); mkdirs() }
         ImageComposeScene(width, height, Density(1.5f)) {
             app.lockon.ui.theme.LockOnTheme(dark = true) {
@@ -1017,32 +1012,32 @@ class ScreenshotTest {
                 if (save) File(dir, "frame-%03d.png".format(n++)).writeBytes(image.encodeToData(EncodedImageFormat.PNG)!!.bytes)
             }
             repeat(40) { Thread.sleep(40); time += 100_000_000L; scene.render(time) }
-            val mouse = androidx.compose.ui.input.pointer.PointerType.Mouse
-            val primary = androidx.compose.ui.input.pointer.PointerButton.Primary
+            val mouse = PointerType.Mouse
+            val primary = PointerButton.Primary
             // A click to set the page up first, such as switching it to the image.
             if (first != null) {
-                scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Press, first, type = mouse,
-                    buttons = androidx.compose.ui.input.pointer.PointerButtons(isPrimaryPressed = true), button = primary)
-                scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Release, first, type = mouse, button = primary)
+                scene.sendPointerEvent(PointerEventType.Press, first, type = mouse,
+                    buttons = PointerButtons(isPrimaryPressed = true), button = primary)
+                scene.sendPointerEvent(PointerEventType.Release, first, type = mouse, button = primary)
                 repeat(10) { Thread.sleep(40); time += 100_000_000L; scene.render(time) }
             }
-            scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Move, at, type = mouse)
-            scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Press, at, type = mouse,
-                buttons = androidx.compose.ui.input.pointer.PointerButtons(isPrimaryPressed = true), button = primary)
+            scene.sendPointerEvent(PointerEventType.Move, at, type = mouse)
+            scene.sendPointerEvent(PointerEventType.Press, at, type = mouse,
+                buttons = PointerButtons(isPrimaryPressed = true), button = primary)
             // The hold, then the opening.
             repeat(40) { frame(it % 2 == 0) }
-            scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Release, at, type = mouse, button = primary)
+            scene.sendPointerEvent(PointerEventType.Release, at, type = mouse, button = primary)
             repeat(10) { frame(it == 9) }
-            scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Move, closeAt, type = mouse)
-            scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Press, closeAt, type = mouse,
-                buttons = androidx.compose.ui.input.pointer.PointerButtons(isPrimaryPressed = true), button = primary)
-            scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Release, closeAt, type = mouse, button = primary)
+            scene.sendPointerEvent(PointerEventType.Move, closeAt, type = mouse)
+            scene.sendPointerEvent(PointerEventType.Press, closeAt, type = mouse,
+                buttons = PointerButtons(isPrimaryPressed = true), button = primary)
+            scene.sendPointerEvent(PointerEventType.Release, closeAt, type = mouse, button = primary)
             repeat(24) { frame(it % 2 == 0) }
         }
         assertTrue(File(dir, "frame-000.png").exists())
     }
 
-    /** Clicks Save image in the export dialog and checks the file is a 1080-pixel-wide PNG. */
+    /** Clicks Save PNG in the export dialog and checks the full-resolution output. */
     @Test fun savesTheDeckImageAsPng() {
         val saved = java.util.concurrent.CompletableFuture<ByteArray>()
         val capturing = object : FileBridge {
@@ -1066,9 +1061,10 @@ class ScreenshotTest {
         }.use { scene ->
             repeat(5) { frame -> Thread.sleep(60); scene.render((frame + 1) * 100_000_000L) }
             File(out, "desktop-export-image-before-save.png").writeBytes(scene.render(600_000_000L).encodeToData(EncodedImageFormat.PNG)!!.bytes)
-            val button = androidx.compose.ui.geometry.Offset(905f, 550f)
-            scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Press, button)
-            scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Release, button)
+            // The action sits at the bottom of the 760 dp dialog, in the right column.
+            val button = Offset(905f, 1204f)
+            scene.sendPointerEvent(PointerEventType.Press, button)
+            scene.sendPointerEvent(PointerEventType.Release, button)
             // Frames keep coming until the image arrives, as they would in a window.
             var frame = 6L
             val deadline = System.nanoTime() + 60_000_000_000L
@@ -1132,16 +1128,16 @@ class ScreenshotTest {
             fun frames(n: Int) = repeat(n) { Thread.sleep(40); time += 16_000_000L; scene.render(time) }
             frames(10)
             // The card's upper-left quarter, so the tilt leans that way.
-            val aim = androidx.compose.ui.geometry.Offset(margin + width * 0.25f, margin + cardHeight * 0.25f)
-            scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Enter, aim)
-            scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Move, aim + androidx.compose.ui.geometry.Offset(4f, 4f))
+            val aim = Offset(margin + width * 0.25f, margin + cardHeight * 0.25f)
+            scene.sendPointerEvent(PointerEventType.Enter, aim)
+            scene.sendPointerEvent(PointerEventType.Move, aim + Offset(4f, 4f))
             frames(20)
             File(out, "desktop-hover.png").writeBytes(scene.render(time).encodeToData(EncodedImageFormat.PNG)!!.bytes)
             // + is the 48 dp target at the right end of the control plate.
-            val plus = androidx.compose.ui.geometry.Offset(margin + width - 24f * 1.5f, margin + cardHeight + (6f + 24f) * 1.5f)
-            scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Move, plus)
-            scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Press, plus)
-            scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Release, plus)
+            val plus = Offset(margin + width - 24f * 1.5f, margin + cardHeight + (6f + 24f) * 1.5f)
+            scene.sendPointerEvent(PointerEventType.Move, plus)
+            scene.sendPointerEvent(PointerEventType.Press, plus)
+            scene.sendPointerEvent(PointerEventType.Release, plus)
             frames(4)
             File(out, "desktop-add-flash.png").writeBytes(scene.render(time).encodeToData(EncodedImageFormat.PNG)!!.bytes)
         }
@@ -1159,9 +1155,9 @@ class ScreenshotTest {
             var time = 0L
             fun frames(n: Int) = repeat(n) { Thread.sleep(40); time += 16_000_000L; scene.render(time) }
             fun restOn(name: String, x: Float, y: Float) {
-                val at = androidx.compose.ui.geometry.Offset(x, y)
-                scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Move, at)
-                scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Move, at + androidx.compose.ui.geometry.Offset(2f, 2f))
+                val at = Offset(x, y)
+                scene.sendPointerEvent(PointerEventType.Move, at)
+                scene.sendPointerEvent(PointerEventType.Move, at + Offset(2f, 2f))
                 frames(20)
                 File(out, "$name.png").writeBytes(scene.render(time).encodeToData(EncodedImageFormat.PNG)!!.bytes)
             }
@@ -1246,9 +1242,9 @@ class ScreenshotTest {
                 fun frames(n: Int) = repeat(n) { Thread.sleep(40); time += 50_000_000L; scene.render(time) }
                 frames(10)
                 // Close is the last 46 dp button, as tall as the 32 dp bar: 1.5 px per dp.
-                val close = androidx.compose.ui.geometry.Offset(600f - 23 * 1.5f, 16 * 1.5f)
-                scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Move, close)
-                scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Move, close + androidx.compose.ui.geometry.Offset(1f, 1f))
+                val close = Offset(600f - 23 * 1.5f, 16 * 1.5f)
+                scene.sendPointerEvent(PointerEventType.Move, close)
+                scene.sendPointerEvent(PointerEventType.Move, close + Offset(1f, 1f))
                 frames(20)
                 File(out, "${if (dark) "" else "light-"}desktop-title-bar.png").writeBytes(scene.render(time).encodeToData(EncodedImageFormat.PNG)!!.bytes)
             }
@@ -1266,4 +1262,3 @@ private class FrameThreadDispatcher : kotlinx.coroutines.CoroutineDispatcher() {
         while (true) (queue.poll() ?: return).run()
     }
 }
-

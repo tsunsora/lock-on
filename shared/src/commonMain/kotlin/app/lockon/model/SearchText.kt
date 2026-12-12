@@ -28,7 +28,8 @@ internal object SearchText {
                 isInvisible(char) -> Unit
                 else -> {
                     val lower = char.lowercaseChar()
-                    append(replacements[lower] ?: lower.toString())
+                    val replacement = replacements[lower]
+                    if (replacement == null) append(lower) else append(replacement)
                 }
             }
         }
@@ -43,8 +44,35 @@ internal object SearchText {
 
 /** A card's searchable text, worked out on the first search and kept, as typing checks every card per letter. */
 internal class CardSearchText(card: Card) {
-    private val everything = SearchText.fold(listOf(card.name, card.cardNumber, card.traits.joinToString(" "), card.displayText).joinToString("\n"))
-    private val runs = listOf(card.name, card.cardNumber, card.traits.joinToString(" ")).flatMap { compactRuns(SearchText.fold(it)) }
+    private val everything: String
+    private val joined: String
+    private val starts: IntArray
+
+    init {
+        val name = SearchText.fold(card.name)
+        val number = SearchText.fold(card.cardNumber)
+        val traits = SearchText.fold(card.traits.joinToString(" "))
+        everything = "$name\n$number\n$traits\n${SearchText.fold(card.displayText)}"
+        // Store word offsets instead of copying the rest of the field for every word.
+        val offsets = IntArray(name.length + number.length + traits.length)
+        var count = 0
+        joined = buildString(offsets.size + 3) {
+            for (field in arrayOf(name, number, traits)) {
+                var boundary = true
+                for (c in field) {
+                    if (c.isLetterOrDigit()) {
+                        if (boundary) offsets[count++] = length
+                        append(c)
+                        boundary = false
+                    } else {
+                        boundary = c != '\''
+                    }
+                }
+                append('\n') // A compact match may span words, never fields.
+            }
+        }
+        starts = offsets.copyOf(count)
+    }
 
     /**
      * Anywhere as written, or ignoring spaces and punctuation from the start of a word of the name,
@@ -53,10 +81,5 @@ internal class CardSearchText(card: Card) {
      * every 1.
      */
     fun contains(folded: String, compact: String): Boolean =
-        everything.contains(folded) || (compact.length >= 2 && runs.any { it.startsWith(compact) })
-
-    /** "z'gok e" gives "zgoke" and "e"; an apostrophe doesn't start a word, so "chars" finds Char's. */
-    private fun compactRuns(folded: String): List<String> = folded.indices.filter { index ->
-        folded[index].isLetterOrDigit() && (index == 0 || !(folded[index - 1].isLetterOrDigit() || folded[index - 1] == '\''))
-    }.map { SearchText.compact(folded.substring(it)) }
+        everything.contains(folded) || (compact.length >= 2 && starts.any { joined.startsWith(compact, it) })
 }

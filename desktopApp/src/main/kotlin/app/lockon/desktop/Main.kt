@@ -203,26 +203,22 @@ private fun bootDark(container: AppContainer): Boolean = when (container.setting
 }
 
 private class DesktopFileBridge(private val owner: Frame) : FileBridge {
+    private suspend fun chooseFile(mode: Int, suggestedName: String? = null): File? = withContext(Dispatchers.Main) {
+        FileDialog(owner, if (mode == FileDialog.SAVE) "Save" else "Open", mode).run {
+            if (suggestedName != null) file = suggestedName
+            isVisible = true
+            file?.let { File(directory, it) }
+        }
+    }
+
     override suspend fun saveText(suggestedName: String, mimeType: String, content: String): Boolean {
-        val file = withContext(Dispatchers.Main) {
-            FileDialog(owner, "Save", FileDialog.SAVE).run {
-                file = suggestedName
-                isVisible = true
-                if (file == null) null else File(directory, file)
-            }
-        } ?: return false
+        val file = chooseFile(FileDialog.SAVE, suggestedName) ?: return false
         withContext(Dispatchers.IO) { file.writeText(content) }
         return true
     }
 
     override suspend fun saveBytes(suggestedName: String, mimeType: String, content: ByteArray): Boolean {
-        val file = withContext(Dispatchers.Main) {
-            FileDialog(owner, "Save", FileDialog.SAVE).run {
-                file = suggestedName
-                isVisible = true
-                if (file == null) null else File(directory, file)
-            }
-        } ?: return false
+        val file = chooseFile(FileDialog.SAVE, suggestedName) ?: return false
         withContext(Dispatchers.IO) { file.writeBytes(content) }
         return true
     }
@@ -238,12 +234,7 @@ private class DesktopFileBridge(private val owner: Frame) : FileBridge {
         }
 
     override suspend fun openText(mimeTypes: List<String>): String? {
-        val file = withContext(Dispatchers.Main) {
-            FileDialog(owner, "Open", FileDialog.LOAD).run {
-                isVisible = true
-                if (file == null) null else File(directory, file)
-            }
-        } ?: return null
+        val file = chooseFile(FileDialog.LOAD) ?: return null
         return withContext(Dispatchers.IO) { file.readText() }
     }
 }

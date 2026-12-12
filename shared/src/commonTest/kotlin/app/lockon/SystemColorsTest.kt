@@ -3,6 +3,7 @@ package app.lockon
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import app.lockon.ui.theme.Oklch
 import app.lockon.ui.theme.contrast
 import app.lockon.data.ColorStyle
@@ -60,6 +61,19 @@ class SystemColorsTest {
             assertTrue(contrast(ink, t.softThumb) >= 4.5f, "$where: chosen option on its thumb ${contrast(ink, t.softThumb)}")
             assertTrue(contrast(c.onPrimaryContainer, c.primaryContainer) >= 4.5f, "$where: container text")
             assertTrue(contrast(c.onSecondaryContainer, c.secondaryContainer) >= 4.5f, "$where: chip text")
+        }
+    }
+
+    @Test
+    fun lightDeckSurfacesStandOutAndKeepStatusReadable() {
+        for (style in ColorStyle.entries) for (seed in seeds) {
+            val c = materialYouScheme(seed, dark = false, style = style)
+            val tones = materialTones(c, dark = false)
+            val where = "style=$style seed=${seed.value.toString(16)}"
+            assertTrue(tones.panelStrong.luminance() > tones.sky.first().luminance(), where)
+            assertTrue(contrast(c.onSurface, tones.panelStrong) >= 4.5f, "$where deck titles")
+            assertTrue(contrast(c.onSurfaceVariant, tones.panelStrong) >= 4.5f, "$where draft counts")
+            assertTrue(contrast(c.primary, tones.panelStrong) >= 4.5f, "$where legal status")
         }
     }
 

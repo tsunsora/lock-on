@@ -10,10 +10,11 @@ import app.lockon.ui.components.Reveal
 import app.lockon.ui.components.RevealValue
 import app.lockon.ui.components.RevealItems
 import app.lockon.ui.components.FadeSwap
+import app.lockon.ui.components.fadeEnd
+import app.lockon.ui.components.fadeStart
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.border
 import app.lockon.ui.components.LineIcons
 import androidx.compose.runtime.derivedStateOf
 import app.lockon.ui.components.rememberArrival
@@ -21,9 +22,7 @@ import app.lockon.ui.components.arrive
 import app.lockon.ui.components.onDialogStage
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.material3.TriStateCheckbox
@@ -43,7 +42,6 @@ import app.lockon.ui.components.Motion
 import app.lockon.ui.components.motion
 import kotlin.math.roundToInt
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -59,7 +57,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -103,10 +100,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import app.lockon.model.DeckSection
 import app.lockon.model.DeckSummary
-import app.lockon.platform.formatTimestamp
 import app.lockon.sync.AutoSyncState
 import app.lockon.sync.ClientSyncController
 import app.lockon.sync.DeckSharing
@@ -125,8 +120,9 @@ import app.lockon.sync.SyncTransfer
 import app.lockon.ui.components.GameButton
 import app.lockon.ui.components.GameButtonStyle
 import app.lockon.ui.components.GameDialog
+import app.lockon.ui.components.GameMenu
+import app.lockon.ui.components.GameMenuItem
 import app.lockon.ui.components.panelFill
-import app.lockon.ui.components.GlassIconButton
 import app.lockon.ui.components.LocalNavClearance
 import app.lockon.ui.components.LocalReduceMotion
 import app.lockon.ui.components.loopingFloat
@@ -186,8 +182,8 @@ fun SyncScreen(
                             .padding(start = TrayInset, end = TrayInset, top = if (grouped) GroupedTabsTop else 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        ThisDevice(deviceName, status)
-                        PillTabs(listOf("Devices", "Send decks"), if (sending) 1 else 0, { onSendingChange(it == 1) }, Modifier, fill = true, soft = true, itemHeight = ControlSize, bare = true)
+                        ThisDevice(deviceName, status, controller is HostSyncController)
+                        PillTabs(listOf("Devices", "Send decks"), if (sending) 1 else 0, { onSendingChange(it == 1) }, Modifier, fill = true, soft = true, icons = listOf(LineIcons.Sync, LineIcons.Send), itemHeight = ControlSize)
                     }
                 }
                 Crossfade(sending, Modifier.weight(1f).fillMaxWidth(), animationSpec = motion(), label = "sync-page") { send ->
@@ -199,11 +195,6 @@ fun SyncScreen(
     }
 }
 
-/** A panel on this screen: the solid fill of the other screens, in the phone's tile shape or the given wider one. */
-@Composable
-private fun Modifier.syncPanel(wide: androidx.compose.ui.graphics.Shape): Modifier =
-    clip(if (app.lockon.ui.components.LocalTopBand.current.height == 0.dp) LockOnShapes.tile else wide).background(panelFill())
-
 /** Windows at least this wide, or wide and too short for a tray, group the page into panels. */
 private val SideBySide = 840.dp
 
@@ -212,13 +203,12 @@ private val LocalGrouped = androidx.compose.runtime.compositionLocalOf { false }
 
 /** The grouped column: its width, the tabs' place over it, and the gap between its panels. */
 private val GroupedWidth = 760.dp
-private val GroupedTabsWidth = 244.dp
 private val GroupedTabsTop = 16.dp
-private val PanelGap = 24.dp
+private val PanelGap = 16.dp
 private val PanelPad = 18.dp
 
 /** Between one section and the next in the tray layout, and between a section's heading and rows in both. */
-private val SectionGap = 28.dp
+private val SectionGap = 16.dp
 private val RowGap = 12.dp
 
 /** The phone's screen padding. A thumb gets 48 dp on everything here. */
@@ -282,9 +272,9 @@ private fun SyncFrame(
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // A window too short to pin the actions: they scroll with the list instead.
-        val roomy = maxHeight >= 420.dp
+        val roomy = maxHeight - clearance >= if (bottomPanel) 412.dp else 320.dp
         Column(Modifier.fillMaxSize()) {
-            DeviceList(Modifier.weight(1f).fillMaxWidth(), PaddingValues(start = TrayInset, end = TrayInset, top = 16.dp, bottom = RowGap), fromBottom = false) {
+            DeviceList(Modifier.weight(1f).fillMaxWidth(), PaddingValues(start = TrayInset, end = TrayInset, top = 16.dp, bottom = RowGap + if (roomy) 0.dp else clearance)) {
                 if (top != null && !roomy) Column(Modifier.fillMaxWidth().padding(bottom = SectionGap).clip(LockOnShapes.tile).background(panelFill()).padding(TrayInset), content = top)
                 list()
                 if (bottom != null && !roomy) Column(Modifier.fillMaxWidth().padding(top = SectionGap), content = bottom)
@@ -302,14 +292,12 @@ private fun SyncFrame(
     }
 }
 
-/** The scrolling column of devices. [fromBottom] rests a short list on its end, near the thumb. */
 @Composable
-private fun DeviceList(modifier: Modifier, padding: PaddingValues, fromBottom: Boolean, content: @Composable ColumnScope.() -> Unit) {
+private fun DeviceList(modifier: Modifier, padding: PaddingValues, content: @Composable ColumnScope.() -> Unit) {
     BoxWithConstraints(modifier) {
         val scrollState = rememberScrollState()
         Column(
             Modifier.fillMaxWidth().verticalScroll(scrollState).heightIn(min = maxHeight).padding(padding),
-            verticalArrangement = if (fromBottom) Arrangement.Bottom else Arrangement.Top,
             content = content,
         )
         VerticalScrollBar(scrollState, Modifier.align(Alignment.TopEnd))
@@ -367,28 +355,26 @@ private fun TroubleshootRow(onClick: () -> Unit) {
 }
 
 /**
- * This device, at the top of the screen on its own panel: its mark, its name, that it's on Wi-Fi, and that
- * only decks sync with no account or server (UX rule T2). A sync that needs attention shows under it.
+ * The local device identity stays visible on both tabs, even on a wired network.
  */
 @Composable
-private fun ThisDevice(deviceName: String, status: SyncStatus) {
+private fun ThisDevice(deviceName: String, status: SyncStatus, host: Boolean) {
     val scheme = MaterialTheme.colorScheme
-    val grouped = LocalGrouped.current
     Column(
-        Modifier.fillMaxWidth().dealIn("sync-device", 0).clip(LockOnShapes.tile).background(panelFill())
-            .border(HairlineWidth, glassColors().line, LockOnShapes.tile).animateContentSize(glide())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().dealIn("sync-device", 0).clip(LockOnShapes.tile)
+            .background(panelFill()).background(scheme.primary.copy(alpha = 0.06f))
+            .animateContentSize(glide()).padding(16.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            app.lockon.ui.BrandTile(if (grouped) 56.dp else 48.dp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            DeviceGlyph(desktop = host, size = 48)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(deviceName, style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(LineIcons.Wifi, contentDescription = null, Modifier.size(16.dp), tint = scheme.onSurfaceVariant)
-                    // A non-breaking hyphen, so "Wi-Fi" never splits over two lines.
-                    Text("On Wi‑Fi", style = statusStyle(), color = scheme.onSurfaceVariant, maxLines = 1)
-                }
-                Text("Decks only · no account, no server", style = MaterialTheme.typography.bodySmall, color = app.lockon.ui.components.mutedInk(), maxLines = 2)
+                Text(if (host) "This computer" else "This phone", style = MaterialTheme.typography.labelMedium, color = scheme.primary)
+                Text(deviceName, style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (!LocalGrouped.current) Text("Local network · No account needed", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
+            if (LocalGrouped.current) {
+                Icon(LineIcons.Wifi, null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
+                Text("Local network · No account needed", style = statusStyle(), color = scheme.onSurfaceVariant)
             }
         }
         // Only what needs attention: a ready device says so by being here.
@@ -396,26 +382,25 @@ private fun ThisDevice(deviceName: String, status: SyncStatus) {
     }
 }
 
-/** The Devices page's actions: Sync now, the one solid action, over the other ways to pair. */
+/** On a phone the scanner opens directly. Computers show both connection methods together. */
 @Composable
-private fun SyncActions(syncNow: (() -> Unit)?, qrLabel: String, onOtherWays: () -> Unit) {
-    val grouped = LocalGrouped.current
-    val qr: @Composable (Modifier) -> Unit = { m ->
-        GameButton(qrLabel, onClick = onOtherWays, style = GameButtonStyle.SECONDARY, icon = LineIcons.Qr, compact = true, modifier = m)
+private fun SyncActions(syncNow: (() -> Unit)?, host: Boolean, scan: (() -> Unit)?, working: Boolean, onOtherWays: () -> Unit) {
+    val actions: @Composable (Modifier, Boolean) -> Unit = { modifier, withIcons ->
+        if (scan != null) GameButton("Scan QR code", onClick = scan, enabled = !working, icon = LineIcons.Qr.takeIf { withIcons },
+            modifier = modifier, style = GameButtonStyle.SECONDARY, compact = true)
+        GameButton(if (host) "Show QR code and address" else "Enter address", onClick = onOtherWays,
+            icon = (if (host) LineIcons.Qr else LineIcons.Text).takeIf { withIcons }, modifier = modifier, style = GameButtonStyle.SECONDARY, compact = true)
     }
-    val address: @Composable (Modifier) -> Unit = { m ->
-        GameButton("Address", onClick = onOtherWays, style = GameButtonStyle.SECONDARY, icon = LineIcons.Text, compact = true, modifier = m)
-    }
-    // Side by side, the three share one height (UX rule K1); stacked on phones, the pair below keeps a thumb's 44 dp.
-    if (grouped) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (syncNow != null) GameButton("Sync now", onClick = syncNow, icon = LineIcons.Sync, modifier = Modifier.weight(1f).fillMaxHeight())
-        qr(Modifier.weight(1f).fillMaxHeight())
-        address(Modifier.weight(1f).fillMaxHeight())
+    if (LocalGrouped.current) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+        actions(Modifier, true)
+        if (syncNow != null) GameButton("Sync now", onClick = syncNow, icon = LineIcons.Sync, compact = true)
     } else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (syncNow != null) GameButton("Sync now", onClick = syncNow, icon = LineIcons.Sync, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            qr(Modifier.weight(1f).heightIn(min = 44.dp))
-            address(Modifier.weight(1f).heightIn(min = 44.dp))
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val icons = maxWidth >= TwoButtonsWithIcons || scan == null
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                actions(Modifier.weight(1f).heightIn(min = 44.dp), icons)
+            }
         }
     }
 }
@@ -458,8 +443,7 @@ private fun DevicesPage(controller: SyncController) {
     }
 
     val devices: @Composable () -> Unit = {
-        SyncSection("Your devices", paired.size, first = true, dealKey = "paired") {
-            Reveal(paired.isEmpty() && unpaired.isEmpty()) { Box(Modifier.padding(top = rowTop())) { SearchingCard() } }
+        if (paired.isNotEmpty()) SyncSection("Paired devices", paired.size, first = true, dealKey = "paired") {
             RevealItems(paired, { it.deviceId }) { device ->
                 val i = paired.indexOf(device).coerceAtLeast(0)
                 Box(Modifier.padding(top = rowTop())) {
@@ -481,7 +465,8 @@ private fun DevicesPage(controller: SyncController) {
             }
         }
         run {
-            SyncSection("Nearby", unpaired.size, first = false, dealKey = "nearby") {
+            SyncSection(if (paired.isEmpty()) "Available to pair" else "Nearby", unpaired.size, first = paired.isEmpty(), dealKey = "nearby") {
+                if (unpaired.isEmpty() && paired.isEmpty()) Box(Modifier.padding(top = rowTop())) { SearchingCard() }
                 RevealItems(unpaired, { it.deviceId }) { device ->
                     Box(Modifier.padding(top = rowTop())) {
                         DeviceTile(
@@ -490,8 +475,8 @@ private fun DevicesPage(controller: SyncController) {
                             inviting = device.deviceId in invited,
                             hint = "Not paired",
                             action = "Pair",
-                            washed = true,
-                            actionIcon = app.lockon.ui.components.Glyphs.Link,
+                            washed = paired.isNotEmpty(),
+                            actionIcon = LineIcons.Link,
                             index = paired.size + unpaired.indexOf(device).coerceAtLeast(0) + 1,
                             onTap = { if (device.compatible) pair(device) },
                             onCancel = { (controller as? HostSyncController)?.cancelInvite(device.deviceId); pairingWith = null },
@@ -503,10 +488,12 @@ private fun DevicesPage(controller: SyncController) {
         }
     }
 
-    // Sync now opens the choice for the device synced most recently: the only one, nearly always.
-    val syncNow = paired.maxByOrNull { it.lastSyncAt ?: 0L }?.let { device -> { choosing = device.deviceId } }
+    // With multiple targets, use each row's Sync action so the destination is explicit.
+    val syncNow = paired.singleOrNull()?.takeUnless { transfers[it.deviceId]?.active == true }?.let { device -> { choosing = device.deviceId } }
+    val status by controller.status.collectAsState()
+    val scan = (controller as? ClientSyncController)?.takeIf { it.canScanQr }?.let { it::scanQr }
     SyncFrame(
-        bottom = { SyncActions(syncNow, qrLabel = if (isHost) "QR code" else "Scan QR code", onOtherWays = { showOther = true }) },
+        bottom = { SyncActions(syncNow, isHost, scan, status.working) { showOther = true } },
     ) { devices() }
 
     paired.firstOrNull { it.deviceId == choosing }?.let { device ->
@@ -634,10 +621,11 @@ private fun PairedTile(
                 transfer != null -> "ok"
                 device.lastError != null -> "retry"
                 rowSync -> "sync"
-                else -> "none"
+                else -> "details"
             }
             FadeSwap(trailing, contentAlignment = Alignment.CenterEnd) { action ->
                 when (action) {
+                    "details" -> Icon(LineIcons.Chev, null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
                     "cancel" -> GameButton("Cancel", onClick = onClear, style = GameButtonStyle.SECONDARY, compact = true, modifier = thumbSized())
                     "working" -> ReticleSpinner(size = 20.dp, modifier = Modifier.padding(end = 12.dp))
                     "ok" -> GameButton("Done", onClick = onClear, style = GameButtonStyle.SECONDARY, compact = true, modifier = thumbSized())
@@ -782,7 +770,6 @@ private fun ModeOption(title: String, detail: String, icon: ImageVector, primary
  */
 @Composable
 private fun SendPage(controller: SyncController, decks: List<DeckSummary>, cards: Map<String, app.lockon.model.Card>, chosen: List<String>, onChosen: (List<String>) -> Unit) {
-    val status by controller.status.collectAsState()
     val paired by controller.pairedDevices.collectAsState(emptyList())
     val sharing = controller.sharing
     val targets by (sharing?.targets ?: remember { MutableStateFlow(emptyList()) }).collectAsState()
@@ -793,7 +780,9 @@ private fun SendPage(controller: SyncController, decks: List<DeckSummary>, cards
     var sendTo by remember { mutableStateOf<NearbyDevice?>(null) }
     var troubleshoot by remember { mutableStateOf(false) }
     // Decks deleted since they were chosen drop out of the selection.
-    val selected = chosen.mapNotNull { id -> decks.firstOrNull { it.deckId == id } }
+    val byId = remember(decks) { decks.associateBy { it.deckId } }
+    val selected = remember(byId, chosen) { chosen.mapNotNull(byId::get) }
+    var oversized by remember { mutableStateOf<List<String>?>(null) }
     val isHost = controller is HostSyncController
 
     val where: @Composable () -> Unit = {
@@ -803,12 +792,12 @@ private fun SendPage(controller: SyncController, decks: List<DeckSummary>, cards
                 modifier = Modifier.fillMaxWidth().padding(top = if (LocalGrouped.current) PanelGap else 0.dp).deviceRow().padding(16.dp),
             )
         } else if (targets.isEmpty()) {
-            SyncSection("Your devices", 0, first = true, dealKey = "send-searching") { Box(Modifier.padding(top = rowTop())) { SearchingCard() } }
+            SyncSection("Nearby", 0, first = true, dealKey = "send-searching") { Box(Modifier.padding(top = rowTop())) { SearchingCard() } }
         }
         val pairedIds = paired.map { it.deviceId }.toSet()
         val (yours, nearby) = targets.partition { it.deviceId in pairedIds }
         var first = true
-        listOf("Your devices" to yours, "Nearby" to nearby).forEach { (title, group) ->
+        listOf("Paired devices" to yours, "Nearby" to nearby).forEach { (title, group) ->
             if (group.isEmpty()) return@forEach
             SyncSection(title, group.size, first, dealKey = "send-$title") {
                 group.forEachIndexed { i, device ->
@@ -837,9 +826,16 @@ private fun SendPage(controller: SyncController, decks: List<DeckSummary>, cards
         }
     }
 
-    val grouped = LocalGrouped.current
     SyncFrame(
-        top = if (sharing == null) null else ({ WhatToSend(decks, selected, cards, onChoose = { choosing = true }, onChosen = onChosen) }),
+        top = if (sharing == null) null else ({
+            WhatToSend(decks, selected, cards, onChoose = { choosing = true }) { ids ->
+                // Let the sender decide which decks to leave out of an oversized folder.
+                if (ids.size > ShareInbox.MAX_DECKS) {
+                    oversized = ids
+                    choosing = true
+                } else onChosen(ids)
+            }
+        }),
         bottomPanel = true,
     ) {
         where()
@@ -850,11 +846,15 @@ private fun SendPage(controller: SyncController, decks: List<DeckSummary>, cards
     }
 
     if (choosing) {
-        ChooseDecksDialog(decks, chosen.toSet(), sendingTo = sendTo?.name, onDismiss = { choosing = false; sendTo = null }, onDone = {
-            onChosen(it)
+        fun closePicker() {
             choosing = false
-            sendTo?.let { device -> if (it.isNotEmpty()) sharing?.send(device, it) }
             sendTo = null
+            oversized = null
+        }
+        ChooseDecksDialog(decks, (oversized ?: chosen).toSet(), sendingTo = sendTo?.name, onDismiss = { closePicker() }, onDone = {
+            onChosen(it)
+            sendTo?.let { device -> if (it.isNotEmpty()) sharing?.send(device, it) }
+            closePicker()
         })
     }
     if (troubleshoot) TroubleshootDialog(isHost, onDismiss = { troubleshoot = false }, onOtherWays = null)
@@ -889,31 +889,48 @@ private fun StatusStrip(status: SyncStatus, modifier: Modifier = Modifier) {
 
 private fun deckCount(n: Int) = if (n == 1) "1 deck" else "$n decks"
 
-/**
- * What to send: pick decks, take them all, or tap a folder to add or drop its decks in one go. With
- * nothing chosen, Choose decks is the page's main action, so it is teal until something is. Grouped,
- * everything shares one centred line that wraps; in the tray, the buttons fill a line of their own
- * and chosen decks scroll sideways, so the tray keeps its height over the phone's bar.
- */
+/** Keep the selected decks on one line so the recipient list stays reachable. */
+@Composable
+private fun DeckChipRow(content: @Composable () -> Unit) {
+    val scroll = rememberScrollState()
+    Row(Modifier.fillMaxWidth()
+        .then(if (scroll.canScrollBackward) Modifier.fadeStart(20.dp) else Modifier)
+        .then(if (scroll.canScrollForward) Modifier.fadeEnd(20.dp) else Modifier)
+        .horizontalScroll(scroll),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+    ) { content() }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WhatToSend(
     decks: List<DeckSummary>, selected: List<DeckSummary>, cards: Map<String, app.lockon.model.Card>, onChoose: () -> Unit, onChosen: (List<String>) -> Unit,
 ) {
     val grouped = LocalGrouped.current
-    val ids = selected.map { it.deckId }
+    val ids = remember(selected) { selected.map { it.deckId } }
+    val selectedIds = remember(ids) { ids.toSet() }
+    if (decks.isNotEmpty()) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (selected.isEmpty()) "Decks to send" else "${deckCount(selected.size)} selected",
+                style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            if (selected.isNotEmpty()) GameButton("Clear", onClick = { onChosen(emptyList()) },
+                compact = true, style = GameButtonStyle.GHOST)
+        }
+    }
     val folders = remember(decks) {
         decks.groupBy { it.snapshot.folder }.mapNotNull { (folder, inIt) -> folder?.let { it to inIt.map { d -> d.deckId } } }
             .sortedBy { it.first.lowercase() }
     }
     val chip: @Composable (DeckSummary) -> Unit = { deck -> ChosenDeck(deck, cards) { onChosen(ids - deck.deckId) } }
+    fun toggleFolder(inFolder: List<String>) {
+        onChosen(if (selectedIds.containsAll(inFolder)) ids - inFolder.toSet() else (selectedIds + inFolder).toList())
+    }
     val folderChip: @Composable (Modifier, Pair<String, List<String>>) -> Unit = { modifier, (folder, inFolder) ->
-        val whole = inFolder.all { it in ids }
         PillChip(
-            selected = whole,
-            onClick = { onChosen(if (whole) ids - inFolder.toSet() else (ids + inFolder).distinct().take(ShareInbox.MAX_DECKS)) },
+            selected = selectedIds.containsAll(inFolder),
+            onClick = { toggleFolder(inFolder) },
             label = { Text("$folder · ${inFolder.size}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            leadingIcon = { Icon(app.lockon.ui.components.Glyphs.Folder, contentDescription = null, modifier = Modifier.size(16.dp)) },
+            leadingIcon = { Icon(LineIcons.Folder, contentDescription = null, modifier = Modifier.size(16.dp)) },
             tall = true,
             modifier = modifier.then(thumbSized()).widthIn(max = 260.dp),
         )
@@ -924,7 +941,7 @@ private fun WhatToSend(
             icon = LineIcons.Plus.takeIf { withIcon }, compact = true, modifier = thumbSized().then(modifier),
         )
     }
-    // Every deck, or a folder's worth, in one tap.
+    // Only offer the whole library when it fits in one transfer.
     val offerAll = selected.isEmpty() && decks.size in 2..ShareInbox.MAX_DECKS
     val noDecks: @Composable () -> Unit = {
         Text("No decks to send yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -947,18 +964,34 @@ private fun WhatToSend(
         return
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (selected.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { selected.forEach { chip(it) } }
+        if (selected.isNotEmpty()) DeckChipRow { selected.forEach { chip(it) } }
+        val multi = folders.size > 1
+        if (offerAll && multi) choose(Modifier.fillMaxWidth(), true)
         if (decks.isEmpty()) noDecks()
         else BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val iconRoom = maxWidth >= TwoButtonsWithIcons || !offerAll
+            val iconRoom = maxWidth >= TwoButtonsWithIcons
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                choose(Modifier.weight(1f), iconRoom)
-                if (offerAll) GameButton("All ${decks.size} decks", onClick = { onChosen(decks.map { it.deckId }) }, style = GameButtonStyle.SECONDARY, compact = true, modifier = thumbSized().weight(1f))
+                if (!offerAll || !multi) choose(Modifier.weight(1f), iconRoom || (!multi && !offerAll))
+                if (offerAll) GameButton("All ${decks.size} decks", onClick = { onChosen(decks.map { it.deckId }) },
+                    style = GameButtonStyle.SECONDARY, compact = true, modifier = thumbSized().weight(1f))
+                if (multi) Box(Modifier.weight(1f)) {
+                    var expanded by remember { mutableStateOf(false) }
+                    GameButton(if (iconRoom) "Folders (${folders.size})" else "Folders", onClick = { expanded = true }, modifier = thumbSized().fillMaxWidth(),
+                        style = GameButtonStyle.SECONDARY, compact = true, trailingIcon = LineIcons.Chevd)
+                    GameMenu(expanded, onDismissRequest = { expanded = false }) {
+                        folders.forEach { (folder, inFolder) ->
+                            val n = inFolder.count { it in selectedIds }
+                            val count = if (n == 0) "${inFolder.size}" else "$n/${inFolder.size}"
+                            GameMenuItem("$folder · $count", onClick = {
+                                expanded = false
+                                toggleFolder(inFolder)
+                            }, icon = LineIcons.Folder, selected = n == inFolder.size)
+                        }
+                    }
+                }
             }
         }
-        if (folders.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            folders.forEach { folderChip(Modifier.align(Alignment.CenterVertically), it) }
-        }
+        if (folders.size == 1) folderChip(Modifier, folders.single())
     }
 }
 
@@ -983,68 +1016,6 @@ private fun ChosenDeck(deck: DeckSummary, cards: Map<String, app.lockon.model.Ca
     }
 }
 
-/** One way to choose what to send, as a big glass tile. */
-@Composable
-private fun PickTile(
-    label: String, icon: ImageVector, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    val ink = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-    Column(
-        modifier.heightIn(min = 84.dp).pressScale(interaction).glass(LockOnShapes.tile)
-            .clickable(interaction, indication = pressWash(LockOnShapes.tile), enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(vertical = 12.dp, horizontal = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-    ) {
-        Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(24.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge, color = if (enabled) MaterialTheme.colorScheme.onSurface else ink)
-    }
-}
-
-/** The chosen decks grouped by folder, so a selection built from folders reads back the same way. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SelectionCard(selected: List<DeckSummary>, onEdit: () -> Unit) {
-    val groups = selected.groupBy { it.snapshot.folder }.entries
-        .sortedWith(compareBy({ it.key == null }, { it.key?.lowercase() }))
-    Column(Modifier.fillMaxWidth().syncPanel(LockOnShapes.tile)) {
-        Column(Modifier.animateContentSize(glide()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(deckCount(selected.size), style = MaterialTheme.typography.titleMedium)
-                    Text("Tap a device to send ${if (selected.size == 1) "it" else "them"}.", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                GameButton("Edit", onClick = onEdit, style = GameButtonStyle.SECONDARY, compact = true)
-            }
-            groups.forEach { (folder, inGroup) ->
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // A selection with no folders at all needs no "No folder" heading.
-                    if (folder != null || groups.size > 1) {
-                        Text(
-                            "${folder ?: "No folder"} · ${inGroup.size}", style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        inGroup.take(8).forEach { deck ->
-                            Text(
-                                deck.snapshot.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 220.dp).clip(LockOnShapes.button)
-                                    .background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 12.dp, vertical = 4.dp),
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            )
-                        }
-                        if (inGroup.size > 8) Text("+${inGroup.size - 8} more", style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp))
-                    }
-                }
-            }
-        }
-    }
-}
-
 /** While nothing is found: the shape of a device, faded, so it's clear what will appear. */
 @Composable
 private fun SearchingCard() {
@@ -1058,11 +1029,8 @@ private fun SearchingCard() {
             Spacer(Modifier.width(16.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Looking for devices…", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(40.dp, 64.dp).forEach {
-                        Box(Modifier.width(it).height(14.dp).clip(LockOnShapes.button).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)))
-                    }
-                }
+                Text("Open Lock On on the other device and use the same network.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -1138,7 +1106,7 @@ private fun DeviceTile(
             TransferBar(
                 fraction = when (shownSend?.state) {
                     null, OutgoingShare.State.WAITING -> null
-                    OutgoingShare.State.SENDING -> shownSend?.progress
+                    OutgoingShare.State.SENDING -> shownSend.progress
                     else -> 1f
                 },
                 tone = when (shownSend?.state) {
@@ -1231,15 +1199,6 @@ private fun DoneBadge(modifier: Modifier = Modifier, size: Dp = 20.dp) {
     }
 }
 
-@Composable
-private fun Tag(text: String) {
-    Text(
-        text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.clip(LockOnShapes.thumb).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-            .padding(horizontal = 8.dp, vertical = 2.dp),
-    )
-}
-
 /**
  * Picks decks, grouped by folder. A folder's own box takes or drops all of its decks; searching
  * matches deck or folder names and only hides decks, so ones already ticked stay chosen.
@@ -1257,6 +1216,8 @@ private fun ChooseDecksDialog(
     var listHeight by remember { mutableStateOf(0.dp) }
     val density = LocalDensity.current
     val q = search.trim()
+    val ids = remember(sorted, chosen) { sorted.mapNotNull { it.deckId.takeIf(chosen::contains) } }
+    val overLimit = ids.size > ShareInbox.MAX_DECKS
     GameDialog(
         onDismissRequest = onDismiss,
         title = if (sendingTo != null) "Send to $sendingTo" else "Choose decks",
@@ -1323,18 +1284,19 @@ private fun ChooseDecksDialog(
                     if (!any) Text("No decks match.", style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(12.dp))
                 }
-                Text("They arrive as new decks with their cards, notes and tags. Folders and match logs stay here.",
+                if (overLimit) Text("${ids.size} selected. Choose up to ${ShareInbox.MAX_DECKS} decks per transfer.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                else Text("They arrive as new decks with their cards, notes and tags. Folders and match logs stay here.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         confirmButton = {
-            val ids = sorted.map { it.deckId }.filter { it in chosen }
             GameButton(
                 when {
                     sendingTo == null -> "Done"
                     else -> "Send ${deckCount(ids.size)}"
                 },
-                onClick = { onDone(ids) }, compact = true, enabled = sendingTo == null || ids.size in 1..ShareInbox.MAX_DECKS,
+                onClick = { onDone(ids) }, compact = true, enabled = !overLimit && (sendingTo == null || ids.isNotEmpty()),
             )
         },
         dismissButton = { GameButton("Cancel", onClick = onDismiss, style = GameButtonStyle.GHOST, compact = true) },
@@ -1347,7 +1309,7 @@ private fun ChooseDecksDialog(
 private fun OtherWaysDialog(controller: SyncController, onDismiss: () -> Unit) {
     GameDialog(
         onDismissRequest = onDismiss,
-        title = "Connect by QR code or address",
+        title = if (controller is HostSyncController) "Pair a phone" else "Connect to a computer",
         text = {
             Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when (controller) {
@@ -1371,11 +1333,11 @@ private fun HostAddress(controller: HostSyncController) {
         current == null -> Text("Starting the sync service…")
         current.error != null -> Text(current.error, color = MaterialTheme.colorScheme.error)
         else -> {
-            Text("In Lock On on your phone, open Sync, tap + and scan this code.", style = MaterialTheme.typography.bodyMedium)
+            Text("On your phone, open Sync and tap Scan QR code.", style = MaterialTheme.typography.bodyMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 current.qr?.let { QrCodeView(it, Modifier.size(200.dp)) }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.widthIn(max = 320.dp)) {
-                    Text("Or enter it by hand:", style = MaterialTheme.typography.labelLarge)
+                    Text("Manual connection", style = MaterialTheme.typography.titleSmall)
                     if (current.addresses.size > 1) {
                         Text("Address", style = MaterialTheme.typography.labelMedium)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1406,8 +1368,12 @@ private fun ClientAddress(controller: ClientSyncController, onDone: () -> Unit) 
     var host by remember { mutableStateOf("") }
     var port by remember { mutableStateOf(SyncProtocol.DEFAULT_PORT.toString()) }
     var code by remember { mutableStateOf("") }
-    Text("On the computer, open Sync and tap + to show its QR code and address.", style = MaterialTheme.typography.bodyMedium)
-    if (controller.canScanQr) GameButton("Scan QR code", onClick = { controller.scanQr(); onDone() }, enabled = !status.working)
+    Text("On your computer, open Sync and choose Show QR code and address.", style = MaterialTheme.typography.bodyMedium)
+    if (controller.canScanQr) {
+        GameButton("Scan QR code", onClick = { controller.scanQr(); onDone() }, enabled = !status.working,
+            icon = LineIcons.Qr, modifier = Modifier.fillMaxWidth(), style = GameButtonStyle.SECONDARY)
+        Text("Or enter the address", style = MaterialTheme.typography.titleSmall)
+    }
     OutlinedTextField(host, { host = it.trim() }, label = { Text("Computer address") }, singleLine = true,
         placeholder = { Text("192.168.1.20") }, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(port, { port = it.filter(Char::isDigit) }, label = { Text("Port") }, singleLine = true,
@@ -1417,7 +1383,7 @@ private fun ClientAddress(controller: ClientSyncController, onDone: () -> Unit) 
     GameButton("Connect", onClick = {
         controller.pair(PairingInvite(host, port.toIntOrNull() ?: SyncProtocol.DEFAULT_PORT, code, fingerprint = null))
         onDone()
-    }, style = GameButtonStyle.SECONDARY, enabled = host.isNotBlank() && !status.working)
+    }, modifier = Modifier.fillMaxWidth(), enabled = host.isNotBlank() && !status.working)
 }
 
 @Composable
@@ -1492,7 +1458,7 @@ fun SyncPrompts(controller: SyncController) {
                     title = "Confirm on your computer",
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("Pair on the computer only if it shows this same number:")
+                            Text("Check that both numbers match before you pair.")
                             CheckNumber(v)
                         }
                     },
@@ -1591,11 +1557,16 @@ private fun IncomingShareDialog(sharing: DeckSharing, fromDesktop: Boolean) {
 private fun CheckNumber(code: String) {
     val digits = code.filter { !it.isWhitespace() && it != '-' && it != '–' }
     val half = digits.length / 2
-    Row(Modifier.semantics { contentDescription = "Number to check: $code" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        digits.forEachIndexed { i, digit ->
-            if (i == half && digits.length > 3) Text("–", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 2.dp))
-            Box(Modifier.widthIn(max = 52.dp).weight(1f).height(66.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)), contentAlignment = Alignment.Center) {
-                Text("$digit", style = MaterialTheme.typography.headlineMedium.merge(TabularNumbers), color = MaterialTheme.colorScheme.onSurface)
+    val scheme = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().semantics { contentDescription = "Number to check: $code" },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
+        listOf(digits.take(half), digits.drop(half)).forEach { group ->
+            Row(Modifier.weight(1f, fill = false).widthIn(max = 152.dp).fillMaxWidth()
+                .clip(LockOnShapes.tile).background(scheme.primary.copy(alpha = 0.12f)).padding(vertical = 16.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly) {
+                group.forEach { digit ->
+                    Text("$digit", style = MaterialTheme.typography.headlineMedium.merge(TabularNumbers), color = scheme.onSurface)
+                }
             }
         }
     }

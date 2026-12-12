@@ -17,8 +17,6 @@ import app.lockon.data.ThemeChoice
 import androidx.compose.ui.unit.Density
 import app.lockon.ui.components.FloatingPillNav
 import app.lockon.ui.components.LocalNavClearance
-import app.lockon.ui.components.LocalChromeHeight
-import app.lockon.ui.components.ControlSize
 import app.lockon.ui.components.navClearance
 import app.lockon.ui.components.PillNavBar
 import app.lockon.ui.components.PillNavHeight
@@ -26,9 +24,7 @@ import app.lockon.ui.components.BottomItem
 import app.lockon.ui.components.glass
 import app.lockon.ui.components.glassColors
 import app.lockon.ui.components.Accent
-import app.lockon.ui.components.OnAccent
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.SolidColor
 import app.lockon.ui.components.TopBand
 import app.lockon.ui.components.LocalTopBand
 import app.lockon.ui.components.ScreenHeader
@@ -38,39 +34,25 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import app.lockon.ui.components.isTwilight
-import app.lockon.ui.components.lighten
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.CutCornerShape
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.runtime.rememberUpdatedState
@@ -84,15 +66,12 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarDuration
 import app.lockon.ui.components.GameToastHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -115,6 +94,7 @@ import androidx.compose.ui.unit.dp
 import app.lockon.AppContainer
 import app.lockon.platform.FileBridge
 import app.lockon.sync.SyncController
+import app.lockon.ui.cards.CardLists
 import app.lockon.ui.cards.CardBrowserScreen
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.animation.AnimatedContent
@@ -172,10 +152,7 @@ import app.lockon.ui.decks.DeckLibraryScreen
 import app.lockon.ui.sync.SyncScreen
 import app.lockon.ui.sync.SyncPrompts
 import app.lockon.ui.theme.LockOnTheme
-import app.lockon.ui.theme.LockOnShapes
 import app.lockon.ui.components.SkyBackground
-import androidx.compose.animation.core.animateDpAsState
-import app.lockon.ui.components.PillShape
 import app.lockon.ui.components.motion
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -184,9 +161,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
@@ -215,8 +190,6 @@ fun LockOnApp(
     dark: Boolean? = null,
     /** From the system's "remove animations" setting; turns motion into instant changes. */
     reduceMotion: Boolean = false,
-    /** Desktop's own title bar, drawn into the top band; null keeps the system's (and on phones). */
-    chrome: WindowChrome? = null,
     /** The window has Lock On's own title bar, which carries the mark and name, so the top band shows no brand. */
     titleBar: Boolean = false,
     /** Lets the empty part of desktop's row of tabs move the window. */
@@ -225,6 +198,8 @@ fun LockOnApp(
     windowBackground: (Color) -> Unit = {},
 ) {
     val settings = container.settings
+    val cards by container.catalog.cards.collectAsState()
+    val cardLists = remember(cards) { CardLists(cards) }
     val themeChoice by settings.theme.collectAsState()
     val motionChoice by settings.motion.collectAsState()
     val navLabels by settings.navLabels.collectAsState()
@@ -433,12 +408,7 @@ fun LockOnApp(
                 }
             }
             var band by remember { mutableStateOf(TopBand()) }
-            // Desktop draws its own title bar (UX rule N5). The top band is the bar: its drag area wraps
-            // the screens and only acts on presses nothing else takes. Narrower windows have no band, so
-            // the controls share the screen header's row, which leaves them room at its end.
-            val caption = if (wide) band.height.takeIf { it > 0.dp } ?: 88.dp else CaptionHeight
-            SkyBackground(if (chrome != null) chrome.dragArea(Modifier.fillMaxSize(), caption) else Modifier.fillMaxSize()) {
-            var controlsWidth by remember { mutableStateOf(0.dp) }
+            SkyBackground(Modifier.fillMaxSize()) {
             val statusBarInsets = ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Top)
             Scaffold(
                 containerColor = Color.Transparent,
@@ -465,7 +435,7 @@ fun LockOnApp(
                         translationY = 28.dp.toPx() * (1f - e) * travel
                     }
                     Box(Modifier.fillMaxSize().padding(top = if (tabs) TabRowHeight else 0.dp).then(arrive)) {
-                    CompositionLocalProvider(LocalTopBand provides if (tabs) UnderTabs else if (wide) band else TopBand(end = if (chrome != null) controlsWidth else 0.dp), LocalNavClearance provides if (wide) 0.dp else navClearance(), app.lockon.ui.components.LocalToastShowing provides (app.lockon.ui.components.LocalToastShowing.current || snackbars.currentSnackbarData != null)) {
+                    CompositionLocalProvider(LocalTopBand provides if (tabs) UnderTabs else if (wide) band else TopBand(), LocalNavClearance provides if (wide) 0.dp else navClearance(), app.lockon.ui.components.LocalToastShowing provides (app.lockon.ui.components.LocalToastShowing.current || snackbars.currentSnackbarData != null)) {
                         // Tabs are built once and kept: switching only shows a screen that's already laid
                         // out, with its cards drawn. They fade through each other (UX rule V5).
                         // During a back gesture the tab beneath the deck shows through, ready for when the gesture finishes.
@@ -473,7 +443,7 @@ fun LockOnApp(
                             Column(Modifier.fillMaxSize().windowInsetsPadding(statusBarInsets)) {
                                 when (tab) {
                                     Tab.DECKS -> DeckLibraryScreen(container, state, files)
-                                    Tab.CARDS -> CardBrowserScreen(container, state, wide)
+                                    Tab.CARDS -> CardBrowserScreen(container, state, cardLists, wide)
                                     Tab.SYNC -> {
                                         ScreenHeader("Sync")
                                         // The shared, already decoded list: this tab stays composed, and the
@@ -482,16 +452,14 @@ fun LockOnApp(
                                         val decks = remember(all) { all.filterNot { it.snapshot.deleted } }
                                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                                             Box(Modifier.widthIn(max = 1240.dp)) { SyncScreen(
-                                                sync, container.identity.deviceName, decks, container.catalog.cards.collectAsState().value,
+                                                sync, container.identity.deviceName, decks, cards,
                                                 sending = state.syncSending, onSendingChange = { state.syncSending = it },
                                             ) }
                                         }
                                     }
                                     Tab.SETTINGS -> {
                                         ScreenHeader("Settings")
-                                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                                            Box(Modifier.widthIn(max = 1240.dp)) { SettingsScreen(container, state, files) }
-                                        }
+                                        SettingsScreen(container, state, files)
                                     }
                                 }
                             }
@@ -500,7 +468,7 @@ fun LockOnApp(
                         // went (UX rule V5). A deck opened for the first time builds as it arrives.
                         val decksShown = if (openDeck == null || keptDecks.any { it.deckId == openDeck.deckId }) keptDecks.toList() else keptDecks + openDeck
                         KeptScreens(decksShown.map { it.deckId }, openDeck?.deckId, state.booted, warmed, warmSettled, slide = true, back = state) { id ->
-                            DeckEditorScreen(container, state, files, id, wide, decksShown.firstOrNull { it.deckId == id }?.startTab ?: 0)
+                            DeckEditorScreen(container, state, files, cardLists, id, wide, decksShown.firstOrNull { it.deckId == id }?.startTab ?: 0)
                         }
                         val reduce = LocalReduceMotion.current
                         AnimatedContent(
@@ -549,14 +517,6 @@ fun LockOnApp(
                             }
                         }
                     }
-                    if (chrome != null && !wide) {
-                        val density = LocalDensity.current
-                        Box(Modifier.align(Alignment.TopEnd).padding(top = 11.dp, end = 8.dp)
-                            .onSizeChanged { controlsWidth = with(density) { it.width.toDp() } + 8.dp }) {
-                            // In the header's row, so as tall as its buttons rather than the nav pill.
-                            CompositionLocalProvider(LocalChromeHeight provides ControlSize) { chrome.controls() }
-                        }
-                    }
                     // Another device asking to send decks or pair, over whichever screen is open.
                     SyncPrompts(sync)
                     if (wide) {
@@ -569,11 +529,11 @@ fun LockOnApp(
                         }) {
                         if (tabs) DeckTabRow(
                             container, state, navTabs - Tab.DECKS, icon = { TabIcon(it) }, act = ::onTabs,
-                            trailing = chrome?.controls, brand = !titleBar, modifier = tabRowDrag,
+                            brand = !titleBar, modifier = tabRowDrag,
                         ) else FloatingTopNav(
                             navTabs, state.tab, state::select, icon = { TabIcon(it) },
                             back = when (state.current) { null -> null; is Screen.Conflict -> "Back"; else -> "Decks" }, onBack = state::goBack,
-                            trailing = chrome?.controls, brand = !titleBar) { start, end, height ->
+                            brand = !titleBar) { start, end, height ->
                             band = with(density) { TopBand(height.toDp(), start.toDp(), end.toDp()) }
                         }
                         }
@@ -585,7 +545,7 @@ fun LockOnApp(
             val welcomed by settings.welcomed.collectAsState()
             LaunchedEffect(state.booted) { if (state.booted && !welcomed) state.touring = true }
             AnimatedVisibility(state.touring, enter = fadeIn(motion()), exit = fadeOut(motion(Motion.SHORT))) {
-                WelcomeTour(container, state, trailing = chrome?.controls) {
+                WelcomeTour(container, state) {
                     state.touring = false
                     state.select(Tab.DECKS)
                     state.appScope.launch { settings.setWelcomed() }
@@ -594,7 +554,7 @@ fun LockOnApp(
             // Where the system's own splash is still up over the app (Android), that one covers it instead and
             // plays the same exit itself (MainActivity); otherwise the app opens from this one's mark.
             if (!state.systemSplash && (!state.booted || openingNow)) {
-                LaunchSplash(leaving = if (state.booted) ({ opening.value }) else null, trailing = chrome?.controls)
+                LaunchSplash(leaving = if (state.booted) ({ opening.value }) else null)
             }
             }
         }
@@ -772,8 +732,6 @@ private fun FloatingTopNav(
     /** Inside a deck: what the player card goes back to; null shows the brand. */
     back: String?,
     onBack: () -> Unit,
-    /** The window controls on desktop, just right of the pill, so the band keeps clear of them too. */
-    trailing: (@Composable () -> Unit)?,
     /** False where the window's title bar already names the app: the corner then holds only the way back. */
     brand: Boolean,
     /** Reports, in pixels, the room the plates take at the start and end, and the band's height. */
@@ -793,25 +751,13 @@ private fun FloatingTopNav(
         Box(Modifier.align(Alignment.TopStart).height(style.pill).onSizeChanged { start = it }, contentAlignment = Alignment.CenterStart) {
             PlayerCard(back, onBack, style, brand)
         }
-        Row(
+        PillNavBar(
+            tabs.map { tab -> BottomItem(tab.label) { icon(tab) } }, tabs.indexOf(selected), { onSelect(tabs[it]) },
             Modifier.align(Alignment.TopEnd).onSizeChanged { end = it },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            PillNavBar(
-                tabs.map { tab -> BottomItem(tab.label) { icon(tab) } }, tabs.indexOf(selected), { onSelect(tabs[it]) },
-                labels = true, height = style.pill, itemHeight = style.item, iconSize = style.icon,
-            )
-            trailing?.invoke()
-        }
+            height = style.pill, itemHeight = style.item, iconSize = style.icon,
+        )
     }
 }
-
-/** The title bar's own row on desktop windows too narrow for the top band. */
-/** How far down the drag area reaches on narrow windows: the screen header's row. */
-private val CaptionHeight = 64.dp
-
-private val TrayShape = RoundedCornerShape(24.dp)
 
 /**
  * The sizes of the top band's pieces (UX rule N5). [pill] is the nav pill's height, [item] its lit

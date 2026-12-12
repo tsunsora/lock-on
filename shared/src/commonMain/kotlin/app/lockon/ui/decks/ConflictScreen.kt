@@ -32,11 +32,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,7 +48,6 @@ import app.lockon.AppContainer
 import app.lockon.model.Card as GameCard
 import app.lockon.model.DeckSection
 import app.lockon.model.DeckVersion
-import app.lockon.platform.formatTimestamp
 import app.lockon.sync.PairedDevice
 import app.lockon.ui.AppState
 import app.lockon.ui.components.LocalTopBand

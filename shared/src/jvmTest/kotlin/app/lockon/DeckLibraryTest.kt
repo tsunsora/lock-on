@@ -9,10 +9,12 @@ import app.lockon.model.MatchRecord
 import app.lockon.model.MatchResult
 import app.lockon.sync.RevisionGraph
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.test.runTest
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /** Folders, versions and the match log on one device. */
@@ -24,6 +26,18 @@ class DeckLibraryTest {
     @AfterTest fun close() = db.close()
 
     private suspend fun folderOf(id: String) = decks.deck(id).first()!!.snapshot.folder
+
+    @Test fun oneSavePublishesMatchingDetailsAndEntriesAndReusesUntouchedDecks() = runTest {
+        val edited = decks.create(DeckSnapshot("Before"))
+        val untouched = decks.create(DeckSnapshot("Unchanged"))
+        val updates = decks.decks.produceIn(backgroundScope)
+        val original = updates.receive().single { it.deckId == untouched }
+        val next = DeckSnapshot("After").withQuantity("SMP-001", DeckSection.MAIN, 3)
+        decks.save(edited, next)
+        val saved = updates.receive()
+        assertEquals(next, saved.single { it.deckId == edited }.snapshot)
+        assertSame(original, saved.single { it.deckId == untouched })
+    }
 
     @Test fun foldersReuseAnExistingSpelling() = runTest {
         val a = decks.create(DeckSnapshot(name = "A"))

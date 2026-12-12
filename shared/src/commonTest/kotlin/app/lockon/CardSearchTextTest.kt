@@ -48,6 +48,14 @@ class CardSearchTextTest {
     }
 
     @Test
+    fun compactMatchesStayWithinOneField() {
+        val sample = card("Blue\nWing", traits = listOf("Newtype"))
+        assertTrue(finds("bluewing", sample))
+        assertFalse(finds("winggd01", sample))
+        assertFalse(finds("001newtype", sample))
+    }
+
+    @Test
     fun rulesTextKeepsItsPunctuationAndWordBreaks() {
         val rules = card("Wall", text = "【Burst】Thus one card gets AP+1.", number = "GD01-777")
         assertTrue(finds("【burst】", rules))

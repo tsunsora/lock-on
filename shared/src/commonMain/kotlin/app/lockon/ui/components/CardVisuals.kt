@@ -1,6 +1,4 @@
 package app.lockon.ui.components
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
@@ -10,10 +8,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.Path
-import androidx.compose.foundation.Canvas
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
@@ -24,7 +18,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.hoverable
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.ui.BiasAlignment
 
 import androidx.compose.foundation.BorderStroke
@@ -42,12 +35,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -59,11 +50,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -85,7 +74,6 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -109,7 +97,6 @@ import kotlinx.coroutines.delay
 import app.lockon.model.Card
 import app.lockon.model.Printing
 import app.lockon.ui.theme.LockOnShapes
-import app.lockon.ui.theme.SuitColors
 import app.lockon.ui.theme.TabularNumbers
 import app.lockon.ui.theme.cardColor
 import app.lockon.ui.theme.onCardColor
@@ -205,7 +192,6 @@ fun PlaceholderCard(card: Card?, modifier: Modifier = Modifier, max: Boolean = f
         val full = maxWidth >= 96.dp
         val roomForCost = maxWidth >= 48.dp
         val cost = card?.cost
-        val tab = cost != null && roomForCost
         Column(Modifier.fillMaxSize()) {
             // The art area: the symbol in the middle of what is left between the corner tab and the band. A card
             // without a cost (a resource) keeps the same space, so its symbol sits level with the others in a row.
@@ -218,7 +204,7 @@ fun PlaceholderCard(card: Card?, modifier: Modifier = Modifier, max: Boolean = f
             if (full) PlaceholderBand(card, max, deep, u)
         }
         // The cost tab: flush in the top-left corner like a printed card's, the level under the cost.
-        if (tab && cost != null) Column(
+        if (roomForCost && cost != null) Column(
             Modifier.align(Alignment.TopStart).width((u * 16f).dp)
                 .background(deep, RoundedCornerShape(bottomEnd = (u * 4f).dp))
                 .padding(top = (u * 2f).dp, bottom = (u * (if (full) 2f else 1.6f)).dp),
@@ -228,7 +214,7 @@ fun PlaceholderCard(card: Card?, modifier: Modifier = Modifier, max: Boolean = f
             Box(Modifier.fillMaxWidth().height((u * 9f).dp)) {
                 CenteredGlyph(cost.toString(), Color.White, (u * 9f).sp)
             }
-            val level = card?.level
+            val level = card.level
             if (level != null && full) Text(
                 "Lv $level", color = PlaceholderQuiet, fontSize = (u * 4.2f).sp, lineHeight = (u * 4.8f).sp,
                 maxLines = 1, style = MaterialTheme.typography.labelMedium.merge(TabularNumbers),
@@ -378,14 +364,38 @@ internal fun countInk(count: Int, limit: Int?): Color = when {
 /**
  * − count + under a card, the same in the deck and in Add cards on every device (UX rule K3): one plate
  * the height of a control holding one centred number in [countInk]. + is teal, dimming only at the copy
- * limit, and − keeps full ink at 0 (S4). [target] is the buttons' hit size on phones (R1), which reaches past the plate.
+ * limit, and − dims at 0 (S4). [target] is the buttons' hit size on phones (R1), which reaches past the plate.
  */
 @Composable
 private fun CardCountBar(count: Int, name: String, limit: Int?, target: Dp, onMinus: () -> Unit, onPlus: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     val hit = if (desktopControls) ControlSize else target
     val plate = if (desktopControls) ControlSize else 40.dp
-    val fill = neutralFill()
+    if (!desktopControls) {
+        val scheme = MaterialTheme.colorScheme
+        val style = MaterialTheme.typography.labelMedium
+        // Reserve two lines across a row so all quantity buttons sit on the same baseline.
+        Box(Modifier.fillMaxWidth().height(with(LocalDensity.current) { style.lineHeight.toDp() * 2 } + 4.dp)
+            .clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
+            Text(name, style = style, color = scheme.onSurface, textAlign = TextAlign.Center,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (count == 0 && hasRoom(count, limit)) {
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp).height(hit).clip(LockOnShapes.button)
+                .background(scheme.primary.copy(alpha = 0.14f))
+                .semantics { contentDescription = "Add one $name" }
+                .clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    onPlus()
+                },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+                Icon(LineIcons.Plus, null, Modifier.size(17.dp), tint = scheme.primary)
+                Text("Add", style = MaterialTheme.typography.labelLarge, color = scheme.primary, maxLines = 1)
+            }
+            return
+        }
+    }
+    val fill = MaterialTheme.colorScheme.onSurface.copy(alpha = if (count > 0) 0.085f else 0.045f)
     Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(hit), contentAlignment = Alignment.Center) {
         Spacer(Modifier.fillMaxWidth().height(plate).clip(LockOnShapes.button).background(fill))
         RollingNumber(count, MaterialTheme.typography.titleMedium.merge(TabularNumbers), countInk(count, limit), Modifier.bumpOnIncrease(count))
@@ -405,7 +415,7 @@ private fun CardCountBar(count: Int, name: String, limit: Int?, target: Dp, onMi
 /**
  * A plate's − or +: a drawn glyph, teal for + and full ink for −, in a 32 dp face that takes the neutral
  * wash on hover and press, with a hit area of [target] (48 dp on phones, the control height on desktop).
- * A − at 0 has nothing to remove, so it ignores taps but keeps its ink: the quiet 0 beside it says why.
+ * At zero the minus is dimmed. An available plus has a quiet accent plate.
  * A + at the copy limit ignores taps and dims, so the card visibly can't take another (UX rule S4).
  */
 @Composable
@@ -421,15 +431,23 @@ private fun TileButton(symbol: String, description: String, enabled: Boolean = t
             .clickable(interaction, indication = null, enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        val wash = if (hovered || pressed) neutralWash(hovered, pressed) else Color.Transparent
-        val ink = if (symbol == "+") (if (enabled) Accent else Accent.copy(alpha = 0.38f)) else scheme.onSurface
+        val wash = when {
+            hovered || pressed -> neutralWash(hovered, pressed)
+            enabled && symbol == "+" -> scheme.primary.copy(alpha = 0.14f)
+            else -> Color.Transparent
+        }
+        val ink = when {
+            !enabled -> scheme.onSurface.copy(alpha = 0.38f)
+            symbol == "+" -> scheme.primary
+            else -> scheme.onSurface
+        }
         val glyph = rememberVectorPainter(if (symbol == "+") LineIcons.Plus else LineIcons.Minus)
         // Everything is drawn here, so a plate's two buttons ease their colours with no state of their own
         // at rest. The glyph is drawn too, so it sits in the exact middle of its button; a font's − and + don't.
         Spacer(
             Modifier.size(32.dp).pressScale(interaction).clip(InsetControlShape)
-                .drawTones(wash, wash, ink) { fillTop, _, tone ->
-                    drawRect(fillTop)
+                .drawTones(wash, ink) { fill, tone ->
+                    drawRect(fill)
                     val s = 18.dp.toPx()
                     translate((size.width - s) / 2, (size.height - s) / 2) {
                         with(glyph) { draw(Size(s, s), colorFilter = ColorFilter.tint(tone)) }
@@ -485,7 +503,7 @@ fun DeckStrip(
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(card?.name ?: "Unknown card", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                Text(card?.name ?: "Unknown card", maxLines = if (subtitle == null) 2 else 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
                 if (subtitle != null) {
                     Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -599,26 +617,6 @@ fun CardDetailContent(
                 }
             }
         }
-        val idLine: @Composable () -> Unit = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ColorPips(card.colors)
-                Text(
-                    listOf(card.cardNumber, card.rarity, card.setCode).filter { it.isNotBlank() }.joinToString(" · "),
-                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        val tags: @Composable () -> Unit = {
-            if (card.traits.isNotEmpty() || card.zones.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    card.traits.forEach { Chip("($it)") }
-                    card.zones.forEach { Chip(it, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer) }
-                }
-            }
-        }
-        val link: @Composable () -> Unit = {
-            card.link?.let { Text("Link  $it", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary) }
-        }
         // The card text and the deck controls, the same in every layout.
         val body: @Composable () -> Unit = {
             if (card.displayText.isNotBlank()) {
@@ -711,10 +709,7 @@ fun CardDetailContent(
                     Text(effectText(card.displayText), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(12.dp).fillMaxWidth())
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (card.traits.isNotEmpty()) LabelledLine("Traits", card.traits.joinToString(", "))
-                    if (card.zones.isNotEmpty()) LabelledLine("Zones", card.zones.joinToString(", "))
-                    card.link?.let { LabelledLine("Link", it) }
-                    if (card.rarity.isNotBlank() || card.setCode.isNotBlank()) LabelledLine("Set", listOf(card.setCode, card.rarity).filter { it.isNotBlank() }.joinToString(" · "))
+                    CardMetadata(card)
                 }
                 if (card.correctedText != null) {
                     Text("Shows corrected text. Printed: ${card.text}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -752,15 +747,20 @@ fun CardDetailContent(
                 }
                 body()
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (card.traits.isNotEmpty()) LabelledLine("Traits", card.traits.joinToString(", "))
-                    if (card.zones.isNotEmpty()) LabelledLine("Zones", card.zones.joinToString(", "))
-                    card.link?.let { LabelledLine("Link", it) }
-                    if (card.rarity.isNotBlank() || card.setCode.isNotBlank()) LabelledLine("Set", listOf(card.setCode, card.rarity).filter { it.isNotBlank() }.joinToString(" · "))
+                    CardMetadata(card)
                 }
                 if (!printingsInPanel) printingStrip()
             }
         }
     }
+}
+
+@Composable
+private fun CardMetadata(card: Card) {
+    if (card.traits.isNotEmpty()) LabelledLine("Traits", card.traits.joinToString(", "))
+    if (card.zones.isNotEmpty()) LabelledLine("Zones", card.zones.joinToString(", "))
+    card.link?.let { LabelledLine("Link", it) }
+    if (card.rarity.isNotBlank() || card.setCode.isNotBlank()) LabelledLine("Set", listOf(card.setCode, card.rarity).filter { it.isNotBlank() }.joinToString(" · "))
 }
 
 /** Card details over the current screen. Wide windows get a side-by-side layout. */
@@ -907,11 +907,11 @@ private fun PrintingTile(card: Card, printing: Printing, isShown: Boolean, modif
 @Composable
 private fun Chip(
     text: String, background: Color = MaterialTheme.colorScheme.surfaceVariant,
-    foreground: Color = MaterialTheme.colorScheme.onSurfaceVariant, compact: Boolean = false,
+    foreground: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
-    Text(text, style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium, color = foreground,
+    Text(text, style = MaterialTheme.typography.labelMedium, color = foreground,
         modifier = Modifier.clip(MaterialTheme.shapes.small).background(background)
-            .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = 4.dp))
+            .padding(horizontal = 12.dp, vertical = 4.dp))
 }
 
 /** Effect text with 【timing】 and <keyword> markers picked out, as on the printed card. */

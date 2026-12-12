@@ -62,13 +62,13 @@ private fun CompositionLocalConsumerModifierNode.still(): Boolean =
  * Draws with a number that eases to [target] whenever it changes, for things like an outline's strength
  * or how many pips are lit. [draw] must call `drawContent()` itself.
  */
-fun Modifier.drawSettled(target: Float, durationMillis: Int = Motion.MEDIUM, draw: ContentDrawScope.(Float) -> Unit): Modifier =
-    this then DrawSettledElement(target, durationMillis, draw)
+fun Modifier.drawSettled(target: Float, draw: ContentDrawScope.(Float) -> Unit): Modifier =
+    this then DrawSettledElement(target, draw)
 
-private data class DrawSettledElement(val target: Float, val durationMillis: Int, val draw: ContentDrawScope.(Float) -> Unit) :
+private data class DrawSettledElement(val target: Float, val draw: ContentDrawScope.(Float) -> Unit) :
     ModifierNodeElement<DrawSettledNode>() {
     override fun create() = DrawSettledNode(target, draw)
-    override fun update(node: DrawSettledNode) = node.update(target, durationMillis, draw)
+    override fun update(node: DrawSettledNode) = node.update(target, draw)
 }
 
 private class DrawSettledNode(private var target: Float, private var drawBlock: ContentDrawScope.(Float) -> Unit) :
@@ -79,12 +79,12 @@ private class DrawSettledNode(private var target: Float, private var drawBlock: 
     override fun onReset() { reused = true }
     override fun onDetach() = settle.snap(target)
 
-    fun update(target: Float, durationMillis: Int, draw: ContentDrawScope.(Float) -> Unit) {
+    fun update(target: Float, draw: ContentDrawScope.(Float) -> Unit) {
         drawBlock = draw
         if (target != this.target) {
             this.target = target
             if (reused || !isAttached || still()) settle.snap(target)
-            else settle.go(coroutineScope, target, durationMillis)
+            else settle.go(coroutineScope, target, Motion.MEDIUM)
         }
         reused = false
         invalidateDraw()
@@ -93,51 +93,45 @@ private class DrawSettledNode(private var target: Float, private var drawBlock: 
     override fun ContentDrawScope.draw() = drawBlock(settle.value)
 }
 
-/** Draws with up to three colours that ease to new values together, such as a button's fill and glyph. */
+/** Draws with two colours that ease to new values together, such as a button's fill and glyph. */
 fun Modifier.drawTones(
     a: Color,
-    b: Color = a,
-    c: Color = a,
-    durationMillis: Int = Motion.SHORT,
-    draw: ContentDrawScope.(Color, Color, Color) -> Unit,
-): Modifier = this then DrawTonesElement(a, b, c, durationMillis, draw)
+    b: Color,
+    draw: ContentDrawScope.(Color, Color) -> Unit,
+): Modifier = this then DrawTonesElement(a, b, draw)
 
 private data class DrawTonesElement(
     val a: Color,
     val b: Color,
-    val c: Color,
-    val durationMillis: Int,
-    val draw: ContentDrawScope.(Color, Color, Color) -> Unit,
+    val draw: ContentDrawScope.(Color, Color) -> Unit,
 ) : ModifierNodeElement<DrawTonesNode>() {
-    override fun create() = DrawTonesNode(a, b, c, draw)
-    override fun update(node: DrawTonesNode) = node.update(a, b, c, durationMillis, draw)
+    override fun create() = DrawTonesNode(a, b, draw)
+    override fun update(node: DrawTonesNode) = node.update(a, b, draw)
 }
 
 private class DrawTonesNode(
     private var toA: Color,
     private var toB: Color,
-    private var toC: Color,
-    private var drawBlock: ContentDrawScope.(Color, Color, Color) -> Unit,
+    private var drawBlock: ContentDrawScope.(Color, Color) -> Unit,
 ) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
     private var fromA = toA
     private var fromB = toB
-    private var fromC = toC
     private val settle = Settle(1f)
     private var reused = false
 
     override fun onReset() { reused = true }
     override fun onDetach() = settle.snap(1f)
 
-    fun update(a: Color, b: Color, c: Color, durationMillis: Int, draw: ContentDrawScope.(Color, Color, Color) -> Unit) {
+    fun update(a: Color, b: Color, draw: ContentDrawScope.(Color, Color) -> Unit) {
         drawBlock = draw
-        if (a != toA || b != toB || c != toC) {
+        if (a != toA || b != toB) {
             val p = settle.value
-            fromA = lerp(fromA, toA, p); fromB = lerp(fromB, toB, p); fromC = lerp(fromC, toC, p)
-            toA = a; toB = b; toC = c
+            fromA = lerp(fromA, toA, p); fromB = lerp(fromB, toB, p)
+            toA = a; toB = b
             if (reused || !isAttached || still()) settle.snap(1f)
             else {
                 settle.snap(0f)
-                settle.go(coroutineScope, 1f, durationMillis)
+                settle.go(coroutineScope, 1f, Motion.SHORT)
             }
         }
         reused = false
@@ -146,70 +140,41 @@ private class DrawTonesNode(
 
     override fun ContentDrawScope.draw() {
         val p = settle.value
-        if (p >= 1f) drawBlock(toA, toB, toC)
-        else drawBlock(lerp(fromA, toA, p), lerp(fromB, toB, p), lerp(fromC, toC, p))
+        if (p >= 1f) drawBlock(toA, toB)
+        else drawBlock(lerp(fromA, toA, p), lerp(fromB, toB, p))
     }
 }
 
-/** This at an opacity that eases to [target], without the coroutine a grid's tile would otherwise start to hold still. */
-fun Modifier.settleAlpha(target: Float, durationMillis: Int = Motion.SHORT): Modifier = this then SettleAlphaElement(target, durationMillis)
+/** Ease a tile's opacity without starting a coroutine until the target changes. */
+fun Modifier.settleAlpha(target: Float): Modifier = this then SettleAlphaElement(target, null)
 
-private data class SettleAlphaElement(val target: Float, val durationMillis: Int) : ModifierNodeElement<SettleAlphaNode>() {
-    override fun create() = SettleAlphaNode(target)
-    override fun update(node: SettleAlphaNode) = node.update(target, durationMillis)
+/** Fade a new label in when its key changes. Reused tiles start at full opacity. */
+fun Modifier.fadeOnChange(key: Any?): Modifier = this then SettleAlphaElement(1f, key)
+
+private data class SettleAlphaElement(val target: Float, val key: Any?) : ModifierNodeElement<SettleAlphaNode>() {
+    override fun create() = SettleAlphaNode(target, key)
+    override fun update(node: SettleAlphaNode) = node.update(target, key)
 }
 
-private class SettleAlphaNode(private var target: Float) : Modifier.Node(), LayoutModifierNode, CompositionLocalConsumerModifierNode {
+private class SettleAlphaNode(private var target: Float, private var key: Any?) :
+    Modifier.Node(), LayoutModifierNode, CompositionLocalConsumerModifierNode {
     private val settle = Settle(target)
     private var reused = false
 
     override fun onReset() { reused = true }
     override fun onDetach() = settle.snap(target)
 
-    fun update(target: Float, durationMillis: Int) {
-        if (target != this.target) {
+    fun update(target: Float, key: Any?) {
+        val replaced = key != this.key
+        if (replaced || target != this.target) {
+            this.key = key
             this.target = target
             if (reused || !isAttached || still()) {
                 settle.snap(target)
                 invalidatePlacement()
-            } else settle.go(coroutineScope, target, durationMillis)
-        }
-        reused = false
-    }
-
-    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
-        val placeable = measurable.measure(constraints)
-        return layout(placeable.width, placeable.height) {
-            placeable.placeWithLayer(0, 0) { alpha = settle.value }
-        }
-    }
-}
-
-/**
- * Fades this in when [key] changes, for a tag on a tile that is replaced by another or newly appears.
- * Nothing runs while the key holds or when a grid reuses the tile for another card.
- */
-fun Modifier.fadeOnChange(key: Any?, durationMillis: Int = Motion.MEDIUM): Modifier = this then FadeOnChangeElement(key, durationMillis)
-
-private data class FadeOnChangeElement(val key: Any?, val durationMillis: Int) : ModifierNodeElement<FadeOnChangeNode>() {
-    override fun create() = FadeOnChangeNode(key)
-    override fun update(node: FadeOnChangeNode) = node.update(key, durationMillis)
-}
-
-private class FadeOnChangeNode(private var key: Any?) : Modifier.Node(), LayoutModifierNode, CompositionLocalConsumerModifierNode {
-    private val settle = Settle(1f)
-    private var reused = false
-
-    override fun onReset() { reused = true }
-    override fun onDetach() = settle.snap(1f)
-
-    fun update(key: Any?, durationMillis: Int) {
-        if (key != this.key) {
-            this.key = key
-            if (reused || !isAttached || still()) settle.snap(1f)
-            else {
-                settle.snap(0f)
-                settle.go(coroutineScope, 1f, durationMillis)
+            } else {
+                if (replaced) settle.snap(0f)
+                settle.go(coroutineScope, target, if (replaced) Motion.MEDIUM else Motion.SHORT)
             }
         }
         reused = false
@@ -218,7 +183,7 @@ private class FadeOnChangeNode(private var key: Any?) : Modifier.Node(), LayoutM
     override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
         val placeable = measurable.measure(constraints)
         return layout(placeable.width, placeable.height) {
-            // Read in the layer, so a fade redraws without recomposing or relaying out.
+            // Reading alpha in the layer avoids recomposing or measuring on every frame.
             placeable.placeWithLayer(0, 0) { alpha = settle.value }
         }
     }

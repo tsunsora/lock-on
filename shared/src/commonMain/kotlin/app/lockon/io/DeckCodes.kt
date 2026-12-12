@@ -113,7 +113,6 @@ object DeckCodes {
                     is JsonObject -> listOf("id", "cardno", "cardNo", "cardNumber", "cardId", "code", "number").firstNotNullOfOrNull {
                         (item[it] as? JsonPrimitive)?.content
                     } to (countOf(item) ?: 1)
-                    else -> null to null
                 }
                 val card = id?.let(::cardId) ?: continue
                 if (count != null && count > 0) counts[card] = (counts[card] ?: 0) + count

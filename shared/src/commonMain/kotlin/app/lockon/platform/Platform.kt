@@ -16,8 +16,6 @@ interface FileBridge {
 
 expect fun formatTimestamp(epochMillis: Long): String
 
-expect fun formatDate(epochMillis: Long): String
-
 /** The local calendar day [epochMillis] falls on, as a day count: only differences between two mean anything. */
 expect fun localDay(epochMillis: Long): Long
 

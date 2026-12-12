@@ -4,15 +4,10 @@ import app.lockon.ui.components.RevealValue
 import app.lockon.ui.components.softThumbFill
 import app.lockon.ui.components.softThumbTone
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import app.lockon.ui.components.softThumbInk
-import app.lockon.ui.components.softThumb
 import app.lockon.ui.components.SoftTile
-import androidx.compose.ui.geometry.Offset
 import app.lockon.ui.components.motion
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.animateColorAsState
 import app.lockon.ui.components.VerticalScrollBar
 import androidx.compose.foundation.background
@@ -21,8 +16,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,6 +26,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveable
+import app.lockon.ui.components.LineIcons
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.toggleable
@@ -44,9 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,8 +49,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import app.lockon.AppContainer
@@ -71,21 +64,15 @@ import app.lockon.platform.FileBridge
 import app.lockon.platform.isMobile
 import app.lockon.ui.AppState
 import app.lockon.ui.Tab
-import app.lockon.ui.components.Accent
 import app.lockon.ui.components.GameButton
 import app.lockon.ui.components.GameButtonStyle
 import app.lockon.ui.components.GameDialog
 import app.lockon.ui.components.GameMenuItem
-import app.lockon.ui.components.GlassCard
 import app.lockon.ui.components.LocalNavClearance
 import app.lockon.ui.components.MenuChip
-import app.lockon.ui.components.PillChip
 import app.lockon.ui.components.PillSegmented
-import app.lockon.ui.components.PillShape
 import app.lockon.ui.components.PillSwitch
-import app.lockon.ui.components.SectionHeader
 import app.lockon.model.CardSort
-import app.lockon.ui.components.glass
 import app.lockon.ui.theme.LockOnShapes
 import app.lockon.ui.update.AppUpdateSection
 import kotlinx.coroutines.launch
@@ -267,40 +254,69 @@ fun SettingsScreen(container: AppContainer, state: AppState, files: FileBridge) 
             SettingsSection("About") { AppUpdateSection(container.updater, state.appScope) },
         )
 
-        val scrollState = rememberScrollState()
+        val categories = listOf(
+            "General" to LineIcons.Sliders, "Appearance" to LineIcons.Palette,
+            "Deck editor" to LineIcons.Decks, "Data & updates" to LineIcons.Database,
+        )
+        var current by rememberSaveable { mutableStateOf("General") }
+        val visible = when (current) {
+            "General" -> setOf("General", "Navigation bar")
+            "Data & updates" -> setOf("Data", "About")
+            else -> setOf(current)
+        }
+        val scheme = MaterialTheme.colorScheme
+        val roomy = maxWidth >= 600.dp
         val bottom = 16.dp + LocalNavClearance.current
-        if (wide) {
-            // Two centred columns: how the app looks and behaves on the left, its data and itself on the right.
-            CompositionLocalProvider(LocalRoomyRows provides true) {
-                Box(Modifier.fillMaxSize().verticalScroll(scrollState), contentAlignment = Alignment.TopCenter) {
-                    Row(
-                        Modifier.widthIn(max = 1080.dp).fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = bottom),
-                        horizontalArrangement = Arrangement.spacedBy(20.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        val left = setOf("General", "Navigation bar", "Appearance")
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            sections.filter { it.title in left }.forEach { SettingsGroup(it) }
-                        }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            listOf("Data", "Deck editor", "About").mapNotNull { title -> sections.firstOrNull { it.title == title } }.forEach { SettingsGroup(it) }
-                        }
+        Row(Modifier.fillMaxSize()) {
+            if (wide) Column(
+                Modifier.width(218.dp).fillMaxHeight().background(scheme.surfaceContainer)
+                    .verticalScroll(rememberScrollState()).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text("Settings", Modifier.padding(12.dp), style = MaterialTheme.typography.headlineSmall)
+                categories.forEach { (name, icon) ->
+                    val selected = current == name
+                    val ink = if (selected) scheme.primary else scheme.onSurface
+                    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(LockOnShapes.button)
+                        .background(if (selected) scheme.primary.copy(alpha = 0.14f) else Color.Transparent)
+                        .selectable(selected, role = Role.Tab) { current = name }.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(icon, null, Modifier.size(18.dp), tint = ink)
+                        Text(name, style = MaterialTheme.typography.labelLarge, color = ink)
                     }
                 }
             }
-        } else {
-            CompositionLocalProvider(LocalRoomyRows provides (maxWidth >= 600.dp)) {
-                Box(Modifier.fillMaxSize().verticalScroll(scrollState), contentAlignment = Alignment.TopCenter) {
-                    Column(
-                        Modifier.widthIn(max = CONTENT_WIDTH).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottom),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        sections.forEach { SettingsGroup(it) }
+            Column(Modifier.weight(1f)) {
+                if (!wide) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+                    .clip(LockOnShapes.button).background(scheme.surfaceContainer).padding(4.dp)) {
+                    categories.forEachIndexed { index, (name, _) ->
+                        val selected = current == name
+                        Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(LockOnShapes.inset)
+                            .background(if (selected) scheme.primary.copy(alpha = 0.14f) else Color.Transparent)
+                            .selectable(selected, role = Role.Tab) { current = name },
+                            contentAlignment = Alignment.Center) {
+                            Text(listOf("General", "Theme", "Editor", "Data")[index],
+                                style = MaterialTheme.typography.labelLarge, color = if (selected) scheme.primary else scheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                key(current) {
+                    val scrollState = rememberScrollState()
+                    CompositionLocalProvider(LocalRoomyRows provides roomy) {
+                        Box(Modifier.fillMaxSize()) {
+                            Box(Modifier.fillMaxSize().verticalScroll(scrollState), contentAlignment = Alignment.TopCenter) {
+                                Column(Modifier.widthIn(max = CONTENT_WIDTH).fillMaxWidth()
+                                    .padding(start = 16.dp, end = 16.dp, top = if (wide) 24.dp else 4.dp, bottom = bottom),
+                                    verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                    sections.filter { it.title in visible }.forEach { SettingsGroup(it) }
+                                }
+                            }
+                            VerticalScrollBar(scrollState, Modifier.align(Alignment.TopEnd))
+                        }
                     }
                 }
             }
         }
-        VerticalScrollBar(scrollState, Modifier.align(Alignment.TopEnd))
     }
 
     if (renaming) {

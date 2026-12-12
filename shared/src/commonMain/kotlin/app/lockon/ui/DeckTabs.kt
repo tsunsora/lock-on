@@ -45,15 +45,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.lockon.AppContainer
-import app.lockon.ui.components.Accent
-import app.lockon.ui.components.BottomItem
 import app.lockon.ui.components.HoverTooltip
 import app.lockon.ui.components.InsetControlShape
 import app.lockon.ui.components.LineIcons
 import app.lockon.ui.components.LocalReduceMotion
 import app.lockon.ui.components.Motion
-import app.lockon.ui.components.OnAccent
-import app.lockon.ui.components.PillNavBar
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalContentColor
 import app.lockon.ui.components.TopBand
 import app.lockon.ui.components.collectIsPressedHeld
 import app.lockon.ui.components.fadeEnd
@@ -76,20 +74,17 @@ private val MinTabWidth = 92.dp
 private val TabGap = 4.dp
 
 /**
- * Desktop's top row (UX rule N6): Home, which holds every deck, then a tab for each open deck, with
- * the rest of the navigation at the end. [modifier] goes on the whole row, whose empty part moves the window.
+ * Persistent destinations followed by horizontally scrollable, closable deck tabs.
  */
 @Composable
 internal fun DeckTabRow(
     container: AppContainer,
     state: AppState,
-    /** The destinations in the pill. Home stands in for Decks. */
+    /** Destinations other than the library. */
     destinations: List<Tab>,
     icon: @Composable (Tab) -> Unit,
     /** Runs a move between tabs. */
     act: (AppState.() -> Unit) -> Unit,
-    /** The window controls, where the app draws them in its own top row. */
-    trailing: (@Composable () -> Unit)?,
     /** Shows the logo, where no title bar of Lock On's own already does. */
     brand: Boolean,
     modifier: Modifier = Modifier,
@@ -101,11 +96,19 @@ internal fun DeckTabRow(
     }
     val open = state.openDeckId
     Row(
-        Modifier.fillMaxWidth().height(TabRowHeight).then(modifier).padding(horizontal = 12.dp),
+        Modifier.fillMaxWidth().height(TabRowHeight).background(MaterialTheme.colorScheme.surfaceContainer).then(modifier).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TabGap),
     ) {
         if (brand) Box(Modifier.padding(end = 4.dp)) { BrandTile(style.tile) }
-        TopTab("Home", selected = if (state.current == null) state.tab == Tab.DECKS else open == null, onSelect = { act { showHome() } }, home = true)
+        (listOf(Tab.DECKS) + destinations).forEach { destination ->
+            TopTab(destination.label, selected = state.current == null && state.tab == destination,
+                onSelect = { act { if (destination == Tab.DECKS) showHome() else select(destination) } },
+                leading = { icon(destination) })
+        }
+        if (state.deckTabs.isNotEmpty()) {
+            Box(Modifier.padding(horizontal = 8.dp).width(1.dp).height(24.dp)
+                .background(MaterialTheme.colorScheme.outlineVariant))
+        }
         BoxWithConstraints(Modifier.weight(1f).padding(end = 12.dp)) {
             val tabs = state.deckTabs
             val count = tabs.size
@@ -153,33 +156,29 @@ internal fun DeckTabRow(
                 }
             }
         }
-        PillNavBar(
-            destinations.map { tab -> BottomItem(tab.label) { icon(tab) } },
-            // Home and the decks are lit in their tabs instead.
-            if (state.current == null) destinations.indexOf(state.tab) else -1,
-            { i -> act { select(destinations[i]) } },
-            labels = true, height = style.pill, itemHeight = style.item, iconSize = style.icon,
-        )
-        trailing?.invoke()
     }
 }
 
-/** One tab: Home, or an open deck, which a × (on hover, or while open) or a middle-click closes. */
+/** A destination or an open deck, which a × (on hover, or while open) or a middle-click closes. */
 @Composable
 private fun TopTab(
     label: String,
     selected: Boolean,
     onSelect: () -> Unit,
     modifier: Modifier = Modifier,
-    home: Boolean = false,
+    leading: (@Composable () -> Unit)? = null,
     onClose: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedHeld()
-    val fill by animateColorAsState(if (selected) Accent else neutralWash(hovered, pressed), motion(Motion.SHORT), label = "tab-fill")
-    val ink by animateColorAsState(if (selected) OnAccent else scheme.onSurface.copy(alpha = 0.85f), motion(Motion.SHORT), label = "tab-ink")
+    val fill by animateColorAsState(when {
+        selected -> scheme.primary.copy(alpha = 0.14f)
+        leading != null && !hovered && !pressed -> Color.Transparent
+        else -> neutralWash(hovered, pressed)
+    }, motion(Motion.SHORT), label = "tab-fill")
+    val ink by animateColorAsState(if (selected) scheme.primary else scheme.onSurface.copy(alpha = 0.85f), motion(Motion.SHORT), label = "tab-ink")
     // The × takes its room from the name only while it shows.
     val closable = onClose != null && (hovered || selected)
     // A name that doesn't fit shows whole in a tooltip.
@@ -198,19 +197,21 @@ private fun TopTab(
                 }
                 .hoverable(interaction)
                 .selectable(selected, interaction, indication = null, role = Role.Tab, onClick = onSelect)
-                .padding(start = 12.dp, end = if (home) 16.dp else if (closable) 8.dp else 12.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (home) 8.dp else 4.dp),
+                .padding(start = 12.dp, end = if (leading != null) 16.dp else if (closable) 8.dp else 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (leading != null) 8.dp else 4.dp),
         ) {
-            if (home) Icon(LineIcons.Home, contentDescription = null, Modifier.size(HeaderStyle.Compact.icon), tint = ink)
+            if (leading != null) CompositionLocalProvider(LocalContentColor provides ink) {
+                Box(Modifier.size(HeaderStyle.Compact.icon), contentAlignment = Alignment.Center) { leading() }
+            }
             Text(
                 label, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 onTextLayout = { cut = it.hasVisualOverflow },
-                modifier = if (home) Modifier else Modifier.weight(1f),
+                modifier = if (leading != null) Modifier else Modifier.weight(1f),
             )
             if (closable) CloseTab("Close $label", ink) { close?.invoke() }
         }
     }
-    if (home) tab() else HoverTooltip(label, enabled = cut, tab)
+    if (leading != null) tab() else HoverTooltip(label, enabled = cut, tab)
 }
 
 @Composable

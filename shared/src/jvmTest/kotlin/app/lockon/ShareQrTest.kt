@@ -12,7 +12,6 @@ import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 /** The deck image's QR code holds a list that scans back and imports as the same deck. */
 class ShareQrTest {

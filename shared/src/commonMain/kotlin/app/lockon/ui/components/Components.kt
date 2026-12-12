@@ -4,12 +4,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.clickable
@@ -22,33 +20,25 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.lockon.model.Card
-import app.lockon.model.Printing
 import app.lockon.sync.QrMatrix
 import app.lockon.ui.theme.LockOnShapes
 import app.lockon.ui.theme.TabularNumbers
@@ -176,51 +166,57 @@ fun ColorPips(colors: Collection<app.lockon.model.CardColor>, modifier: Modifier
     }
 }
 
-/**
- * A card in the test hand or shield row: the whole card, or its back when face down. The footer
- * sits underneath for any extra controls.
- */
+/** A card in the test hand or shield row. */
 @Composable
-fun CardFace(card: Card?, modifier: Modifier = Modifier, faceDown: Boolean = false, footer: @Composable () -> Unit = {}) {
-    Column(modifier) {
-        if (faceDown) CardBack(Modifier.fillMaxWidth()) else CardImage(card, Modifier.fillMaxWidth(), shadow = false)
-        footer()
-    }
+fun CardFace(card: Card?, modifier: Modifier = Modifier, faceDown: Boolean = false) {
+    if (faceDown) CardBack(modifier.fillMaxWidth()) else CardImage(card, modifier.fillMaxWidth(), shadow = false)
 }
 
-/**
- * A compact level curve for the top of the deck list: one lit column per level with its count,
- * like the curve a game deck builder keeps under the deck. With another [prefix] it draws any curve,
- * such as the cost curve, in the same style.
- */
+/** Level or cost distribution in the deck analysis panel. */
 @Composable
-fun MiniCurve(bars: List<Pair<Int, Int>>, modifier: Modifier = Modifier, height: androidx.compose.ui.unit.Dp = 64.dp, caption: Boolean = true, prefix: String = "Lv", suffixLast: String = "", axis: Boolean = false) {
+fun MiniCurve(bars: List<Pair<Int, Int>>, modifier: Modifier = Modifier, suffixLast: String = "") {
+    val height = 176.dp
     val scheme = MaterialTheme.colorScheme
     val max = bars.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
     // Bars grow from the floor the first time the curve shows (UX rule V5: charts), then follow changes.
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     Column(modifier.fillMaxWidth()) {
-        if (caption) Text("Level curve", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
-        // With [axis], the bars stand on a 1 dp hairline with their labels under it, as a main chart's do.
-        val baseline = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
-        Row(Modifier.fillMaxWidth().height(height), horizontalArrangement = Arrangement.spacedBy(if (axis) 0.dp else 8.dp), verticalAlignment = Alignment.Bottom) {
+        // Reserve a line above the tallest bar so every count shares the same scale.
+        val baseline = scheme.onSurface.copy(alpha = 0.14f)
+        val grid = scheme.onSurface.copy(alpha = 0.07f)
+        val dark = isTwilight()
+        val normal = if (dark) app.lockon.ui.theme.ChartSlateTwilight else app.lockon.ui.theme.ChartSlate
+        val peak = if (dark) app.lockon.ui.theme.WinSlateTwilight else Color(0xFF253461)
+        val numberStyle = MaterialTheme.typography.labelMedium.merge(TabularNumbers)
+        val labelHeight = with(androidx.compose.ui.platform.LocalDensity.current) { numberStyle.lineHeight.toDp() }
+        val plot = (height - labelHeight * 2 - 9.dp).coerceAtLeast(0.dp)
+        Row(Modifier.fillMaxWidth().height(height), verticalAlignment = Alignment.Bottom) {
             bars.forEachIndexed { index, (level, count) ->
                 val grow by animateFloatAsState(if (shown) count.toFloat() / max else 0f, motion(Motion.LONG, delayMillis = index * Motion.STAGGER), label = "curve")
                 Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
-                    if (count > 0) RollingNumber(count, MaterialTheme.typography.labelMedium.merge(TabularNumbers), scheme.onSurface)
-                    else Text("", style = MaterialTheme.typography.labelMedium)
-                    Box(
-                        // The bar gets the room left after its count and label, so heights compare honestly.
-                        Modifier.widthIn(max = if (axis) 64.dp else 40.dp).fillMaxWidth(if (axis) 0.8f else 0.72f).weight(1f, fill = false).fillMaxHeight(fraction = grow.coerceAtLeast(0.06f))
-                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                            .background(if (isTwilight()) app.lockon.ui.theme.ChartSlateTwilight else app.lockon.ui.theme.ChartSlate),
-                    )
-                    if (axis) Box(Modifier.fillMaxWidth().height(1.dp).background(baseline))
+                    val fraction = if (count == 0) 0f else grow.coerceIn(0f, 1f)
+                    val barHeight = plot * fraction
+                    Box(Modifier.fillMaxWidth().height(plot + labelHeight).drawBehind {
+                        for (step in 1..3) {
+                            val y = size.height - plot.toPx() * step / 4f
+                            drawLine(grid, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                        }
+                    }, contentAlignment = Alignment.BottomCenter) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            RollingNumber(count, numberStyle, if (count > 0) scheme.onSurface else scheme.onSurfaceVariant)
+                            Box(
+                                Modifier.widthIn(max = 64.dp).fillMaxWidth(0.76f)
+                                    .height(barHeight).clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                                    .background(if (count == max) peak else normal),
+                            )
+                        }
+                    }
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(baseline))
                     Text(
-                        "$prefix$level${if (index == bars.lastIndex) suffixLast else ""}",
-                        Modifier.padding(top = if (axis) 8.dp else 0.dp),
-                        style = if (axis) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant,
+                        "$level${if (index == bars.lastIndex) suffixLast else ""}",
+                        Modifier.padding(top = 8.dp),
+                        style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant,
                     )
                 }
             }

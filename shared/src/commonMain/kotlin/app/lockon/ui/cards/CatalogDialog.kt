@@ -20,11 +20,9 @@ import app.lockon.platform.dayLabel
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.padding
 import app.lockon.ui.components.LocalArtworkStore
-import app.lockon.ui.components.PillSwitch
 import app.lockon.ui.components.GameDialog
 import app.lockon.ui.components.isTwilight
 import androidx.compose.foundation.background
-import app.lockon.ui.components.GlassIconButton
 import app.lockon.ui.components.GameButton
 import app.lockon.ui.components.GameButtonStyle
 
@@ -32,24 +30,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -58,7 +46,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.lockon.AppContainer
 import app.lockon.catalog.CatalogPreview
@@ -67,9 +54,7 @@ import app.lockon.catalog.GcgApi
 import app.lockon.data.CatalogException
 import app.lockon.data.CatalogOrigin
 import app.lockon.platform.FileBridge
-import app.lockon.platform.formatTimestamp
 import app.lockon.ui.AppState
-import app.lockon.ui.components.SectionHeader
 import app.lockon.ui.components.ReticleSpinner
 import app.lockon.ui.theme.TabularNumbers
 import kotlinx.coroutines.launch
@@ -141,39 +126,31 @@ fun CatalogDialog(container: AppContainer, state: AppState, files: FileBridge, o
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Text(if (official) "Official card list" else current.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                            // An even grid: two columns on a phone, one row across a wide dialog.
-                            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                                val narrow = maxWidth < 420.dp
-                                // Whether the list is current comes first; the title already names the official source.
-                                val status = when {
-                                    !official -> null
-                                    check is CatalogUpdater.UpdateCheck.Available || (check == null && knownUpdate != null) -> "Update available"
-                                    check is CatalogUpdater.UpdateCheck.UpToDate -> "Up to date"
-                                    else -> lastChecked?.let { if (it > 0) "Checked ${dayLabel(it).lowercase().takeIf { d -> d == "today" || d == "yesterday" } ?: dayLabel(it)}" else "Not checked" }
-                                }
+                            // Give long source names their own line and keep the installed count prominent.
+                            val status = when {
+                                !official -> null
+                                check is CatalogUpdater.UpdateCheck.Available || (check == null && knownUpdate != null) -> "Update available"
+                                check is CatalogUpdater.UpdateCheck.UpToDate -> "Up to date"
+                                else -> lastChecked?.let { if (it > 0) "Checked ${dayLabel(it).lowercase().takeIf { d -> d == "today" || d == "yesterday" } ?: dayLabel(it)}" else "Not checked" }
+                            }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text("${current.cardCount} cards", style = MaterialTheme.typography.titleLarge.merge(TabularNumbers),
+                                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                                Text("Version ${current.version}", style = MaterialTheme.typography.labelMedium.merge(TabularNumbers), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOfNotNull(
                                     status?.let { "Status" to it },
-                                    "Version" to "${current.version}",
-                                    "Cards" to "${current.cardCount}",
                                     ("Source" to current.origin.label).takeUnless { official },
                                     current.installedAt?.let { "Installed" to formatMonthDay(it) },
                                     images?.takeIf { showArtwork && it.total > 0 }?.let {
                                         "Images offline" to if (it.complete) "${it.total}" else "${it.saved} of ${it.total}"
                                     },
-                                ).let { facts ->
-                                    val columns = if (narrow) 2 else facts.size
-                                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        facts.chunked(columns).forEach { row ->
-                                            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                                row.forEach { (label, value) ->
-                                                    Column(Modifier.weight(1f)) {
-                                                        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                        Text(value, style = MaterialTheme.typography.labelLarge.merge(TabularNumbers), maxLines = 1)
-                                                    }
-                                                }
-                                                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-                                            }
-                                        }
+                                ).forEach { (label, value) ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        Text(label, Modifier.weight(0.4f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(value, Modifier.weight(0.6f), style = MaterialTheme.typography.labelLarge.merge(TabularNumbers), textAlign = androidx.compose.ui.text.style.TextAlign.End)
                                     }
                                 }
                             }
@@ -250,7 +227,7 @@ fun CatalogDialog(container: AppContainer, state: AppState, files: FileBridge, o
             if (preview == null) {
                 val official = info?.origin == CatalogOrigin.GCG_API
                 val source = info?.source?.takeIf { it.isNotBlank() && info?.origin != CatalogOrigin.BUNDLED }
-                listOfNotNull(source, GcgApi.ATTRIBUTION.takeUnless { official && source != null })
+                listOfNotNull(source, GcgApi.ATTRIBUTION.takeUnless { official && source != null }).distinctBy { it.trim() }
                     .forEach { Text(it, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             }

@@ -118,16 +118,12 @@ data class LockOnTones(
     val softThumbInk: Color? = null,
 )
 
-/**
- * By day, as in Metrolist's light theme, the ground is the near-white surface and everything on it is a
- * tinted step darker: panels on the high container step and small controls (fields, chips, steppers) on the
- * highest, so they separate by tone rather than by outline.
- */
+/** Light panels stand out from the pale blue canvas with a fine ink border. */
 internal val DayTones = LockOnTones(
-    sky = List(3) { Color(0xFFF7FBFF) },
-    panelFill = Color(0xFFE8EEF5),
-    panelStrong = Color(0xFFE0E7EE),
-    line = Color(0xFF1C2742).copy(alpha = 0.1f),
+    sky = List(3) { Color(0xFFF1F5FA) },
+    panelFill = Color.White,
+    panelStrong = Color.White,
+    line = Color(0xFF1C2742).copy(alpha = 0.16f),
     shade = Color(0xFF1C2742).copy(alpha = 0.5f),
     mutedInk = MutedInkDay,
     softThumb = Color.White,
@@ -219,22 +215,19 @@ internal fun legible(c: ColorScheme, dark: Boolean): Boolean =
         contrast(c.onSecondaryContainer, c.secondaryContainer) >= 4.5f
 
 /**
- * Lock On's own tones from a Material scheme (UX rule V3a), so the sky, panels and controls sit on
- * Material's surface ladder: at twilight the sky runs through the lowest steps and panels take the high
- * one; by day, as in Metrolist, the ground is the plain surface and panels and controls sit on the high
- * and highest container steps, tinted and a clear step darker. A chosen option's thumb is the
- * secondary container with its own text colour, as in Material's segmented buttons.
+ * Dark panels use the higher surface steps. In light mode the palest panels sit above a tinted
+ * canvas. Quiet text must still be readable over the darker surfaces used for nested controls.
  */
 fun materialTones(c: ColorScheme, dark: Boolean): LockOnTones {
-    val strong = c.surfaceContainerHighest
+    val strong = if (dark) c.surfaceContainerHighest else c.surfaceContainerLowest
     return LockOnTones(
         sky = if (dark) listOf(c.surfaceContainerLow, c.surface, c.surfaceContainerLowest)
-        else List(3) { c.surface },
-        panelFill = if (dark) c.surfaceContainerHigh.copy(alpha = 0.96f) else c.surfaceContainerHigh,
+        else List(3) { c.surfaceContainerLow },
+        panelFill = if (dark) c.surfaceContainerHigh.copy(alpha = 0.96f) else c.surfaceContainerLowest,
         panelStrong = strong,
-        line = c.onSurface.copy(alpha = 0.1f),
+        line = c.onSurface.copy(alpha = if (dark) 0.1f else 0.16f),
         shade = if (dark) Color.Black else c.onSurface.copy(alpha = 0.5f),
-        mutedInk = quietInk(c, strong),
+        mutedInk = quietInk(c, if (dark) strong else c.surfaceContainerHighest),
         softThumb = c.secondaryContainer,
         track = if (dark) c.onSurface.copy(alpha = 0.12f) else c.surfaceDim,
         softThumbInk = c.onSecondaryContainer,

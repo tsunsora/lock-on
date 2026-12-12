@@ -22,7 +22,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import app.lockon.sync.syncedMessage
 import app.lockon.sync.baseUrl
 import app.lockon.sync.requestPairing
-import app.lockon.sync.verificationCode
 import android.content.Context
 import app.lockon.sync.AutoSyncLoop
 import app.lockon.sync.AutoSyncState

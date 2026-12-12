@@ -14,11 +14,9 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -41,12 +39,11 @@ import app.lockon.ui.components.CardDetailDialog
 import app.lockon.ui.components.EmptyState
 import app.lockon.ui.components.Panel
 import app.lockon.ui.components.ScreenHeader
-import androidx.compose.ui.unit.sp
 
 @Composable
-fun CardBrowserScreen(container: AppContainer, state: AppState, wide: Boolean = false) {
+internal fun CardBrowserScreen(container: AppContainer, state: AppState, lists: CardLists, wide: Boolean = false) {
     val catalog = container.catalog
-    val cards by catalog.cards.collectAsState()
+    val cards = lists.cards
     val printings by catalog.printings.collectAsState()
     val defaultSort by container.settings.cardSort.collectAsState()
     // Kept by card number, so the details panel still shows the same card after a visit elsewhere.
@@ -54,7 +51,7 @@ fun CardBrowserScreen(container: AppContainer, state: AppState, wide: Boolean = 
     val selected = selectedNumber?.let { cards[it] }
     // Wide windows always show a card in the details panel, the first one until another is picked,
     // so the panel is never an empty third of the window.
-    val shown = selected ?: if (wide) cards.values.minByOrNull { it.cardNumber } else null
+    val shown = selected ?: if (wide) lists.first else null
     var detailsOpen by rememberSaveable { mutableStateOf(true) }
 
     Column(Modifier.fillMaxSize()) {
@@ -71,7 +68,7 @@ fun CardBrowserScreen(container: AppContainer, state: AppState, wide: Boolean = 
         Row(Modifier.fillMaxSize().padding(start = if (wide) 12.dp else 0.dp, top = if (wide) 8.dp else 0.dp)) {
             val search: @Composable (Modifier) -> Unit = { m ->
                 CardSearchPanel(
-                    cards.values, onCardClick = { selectedNumber = it.cardNumber; detailsOpen = true },
+                    lists.browser, onCardClick = { selectedNumber = it.cardNumber; detailsOpen = true },
                     modifier = m, focusRequests = focusRequests, selected = shown?.cardNumber.takeIf { wide }, wide = wide, defaultSort = defaultSort,
                 )
             }

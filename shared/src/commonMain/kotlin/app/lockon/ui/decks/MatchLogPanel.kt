@@ -1,112 +1,93 @@
 package app.lockon.ui.decks
-import app.lockon.ui.components.RevealValue
-import app.lockon.ui.components.FadeSwap
-import app.lockon.ui.components.softThumbFill
-import app.lockon.ui.components.softThumbTone
-import androidx.compose.animation.core.snap
-import androidx.compose.runtime.LaunchedEffect
-import kotlinx.coroutines.delay
-import app.lockon.ui.components.LineIcons
+
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
-import app.lockon.platform.dayLabel
-import app.lockon.ui.components.Accent
-import app.lockon.ui.components.GameDialog
-import app.lockon.ui.components.GlassIconButton
-import app.lockon.ui.components.Motion
-import app.lockon.ui.components.SoftTile
-import app.lockon.ui.components.motion
-import app.lockon.ui.components.softThumb
-import app.lockon.ui.components.softThumbInk
-import app.lockon.ui.theme.ChartSlate
-import app.lockon.ui.theme.ChartSlateTwilight
-import app.lockon.ui.theme.WinSlateTwilight
-import app.lockon.ui.components.HoverTooltip
-import app.lockon.ui.components.LocalTopBand
-import app.lockon.ui.components.isTwilight
-import app.lockon.ui.components.panelFill
-import androidx.compose.foundation.lazy.itemsIndexed
-import app.lockon.ui.theme.LockOnShapes
-import app.lockon.ui.components.revealOut
-import app.lockon.ui.components.revealIn
-import androidx.compose.animation.AnimatedVisibility
-import app.lockon.ui.components.rememberPrefetchingListState
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.Box
-import app.lockon.ui.components.PillChip
-import app.lockon.ui.components.PillTextField
-import app.lockon.ui.components.VerticalScrollBar
-import app.lockon.ui.components.LocalNavClearance
-import app.lockon.ui.components.PillSegmented
-import app.lockon.ui.components.GameButton
-import app.lockon.ui.components.GameButtonStyle
-
+import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lockon.model.MatchRecord
 import app.lockon.model.MatchResult
+import app.lockon.platform.dayLabel
 import app.lockon.platform.formatTimestamp
 import app.lockon.rules.MatchStats
 import app.lockon.rules.Record
-import app.lockon.ui.components.Badge
+import app.lockon.ui.components.FadeSwap
+import app.lockon.ui.components.GameButton
+import app.lockon.ui.components.GameButtonStyle
+import app.lockon.ui.components.GameDialog
+import app.lockon.ui.components.HoverTooltip
+import app.lockon.ui.components.isTwilight
+import app.lockon.ui.components.LineIcons
+import app.lockon.ui.components.LocalNavClearance
+import app.lockon.ui.components.LocalTopBand
+import app.lockon.ui.components.Motion
+import app.lockon.ui.components.motion
+import app.lockon.ui.components.panelFill
+import app.lockon.ui.components.PillChip
+import app.lockon.ui.components.PillTextField
+import app.lockon.ui.components.rememberPrefetchingListState
+import app.lockon.ui.components.revealIn
+import app.lockon.ui.components.revealOut
+import app.lockon.ui.components.RevealValue
 import app.lockon.ui.components.SectionHeader
+import app.lockon.ui.components.softThumbFill
+import app.lockon.ui.components.softThumbTone
+import app.lockon.ui.components.SoftTile
+import app.lockon.ui.components.VerticalScrollBar
+import app.lockon.ui.theme.ChartSlate
+import app.lockon.ui.theme.ChartSlateTwilight
+import app.lockon.ui.theme.LockOnShapes
 import app.lockon.ui.theme.TabularNumbers
+import app.lockon.ui.theme.WinSlateTwilight
+import kotlinx.coroutines.delay
 
 /**
  * The deck's win/loss log. Opponent and turn order are optional and filled in first, so a result
@@ -152,7 +133,7 @@ fun MatchLogPanel(
         if (added != null) {
             fresh = added.id
             // The newest game sits just under the Games header, so it's in view whenever the header is.
-            val header = if (phone) 1 else 2
+            val header = (if (phone) 1 else 2) + (if (stats.byOpponent.isEmpty()) 0 else 1)
             val shown = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == header }
             if (shown == null || shown.offset < 0 || shown.offset + shown.size + 60 > listState.layoutInfo.viewportEndOffset) listState.animateScrollToItem(header)
             delay(1500)
@@ -210,29 +191,32 @@ fun MatchLogPanel(
     ) {
         item(key = "record") {
             val record = @Composable {
-                // The record at title size with the rate beside it in words; no ring drawing the rate a second time.
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (phone) 4.dp else 8.dp)) {
-                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            FadeSwap(if (stats.overall.games == 0) "0–0" else stats.overall.score) {
-                                Text(it, style = (if (phone) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium).merge(TabularNumbers))
+                val overall = stats.overall
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (matches.isEmpty()) {
+                        Text("No games yet", style = MaterialTheme.typography.titleMedium)
+                        Text("Log a result to track your win rate.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            FadeSwap(overall.score, Modifier.weight(1f)) {
+                                Text(it, style = MaterialTheme.typography.headlineSmall.merge(TabularNumbers))
                             }
-                            stats.overall.winRate?.let { rate ->
-                                FadeSwap("$rate% won") {
-                                    Text(it, Modifier.padding(bottom = 2.dp), style = MaterialTheme.typography.titleSmall.merge(TabularNumbers), color = scheme.onSurfaceVariant)
-                                }
+                            FadeSwap("${overall.winRate}% won") {
+                                Text(it, style = MaterialTheme.typography.titleMedium.merge(TabularNumbers), color = scheme.onSurfaceVariant)
                             }
-                            Spacer(Modifier.weight(1f))
-                            // The bars' key, so slate and red are never the only signal (UX rule I4).
-                            ResultKey(Modifier.padding(bottom = 4.dp), draws = stats.overall.draws > 0)
                         }
-                        // Play order in words, and games logged without one, so the rows add up to the record (C5).
-                        // The order rows share one count scale, so a bar's length is its number of games.
-                        val o = stats.overall; val a = stats.goingFirst; val b = stats.goingSecond
-                        val unsided = Record(o.wins - a.wins - b.wins, o.losses - a.losses - b.losses, o.draws - a.draws - b.draws)
-                        val most = maxOf(a.games, b.games, unsided.games)
-                        RecordRow("Went 1st", a, nameWidth = OrderWidth, most = most)
-                        RecordRow("Went 2nd", b, nameWidth = OrderWidth, most = most)
-                        if (unsided.games > 0) RecordRow("Order not logged", unsided, nameWidth = OrderWidth, most = most)
+                        RecentGames(matches.takeLast(10))
+                        val first = stats.goingFirst
+                        val second = stats.goingSecond
+                        if (first.games + second.games > 0) {
+                            val other = Record(overall.wins - first.wins - second.wins, overall.losses - first.losses - second.losses, overall.draws - first.draws - second.draws)
+                            val most = maxOf(first.games, second.games, other.games)
+                            ResultKey(draws = overall.draws > 0)
+                            if (first.games > 0) RecordRow("Went 1st", first, OrderWidth, most)
+                            if (second.games > 0) RecordRow("Went 2nd", second, OrderWidth, most)
+                            if (other.games > 0) RecordRow("Order not logged", other, OrderWidth, most)
+                        } else if (stats.byOpponent.isNotEmpty()) ResultKey(draws = overall.draws > 0)
+                    }
                 }
             }
             if (phone) SoftTile(Modifier.padding(bottom = gap).fillMaxWidth(), solid = true, padding = if (short) 12.dp else 16.dp) { record() } else record()
@@ -254,11 +238,11 @@ fun MatchLogPanel(
         }
         // A phone's games read as one panel: the header rounds its top and the last game its bottom.
         val tile = LockOnShapes.tileRadius
-        item(key = "games-header") {
-            val shape = RoundedCornerShape(topStart = tile, topEnd = tile, bottomStart = if (matches.isEmpty()) tile else 0.dp, bottomEnd = if (matches.isEmpty()) tile else 0.dp)
+        if (matches.isNotEmpty()) item(key = "games-header") {
+            val shape = RoundedCornerShape(topStart = tile, topEnd = tile)
             SectionHeader(
                 "Games",
-                Modifier.animateItem().then(if (phone) Modifier.background(fill, shape).padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = if (matches.isEmpty()) 16.dp else 8.dp) else Modifier),
+                Modifier.animateItem().then(if (phone) Modifier.background(fill, shape).padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp) else Modifier),
                 readout = "${matches.size}",
             )
         }
@@ -282,7 +266,7 @@ fun MatchLogPanel(
                         Text(word, style = MaterialTheme.typography.labelMedium, color = ink, maxLines = 1)
                     }
                     Column(Modifier.weight(1f)) {
-                        Text(match.opponent.ifBlank { "Opponent not noted" }, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        Text(match.opponent.ifBlank { "Game ${matches.size - index}" }, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                             color = if (match.opponent.isBlank()) scheme.onSurfaceVariant else scheme.onSurface)
                         if (match.notes.isNotBlank()) Text(match.notes, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
@@ -382,7 +366,34 @@ private fun drawTone(): Color = if (isTwilight()) ChartSlateTwilight else ChartS
 @Composable
 private fun onDrawTone(): Color = if (isTwilight()) Color(0xFF1B2147) else Color.White
 
-/** A name, wins against losses as one bar, and the score. */
+/** Fixed slots keep a short history from looking like a full run of ten games. */
+@Composable
+private fun RecentGames(games: List<MatchRecord>) {
+    val scheme = MaterialTheme.colorScheme
+    val words = games.joinToString(", ") { it.result.name.lowercase() }
+    Column(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Recent games, oldest first. $words" },
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(if (games.size == 1) "Last game" else "Last ${games.size} games", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+            if (games.size > 1) Text("Latest", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            repeat(10) { slot ->
+                val (letter, ink) = when (games.getOrNull(slot + games.size - 10)?.result) {
+                    MatchResult.WIN -> "W" to if (isTwilight()) Color(0xFFC5CDEB) else Color(0xFF253461)
+                    MatchResult.LOSS -> "L" to scheme.error
+                    MatchResult.DRAW -> "D" to scheme.onSurfaceVariant
+                    null -> "" to scheme.onSurface
+                }
+                Box(Modifier.weight(1f).heightIn(min = 28.dp).clip(RoundedCornerShape(6.dp))
+                    .background(ink.copy(alpha = if (letter.isEmpty()) 0.05f else 0.18f)), contentAlignment = Alignment.Center) {
+                    Text(letter, style = MaterialTheme.typography.labelLarge, color = ink)
+                }
+            }
+        }
+    }
+}
+
 /** The name column of the play-order rows, wide enough for "Order not logged". */
 private val OrderWidth = 128.dp
 

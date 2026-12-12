@@ -31,3 +31,21 @@ fun deckCover(deck: DeckSnapshot, cards: Map<String, Card>): DeckCover? {
     return DeckCover(cards.getValue(entry.cardNumber), entry.printingId)
 }
 
+/** Keep a chosen printing in front, with two different main-deck cards behind it. */
+internal fun deckPreview(deck: DeckSnapshot, cards: Map<String, Card>): List<Pair<Card, String?>> {
+    val ranked = notableEntries(deck, cards)
+    val lead = deck.coverCard?.let(cards::get)
+    return buildList {
+        if (lead != null) add(lead to deck.entries.firstOrNull { it.cardNumber == lead.cardNumber && it.printingId != null }?.printingId)
+        for (entry in ranked) {
+            if (none { it.first.cardNumber == entry.cardNumber }) add(cards.getValue(entry.cardNumber) to entry.printingId)
+            if (size == 3) break
+        }
+    }
+}
+
+internal fun DeckSnapshot.matchesSearch(query: String, cards: Map<String, Card>): Boolean =
+    query.isEmpty() || name.contains(query, ignoreCase = true) || entries.any { entry ->
+        entry.cardNumber.contains(query, ignoreCase = true) ||
+            cards[entry.cardNumber]?.name?.contains(query, ignoreCase = true) == true
+    }

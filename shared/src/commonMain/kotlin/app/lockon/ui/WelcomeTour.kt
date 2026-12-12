@@ -103,7 +103,7 @@ private sealed interface Download {
  * [onDone] runs however it ends.
  */
 @Composable
-fun WelcomeTour(container: AppContainer, state: AppState, trailing: (@Composable () -> Unit)?, onDone: () -> Unit) {
+fun WelcomeTour(container: AppContainer, state: AppState, onDone: () -> Unit) {
     val stop = state.tourStop
     val current = TourStop.entries[stop]
     val last = stop == TourStop.entries.lastIndex
@@ -221,7 +221,6 @@ fun WelcomeTour(container: AppContainer, state: AppState, trailing: (@Composable
         } }
         }
         }
-        trailing?.let { Box(Modifier.align(Alignment.TopEnd).padding(12.dp)) { it() } }
     }
 }
 

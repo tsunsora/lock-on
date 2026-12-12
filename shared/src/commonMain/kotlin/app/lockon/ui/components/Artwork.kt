@@ -41,7 +41,9 @@ import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,6 +51,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import okio.Path.Companion.toPath
+import kotlin.concurrent.Volatile
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
@@ -61,6 +64,9 @@ class ArtworkSource(val enabled: Boolean, printings: Map<String, List<Printing>>
     // Worked out once: every card view on screen asks on each recomposition.
     private val options = if (enabled) printings.mapValues { (_, list) -> list.filter { !it.artworkUrl.isNullOrBlank() } } else emptyMap()
     private val standard = options.mapValues { (_, list) -> (list.firstOrNull { !it.isAlternateArt } ?: list.firstOrNull())?.artworkUrl }
+
+    /** A gallery only adds information when the catalog provides illustrations. */
+    val hasArtwork = standard.values.any { it != null }
 
     fun urlFor(cardNumber: String, printingId: String? = null): String? {
         if (!enabled) return null
@@ -95,6 +101,10 @@ fun CardArtwork(
     alignment: Alignment = Alignment.Center,
     fallback: @Composable () -> Unit,
 ) {
+    if (url == null) {
+        Box(modifier) { fallback() }
+        return
+    }
     var failed by remember(url) { mutableStateOf(false) }
     var loaded by remember(url) { mutableStateOf(false) }
     var slow by remember(url) { mutableStateOf(false) }
@@ -102,8 +112,8 @@ fun CardArtwork(
     // Until the image loads, a timer waits to show the placeholder. Only a placeholder that showed
     // needs a second timer to drop it after the crossfade; most images arrive first and need neither.
     val timers = LocalArtworkTimers.current
-    if (!loaded) After(timers, url, PLACEHOLDER_DELAY_MS) { slow = true }
-    else if (slow && !covered) After(timers, url, CROSSFADE_MS + 50L) { covered = true }
+    if (!loaded && !failed) After(timers, url, PLACEHOLDER_DELAY_MS) { slow = true }
+    else if (loaded && slow && !covered) After(timers, url, CROSSFADE_MS + 50L) { covered = true }
     // An image is decoded at the size it first lays out at, and keeps that decode when the card grows,
     // as it does when the interface size goes up, so it would be stretched and its printed text go soft.
     // Once a new size has held for a moment the image loads again at that size, showing the old decode
@@ -126,8 +136,8 @@ fun CardArtwork(
             else -> resized = size
         }
     }) {
-        if (url == null || failed || (slow && !covered)) fallback()
-        if (url != null && !failed) key(redraws) {
+        if (failed || (slow && !covered)) fallback()
+        if (!failed) key(redraws) {
             val context = LocalPlatformContext.current
             AsyncImage(
                 model = if (redraws == 0) url else remember { ImageRequest.Builder(context).data(url).placeholderMemoryCacheKey(decode.key).build() },
@@ -168,12 +178,12 @@ private fun After(timers: ArtworkTimers?, key: Any?, millis: Long, then: () -> U
  * One timer for every card waiting on its image. Each card used to start a coroutine and a timer of
  * its own and cancel them when its image arrived, a moment later. On desktop each of those is a task
  * posted to the window's event queue, three a card, in the frame a row of cards scrolls in. Here a
- * card only adds itself to a list; one coroutine sleeps until the earliest is due. Used from the UI
- * thread only.
+ * card only adds itself to a list; one coroutine sleeps until the earliest is due. Offscreen scenes
+ * can compose on a different thread from the timer, so only queue operations hold the lock.
  */
 class ArtworkTimers(private val scope: CoroutineScope) {
     class Wait internal constructor(internal val due: ComparableTimeMark, internal val then: () -> Unit) {
-        internal var cancelled = false
+        @Volatile internal var cancelled = false
         fun cancel() { cancelled = true }
     }
 
@@ -183,28 +193,40 @@ class ArtworkTimers(private val scope: CoroutineScope) {
 
     fun after(millis: Long, then: () -> Unit): Wait {
         val wait = Wait(TimeSource.Monotonic.markNow() + millis.milliseconds, then)
-        // Nearly always the latest, so this is nearly always an append.
-        var at = waits.size
-        while (at > 0 && waits[at - 1].due > wait.due) at--
-        waits.add(at, wait)
-        // The sleeper is waiting for what was the soonest; a new soonest starts it again.
-        if (at == 0) {
+        val sleeper = synchronized(waits) {
+            // Nearly always the latest, so this is nearly always an append.
+            var at = waits.size
+            while (at > 0 && waits[at - 1].due > wait.due) at--
+            waits.add(at, wait)
+            if (at != 0) return wait
             ticking?.cancel()
-            ticking = scope.launch { tick() }
+            scope.launch(start = CoroutineStart.LAZY) { tick() }.also { ticking = it }
         }
+        sleeper.start()
         return wait
     }
 
     private suspend fun tick() {
+        val job = currentCoroutineContext()[Job]
         while (true) {
-            val next = waits.firstOrNull() ?: break
-            if (next.cancelled) { waits.removeFirst(); continue }
+            val next = synchronized(waits) {
+                if (ticking !== job) return
+                while (waits.firstOrNull()?.cancelled == true) waits.removeFirst()
+                if (waits.isEmpty()) {
+                    ticking = null
+                    return
+                }
+                waits.first()
+            }
             val left = -next.due.elapsedNow()
             if (left.isPositive()) { delay(left); continue }
-            waits.removeFirst()
-            next.then()
+            synchronized(waits) {
+                // An earlier deadline may have replaced this sleeper since it woke.
+                if (ticking !== job) return
+                waits.removeFirst()
+            }
+            if (!next.cancelled) next.then()
         }
-        ticking = null
     }
 }
 

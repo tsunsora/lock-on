@@ -18,7 +18,6 @@ import app.lockon.ui.theme.LockOnShapes
 import app.lockon.ui.components.LineIcons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
-import app.lockon.ui.components.Glyphs
 import app.lockon.ui.components.ViewToggle
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
@@ -60,7 +59,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import app.lockon.ui.components.PillTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -81,13 +79,9 @@ import app.lockon.ui.components.rememberPrefetchingGridState
 import app.lockon.ui.components.rememberPrefetchingListState
 import app.lockon.ui.components.GameMenu
 import app.lockon.ui.components.GameMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -107,7 +101,6 @@ import app.lockon.model.CardColor
 import app.lockon.model.CardQuery
 import app.lockon.model.CardSort
 import app.lockon.model.CardType
-import app.lockon.model.ReleaseOrder
 import app.lockon.ui.components.CardTile
 import app.lockon.ui.components.PlateStepper
 import app.lockon.ui.components.StepperTray
@@ -121,7 +114,6 @@ import app.lockon.ui.components.HoverTooltip
 import app.lockon.ui.components.PillSearchField
 import app.lockon.ui.components.VerticalScrollBar
 import androidx.compose.foundation.layout.width
-import app.lockon.ui.components.ColorDot
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
@@ -161,8 +153,8 @@ private const val TILES_PER_FRAME = 4
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CardSearchPanel(
-    cards: Collection<Card>,
+internal fun CardSearchPanel(
+    cards: CardList,
     onCardClick: (Card) -> Unit,
     modifier: Modifier = Modifier,
     focusRequests: Int = 0,
@@ -198,14 +190,7 @@ fun CardSearchPanel(
     LaunchedEffect(focusRequests) { if (focusRequests > 0) runCatching { focus.requestFocus() } }
 
     val colorLimit = deckColors?.takeIf { deckColorsOnly && it.isNotEmpty() }
-    // Sorted once per order, then filtered per keystroke: filtering keeps the order, and sorting the
-    // whole catalog again on every letter was most of what typing in search cost.
-    val sorted = remember(cards, sort) { cards.sortedWith(sort.comparator) }
-    val results = remember(sorted, query, colorLimit) {
-        sorted.filter { card ->
-            query.matches(card) && (colorLimit == null || card.colors.isEmpty() || card.colors.all { it in colorLimit })
-        }
-    }
+    val results = remember(cards, sort, query, colorLimit) { cards.results(sort, query, colorLimit) }
     // A screen of tiles is a large first composition, over 80 ms and several times that before the JIT
     // has warmed up, so the list starts with a few and adds more each frame until the screen is full.
     val gridState = rememberPrefetchingGridState()
@@ -239,14 +224,7 @@ fun CardSearchPanel(
         shown = Int.MAX_VALUE
     }
     val listed = if (shown < results.size) results.subList(0, shown) else results
-    // Every value from the lowest to the highest, so a strip has no holes for a drag to skip over.
-    val levels = remember(cards) { cards.mapNotNull { it.level }.span() }
-    val costs = remember(cards) { cards.mapNotNull { it.cost }.span() }
-    val aps = remember(cards) { cards.mapNotNull { it.ap }.span() }
-    val hps = remember(cards) { cards.mapNotNull { it.hp }.span() }
-    val sets = remember(cards) { cards.map { it.setCode }.distinct().sortedWith(ReleaseOrder.newestFirst) }
-    // Only the types these cards have, so a list without resources offers no Resource chip.
-    val types = remember(cards) { CardType.entries.filter { type -> cards.any { it.type == type } } }
+    val types = cards.types
 
     @Composable
     fun ViewControls() {
@@ -261,7 +239,7 @@ fun CardSearchPanel(
             PillChip(
                 selected = false, onClick = { sortMenu = true }, tall = true,
                 label = { Text(sort.label); Icon(LineIcons.Chevd, contentDescription = null, Modifier.size(18.dp)) },
-                leadingIcon = { Icon(Glyphs.Sort, contentDescription = "Sort by", Modifier.size(16.dp)) },
+                leadingIcon = { Icon(LineIcons.Sort, contentDescription = "Sort by", Modifier.size(16.dp)) },
             )
             GameMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
                 CardSort.entries.forEach { option ->
@@ -283,7 +261,7 @@ fun CardSearchPanel(
         deckColorsOnly = false
         sort = defaultSort
     }
-    val anyFilterSet = query != CardQuery(text = query.text) || deckColorsOnly || sort != defaultSort
+    val anyFilterSet = drawerFilters > 0 || query.colors.isNotEmpty() || query.types.isNotEmpty() || query.trait.isNotEmpty() || deckColorsOnly || sort != defaultSort
     // Under Deck colors the orbs show the deck's colours lit, so a press changes what is lit: Deck colors
     // hands those colours over as plain picks and turns off, with the pressed one toggled.
     fun pressColor(color: CardColor) {
@@ -354,7 +332,7 @@ fun CardSearchPanel(
                     }
                 }
                 Box(Modifier.align(Alignment.CenterVertically).padding(horizontal = 8.dp).size(width = 1.dp, height = 24.dp).background(MaterialTheme.colorScheme.outlineVariant))
-                types.forEach { type ->
+                types.filterNot { it.isToken }.forEach { type ->
                     PillChip(
                         selected = type in query.types,
                         onClick = { query = query.copy(types = query.types.toggle(type)) },
@@ -362,6 +340,24 @@ fun CardSearchPanel(
                         leadingIcon = { Icon(type.chipIcon(), contentDescription = null, Modifier.size(16.dp)) },
                         modifier = Modifier.align(Alignment.CenterVertically),
                     )
+                }
+                val tokens = types.filter { it.isToken }
+                if (tokens.isNotEmpty()) {
+                    val selected = tokens.filter { it in query.types }
+                    Box(Modifier.align(Alignment.CenterVertically)) {
+                        MenuChip(selected = selected.isNotEmpty(), label = {
+                            Text(when (selected.size) {
+                                0 -> "Tokens"
+                                1 -> selected.first().label
+                                else -> "Tokens · ${selected.size}"
+                            })
+                        }) { _ ->
+                            tokens.forEach { type ->
+                                GameMenuItem(type.label, selected = type in query.types,
+                                    onClick = { query = query.copy(types = query.types.toggle(type)) })
+                            }
+                        }
+                    }
                 }
                 Reveal(deckColorsChip, Modifier.align(Alignment.CenterVertically), sideways = true) {
                     PillChip(
@@ -427,12 +423,12 @@ fun CardSearchPanel(
             }
             Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.dealt(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    NumberStrip("Level", levels, query.levels, Modifier.weight(1f)) { query = query.copy(levels = it) }
-                    NumberStrip("Cost", costs, query.costs, Modifier.weight(1f)) { query = query.copy(costs = it) }
+                    NumberStrip("Level", cards.levels, query.levels, Modifier.weight(1f)) { query = query.copy(levels = it) }
+                    NumberStrip("Cost", cards.costs, query.costs, Modifier.weight(1f)) { query = query.copy(costs = it) }
                 }
                 Row(Modifier.dealt(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    NumberStrip("AP", aps, query.aps, Modifier.weight(1f)) { query = query.copy(aps = it) }
-                    NumberStrip("HP", hps, query.hps, Modifier.weight(1f)) { query = query.copy(hps = it) }
+                    NumberStrip("AP", cards.aps, query.aps, Modifier.weight(1f)) { query = query.copy(aps = it) }
+                    NumberStrip("HP", cards.hps, query.hps, Modifier.weight(1f)) { query = query.copy(hps = it) }
                 }
                 Row(
                     Modifier.fillMaxWidth().dealt(),
@@ -443,11 +439,11 @@ fun CardSearchPanel(
                     MenuChip(
                         selected = query.setCodes.isNotEmpty(), tall = true,
                         label = {
-                            val picked = sets.filter { it in query.setCodes }
+                            val picked = cards.sets.filter { it in query.setCodes }
                             Text(if (picked.isEmpty()) "Any" else picked.first() + if (picked.size > 1) " +${picked.size - 1}" else "")
                         },
                     ) {
-                        sets.forEach { set ->
+                        cards.sets.forEach { set ->
                             GameMenuItem(set, onClick = { query = query.copy(setCodes = query.setCodes.toggle(set)) }, selected = set in query.setCodes)
                         }
                     }
@@ -483,7 +479,7 @@ fun CardSearchPanel(
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 MenuChip(selected = sort != defaultSort, chipModifier = Modifier.height(ControlSize), label = {
-                    Icon(Glyphs.Sort, contentDescription = "Sort by", Modifier.size(16.dp))
+                    Icon(LineIcons.Sort, contentDescription = "Sort by", Modifier.size(16.dp))
                     Text(sort.label)
                 }) { close ->
                     CardSort.entries.forEach { option ->
@@ -492,16 +488,16 @@ fun CardSearchPanel(
                 }
                 ViewToggle(grid, { grid = it }, Modifier.height(ControlSize))
             }
-            NumberStrip("Level", levels, query.levels, onPanel = true) { query = query.copy(levels = it) }
-            NumberStrip("Cost", costs, query.costs, onPanel = true) { query = query.copy(costs = it) }
-            NumberStrip("AP", aps, query.aps, onPanel = true) { query = query.copy(aps = it) }
-            NumberStrip("HP", hps, query.hps, onPanel = true) { query = query.copy(hps = it) }
+            NumberStrip("Level", cards.levels, query.levels, onPanel = true) { query = query.copy(levels = it) }
+            NumberStrip("Cost", cards.costs, query.costs, onPanel = true) { query = query.copy(costs = it) }
+            NumberStrip("AP", cards.aps, query.aps, onPanel = true) { query = query.copy(aps = it) }
+            NumberStrip("HP", cards.hps, query.hps, onPanel = true) { query = query.copy(hps = it) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 MenuChip(selected = query.setCodes.isNotEmpty(), chipModifier = Modifier.height(ControlSize), label = {
-                    val picked = sets.filter { it in query.setCodes }
+                    val picked = cards.sets.filter { it in query.setCodes }
                     Text(if (picked.isEmpty()) "All sets" else picked.first() + if (picked.size > 1) " +${picked.size - 1}" else "")
                 }) {
-                    sets.forEach { set ->
+                    cards.sets.forEach { set ->
                         GameMenuItem(set, onClick = { query = query.copy(setCodes = query.setCodes.toggle(set)) }, selected = set in query.setCodes)
                     }
                 }
@@ -718,8 +714,6 @@ private fun <T> ChoiceStrip(label: String?, values: List<T>, selected: Set<T>, t
         }
     }
 }
-
-private fun List<Int>.span(): List<Int> = if (isEmpty()) emptyList() else (min()..max()).toList()
 
 private fun <T> Set<T>.toggle(value: T): Set<T> = if (value in this) this - value else this + value
 

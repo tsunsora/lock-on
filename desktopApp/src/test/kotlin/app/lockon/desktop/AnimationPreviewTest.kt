@@ -105,7 +105,7 @@ class AnimationPreviewTest {
         val tab = mutableStateOf(0)
         val items = listOf("Decks", "Cards", "Sync", "Settings").map { app.lockon.ui.components.BottomItem(it) {} }
         record("nav-slide", 900, 160, frames = 16, onFrame = { i -> if (i == 2) tab.value = 3 }) {
-            app.lockon.ui.components.PillNavBar(items, tab.value, { tab.value = it }, Modifier.padding(12.dp), labels = true)
+            app.lockon.ui.components.PillNavBar(items, tab.value, { tab.value = it }, Modifier.padding(12.dp))
         }
     }
 

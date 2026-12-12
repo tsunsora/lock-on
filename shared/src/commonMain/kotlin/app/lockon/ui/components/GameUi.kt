@@ -1,5 +1,4 @@
 package app.lockon.ui.components
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
@@ -36,7 +35,6 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -69,7 +67,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -100,7 +97,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawOutline
@@ -113,7 +109,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.onSizeChanged
@@ -132,7 +127,6 @@ import app.lockon.platform.imageBitmapOf
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.foundation.interaction.HoverInteraction
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -147,21 +141,15 @@ import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.invalidatePlacement
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.runtime.State
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.node.GlobalPositionAwareModifierNode
-import androidx.compose.ui.node.requireDensity
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlin.concurrent.Volatile
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -171,7 +159,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.onLongClick
-import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -237,11 +224,10 @@ private suspend fun paintedSky(width: Int, height: Int, stops: List<Color>): Sky
 
 /**
  * The sky behind every screen: one quiet gradient from top to bottom, with nothing glowing or
- * floating in it (UX rule V7). It is painted per pixel by [paintSky] so it never bands; [onPainted]
- * hears when the painted sky first draws.
+ * floating in it (UX rule V7). It is painted per pixel by [paintSky] so it never bands.
  */
 @Composable
-fun SkyBackground(modifier: Modifier = Modifier, onPainted: (() -> Unit)? = null, content: @Composable BoxScope.() -> Unit) {
+fun SkyBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     // The theme's sky, which Material You colours tint (UX rule V3a).
     val stops = LocalTones.current.sky
     var area by remember { mutableStateOf(IntSize.Zero) }
@@ -260,7 +246,6 @@ fun SkyBackground(modifier: Modifier = Modifier, onPainted: (() -> Unit)? = null
             val painted = sky?.takeIf { it.stops == stops }
             if (painted != null) {
                 drawImage(painted.image, dstSize = IntSize(ceil(size.width).toInt(), ceil(size.height).toInt()), filterQuality = FilterQuality.Low)
-                onPainted?.invoke()
             } else {
                 drawRect(Brush.verticalGradient(stops))
             }
@@ -300,8 +285,7 @@ enum class GameButtonStyle { PRIMARY, SECONDARY, GHOST }
 
 /**
  * A game button: a rounded rectangle. Primary is solid teal; secondary is a soft ink fill; ghost is
- * teal text. Hover brightens a touch, press sinks a hair. [outline] draws
- * a rim that sinks with the face; a border put on [modifier] would stay behind and leave a gap.
+ * teal text. Hover brightens a touch, press sinks a hair.
  */
 @Composable
 fun GameButton(
@@ -311,16 +295,13 @@ fun GameButton(
     style: GameButtonStyle = GameButtonStyle.PRIMARY,
     enabled: Boolean = true,
     icon: ImageVector? = null,
-    large: Boolean = false,
     compact: Boolean = false,
     tone: Color? = null,
     onTone: Color? = null,
     trailingIcon: ImageVector? = null,
-    outline: Color? = null,
     ink: Color? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val g = glassColors()
     val accent = tone ?: Accent
     val onAccent = onTone ?: OnAccent
     val interaction = remember { MutableInteractionSource() }
@@ -346,30 +327,28 @@ fun GameButton(
     // Turning on or off, changing style and hovering all ease, so a button that wakes up is seen to.
     val fill by animateColorAsState(fillTarget, motion(Motion.SHORT), label = "button-fill")
     val content by animateColorAsState(contentTarget, motion(Motion.SHORT), label = "button-ink")
-    val rim = Color.Transparent
     Box(
         modifier
-            .heightIn(min = if (large) 56.dp else if (desktopControls) ControlSize else if (compact) 40.dp else 44.dp)
+            .heightIn(min = if (desktopControls) ControlSize else if (compact) 40.dp else 44.dp)
             .graphicsLayer {
                 scaleX = squish; scaleY = squish
             }
             .clip(shape)
             .background(fill)
             .drawWithContent { drawContent(); if (dim > 0f) drawRect(Color.Black.copy(alpha = 0.08f * dim)) }
-            .border(BorderStroke(1.dp, outline ?: rim), shape)
             .hoverable(interaction, enabled)
             .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = if (large) 24.dp else if (compact) 16.dp else 20.dp),
+            .padding(horizontal = if (compact) 16.dp else 20.dp),
         contentAlignment = Alignment.Center,
     ) {
         // A label that changes (Copy to Copied, Hide to Show) fades across, so the change is seen.
         androidx.compose.animation.Crossfade(text to icon, Modifier.animateContentSize(motion(Motion.MEDIUM)), animationSpec = motion(Motion.MEDIUM), label = "button-label") { (label, glyph) ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (glyph != null) Icon(glyph, contentDescription = null, tint = content, modifier = Modifier.size(if (large) 22.dp else 18.dp))
+                if (glyph != null) Icon(glyph, contentDescription = null, tint = content, modifier = Modifier.size(18.dp))
                 // Two lines at most, centred, so a long label wraps instead of being cut off.
                 Text(
                     label, color = content, maxLines = 2, textAlign = TextAlign.Center,
-                    style = if (large) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelLarge,
                 )
                 if (trailingIcon != null) Icon(trailingIcon, contentDescription = null, tint = content, modifier = Modifier.size(18.dp))
             }
@@ -389,11 +368,9 @@ fun GlassIconButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    tint: Color = MaterialTheme.colorScheme.onSurface,
     compact: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val g = glassColors()
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedHeld()
@@ -401,8 +378,7 @@ fun GlassIconButton(
     // Hover eases in rather than switching, like the buttons beside it.
     // One flat wash with no rim on every device (UX rule K3), so back, sort and filter read as one family.
     val disc by animateColorAsState(neutralFill(hovered, pressed), motion(Motion.SHORT), label = "icon-disc")
-    val ring = Color.Transparent
-    val glyph by animateColorAsState(if (hovered && !desktopControls) scheme.primary else tint, motion(Motion.SHORT), label = "icon-tint")
+    val glyph by animateColorAsState(if (hovered && !desktopControls) scheme.primary else scheme.onSurface, motion(Motion.SHORT), label = "icon-tint")
     val small = if (desktopControls) SmallControlShape else RoundedCornerShape(10.dp)
     Box(
         modifier
@@ -410,7 +386,6 @@ fun GlassIconButton(
             .graphicsLayer { scaleX = squish; scaleY = squish }
             .clip(if (compact) small else LockOnShapes.button)
             .background(disc)
-            .border(BorderStroke(1.dp, ring), if (compact) small else LockOnShapes.button)
             .hoverable(interaction)
             .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
@@ -559,7 +534,7 @@ fun PillTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modif
  * it; nothing is drawn on the bar.
  */
 @Composable
-fun ProgressGauge(label: String, count: Int, limit: Int, modifier: Modifier = Modifier, compact: Boolean = false, hold: Boolean = false, inline: Boolean = false, numberLast: Boolean = false, numberSlot: Dp? = null) {
+fun ProgressGauge(label: String, count: Int, limit: Int, modifier: Modifier = Modifier, compact: Boolean = false, hold: Boolean = false, inline: Boolean = false, numberLast: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
     val fraction by animateFloatAsState((count.toFloat() / limit.coerceAtLeast(1)).coerceIn(0f, 1f), motion(Motion.LONG), label = "gauge")
     // One value for the gauge's state, 0 filling, 1 exactly full, 2 over, so the teal warms to gold
@@ -590,7 +565,7 @@ fun ProgressGauge(label: String, count: Int, limit: Int, modifier: Modifier = Mo
     }
     @Composable
     fun Bar(barModifier: Modifier) {
-        Canvas(barModifier.height(if (compact && !inline) 6.dp else 8.dp)) {
+        Canvas(barModifier.height(if (compact) 6.dp else 8.dp)) {
             val r = CornerRadius(size.height / 2)
             drawRoundRect(track, cornerRadius = r)
             if (fraction > 0f) {
@@ -621,7 +596,7 @@ fun ProgressGauge(label: String, count: Int, limit: Int, modifier: Modifier = Mo
         if (!numberLast) { Row(verticalAlignment = Alignment.Bottom) { Number() }; Spacer(Modifier.width(8.dp)) }
         Bar(Modifier.weight(1f))
         // A fixed slot, when given, keeps every row's gauge ending at the same x whatever its count.
-        if (numberLast) { Spacer(Modifier.width(8.dp)); Box(if (numberSlot != null) Modifier.width(numberSlot) else Modifier, contentAlignment = Alignment.CenterEnd) { Row(verticalAlignment = Alignment.Bottom) { Number() } } }
+        if (numberLast) { Spacer(Modifier.width(8.dp)); Row(verticalAlignment = Alignment.Bottom) { Number() } }
     } else Column(modifier.widthIn(min = 112.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant,
@@ -634,10 +609,10 @@ fun ProgressGauge(label: String, count: Int, limit: Int, modifier: Modifier = Mo
 
 /** A round cost mark, flat in the card's colour like [ColorDot]; [outlined] keeps a white card's mark visible on a light row. */
 @Composable
-fun CostOrb(value: Int?, color: Color, onColor: Color, modifier: Modifier = Modifier, size: Dp = 32.dp, outlined: Boolean = false, text: String? = null) {
+fun CostOrb(value: Int?, color: Color, onColor: Color, modifier: Modifier = Modifier, size: Dp = 32.dp, outlined: Boolean = false) {
     val line = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
     Box(modifier.size(size).clip(CircleShape).background(color).then(if (outlined) Modifier.border(1.dp, line, CircleShape) else Modifier)) {
-        CenteredGlyph(text ?: value?.toString() ?: "–", onColor, (size.value * 0.46f).sp)
+        CenteredGlyph(value?.toString() ?: "–", onColor, (size.value * 0.46f).sp)
     }
 }
 
@@ -949,10 +924,6 @@ fun lighten(color: Color, amount: Float) = Color(
     alpha = color.alpha,
 )
 
-fun darken(color: Color, amount: Float) = Color(
-    red = color.red * (1f - amount), green = color.green * (1f - amount), blue = color.blue * (1f - amount), alpha = color.alpha,
-)
-
 /** A smaller glass card for grouped content such as a device or the update status. */
 @Composable
 fun GlassCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
@@ -979,29 +950,18 @@ fun Modifier.clearOfNav(): Modifier {
     return padding(start = band.start, end = band.end).heightIn(min = band.height)
 }
 
-/**
- * A screen's title row: a big friendly heading and actions at the right. On wide windows it sits in
- * the band between the player card and the icon tray. There is no subtitle: what a screen holds is
- * said by the screen itself (UX rule K5).
- */
+/** The navigation bar already shows the title on wide screens. Reserve its space above the content. */
 @Composable
-fun ScreenHeader(title: String, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) {
-    val wide = LocalTopBand.current.height > 0.dp
-    // Under the tabs a header with nothing in it would only be an empty row.
-    if (LocalTopBand.current.ownRow) return
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        modifier.fillMaxWidth().clearOfNav()
-            .padding(start = 16.dp, end = if (wide) 8.dp else 12.dp, top = if (wide) 0.dp else 10.dp, bottom = if (wide) 0.dp else 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        // In the wide top band the lit nav item already names the screen, so the title steps aside.
-        if (wide) Spacer(Modifier.weight(1f))
-        else Text(title, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            color = scheme.onBackground, modifier = Modifier.weight(1f))
-        actions()
-    }
+fun ScreenHeader(title: String, modifier: Modifier = Modifier) {
+    val band = LocalTopBand.current
+    if (band.ownRow) return
+    val header = modifier.fillMaxWidth().clearOfNav()
+    if (band.height > 0.dp) Spacer(header)
+    else Text(
+        title, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        color = MaterialTheme.colorScheme.onBackground,
+        modifier = header.padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
+    )
 }
 
 /** A compact search field on a glass pill: 44 dp tall, with a search icon, placeholder and clear button. */
@@ -1195,8 +1155,7 @@ fun GameMenu(
 
 /**
  * One row of a [GameMenu]: a pill that lights teal on hover. [selected] marks the current choice
- * with a check; [danger] paints a destructive action in the error colour. [leading] stands in for
- * [icon] when the row needs more than a glyph, such as a colour dot.
+ * with a check; [danger] paints a destructive action in the error colour.
  */
 @Composable
 fun GameMenuItem(
@@ -1205,7 +1164,6 @@ fun GameMenuItem(
     icon: ImageVector? = null,
     selected: Boolean = false,
     danger: Boolean = false,
-    leading: (@Composable () -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val tone = when {
@@ -1235,8 +1193,7 @@ fun GameMenuItem(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (leading != null) leading()
-        else if (icon != null) Icon(icon, contentDescription = null, tint = tone, modifier = Modifier.size(18.dp))
+        if (icon != null) Icon(icon, contentDescription = null, tint = tone, modifier = Modifier.size(18.dp))
         Text(
             text, color = tone, style = MaterialTheme.typography.labelLarge, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
@@ -1311,7 +1268,6 @@ fun PillSwitch(
     checked: Boolean,
     onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true,
     interactionSource: MutableInteractionSource? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -1321,15 +1277,15 @@ fun PillSwitch(
     val interaction = interactionSource ?: remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val focused by interaction.collectIsFocusedAsState()
-    val responds = enabled && (onCheckedChange != null || interactionSource != null)
+    val responds = onCheckedChange != null || interactionSource != null
     // The track itself answers the pointer; a ripple over the whole 48 dp target or row reads as a stray square.
     val lit by animateFloatAsState(if ((hovered || focused) && responds) 1f else 0f, motion(Motion.SHORT), label = "switch-hover")
     Box(
         modifier.size(width = 44.dp, height = 48.dp)
             .then(
                 if (onCheckedChange != null) {
-                    Modifier.hoverable(interaction, enabled)
-                        .toggleable(checked, interaction, indication = null, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+                    Modifier.hoverable(interaction)
+                        .toggleable(checked, interaction, indication = null, role = Role.Switch, onValueChange = onCheckedChange)
                 } else Modifier,
             ),
         contentAlignment = Alignment.Center,
@@ -1347,7 +1303,7 @@ fun PillSwitch(
                 Modifier.padding(3.dp).size(20.dp)
                     .graphicsLayer { translationX = position * 18.dp.toPx(); shape = CircleShape; shadowElevation = 1.dp.toPx() }
                     .clip(CircleShape)
-                    .background(if (enabled) Color.White else scheme.outline),
+                    .background(Color.White),
             )
         }
     }
@@ -1528,12 +1484,6 @@ val LocalToastShowing = compositionLocalOf { false }
 /** The nav bar's height, without its margin and the system's gesture area. */
 val PillNavHeight = 60.dp
 
-/**
- * How tall the window controls' capsule is: the nav pill's height beside the pill, and
- * [ControlSize] when it shares a screen header's row instead (UX rule K1).
- */
-val LocalChromeHeight = compositionLocalOf { PillNavHeight }
-
 /** The docked phone bar's height, above the system's gesture area: room for the plate and a label under it. */
 val DockedNavHeight = 64.dp
 
@@ -1552,21 +1502,18 @@ fun dockedNavHeight(): Dp = if (LocalNavLabels.current) DockedNavHeight else Sli
  * it; in narrow desktop windows the floating pill, its margin and a little air.
  */
 @Composable
-fun navClearance(docked: Boolean = app.lockon.platform.isMobile): Dp {
+fun navClearance(docked: Boolean = !desktopControls): Dp {
     val density = androidx.compose.ui.platform.LocalDensity.current
     val gesture = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
     return if (docked) dockedNavHeight() + gesture else PillNavHeight + 12.dp + gesture + 12.dp
 }
-
-/** The pill's settle: a fluid spring ([Springs]). */
-private val PillSpring = spring<Float>(Springs.DAMPING, Springs.DEFAULT)
 
 /**
  * Navigation as a floating pill (UX rules N5, V9), after AnymeX's "Dynamic Pill" bar: a
  * translucent capsule with a soft shadow, floating above the bottom edge on phones. With [stacked]
  * (phones) every item shows its label under its icon and the chosen one's icon sits on a teal pill (I5).
  *
- * With [labels] every item shows its label beside its icon, for wide windows where there is room.
+ * Wide windows show the label beside each icon.
  */
 @Composable
 fun PillNavBar(
@@ -1574,8 +1521,6 @@ fun PillNavBar(
     selected: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    labels: Boolean = false,
-    spread: Boolean = false,
     /** The bar's height, its lit item's and its icons': smaller in the desktop header than on phones. */
     height: Dp = PillNavHeight,
     itemHeight: Dp = 42.dp,
@@ -1592,8 +1537,8 @@ fun PillNavBar(
 ) {
     @Suppress("NAME_SHADOWING") val stacked = stacked || docked
     val scheme = MaterialTheme.colorScheme
-    val accent = Accent
-    val onAccent = OnAccent
+    val accent = if (docked) scheme.primary.copy(alpha = 0.15f) else Accent
+    val onAccent = if (docked) scheme.primary else OnAccent
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(36.dp)
     val reduce = LocalReduceMotion.current
     // With every label showing (wide windows), one teal pill slides between the destinations, as the
@@ -1603,7 +1548,7 @@ fun PillNavBar(
     val spots = remember(items.size) { Array(items.size) { mutableStateOf<Pair<Float, Float>?>(null) } }
     // Nothing is lit while a screen with no item of its own shows (Sync, when its button is hidden).
     val lit = selected in items.indices
-    val target = if (labels) spots.getOrNull(selected)?.value else null
+    val target = if (!stacked) spots.getOrNull(selected)?.value else null
     val x = remember { Animatable(0f) }
     val w = remember { Animatable(0f) }
     var placed by remember { mutableStateOf(false) }
@@ -1613,7 +1558,7 @@ fun PillNavBar(
         launch { x.animateTo(target.first, glideSpec(false)) }
         w.animateTo(target.second, glideSpec(false))
     }
-    val sliding = labels && placed && lit
+    val sliding = !stacked && placed && lit
     // The phone's travelling plate: where each item's plate sits, and its two edges as item positions.
     val plates = remember(items.size) { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(items.size) }
     val bar = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
@@ -1659,80 +1604,62 @@ fun PillNavBar(
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (stacked) items.forEachIndexed { i, item ->
-            // On phones every item shows its label under its icon, as Material's navigation bar does,
-            // so nobody has to guess what an icon means (UX rules N5, I5). The chosen one is a teal plate.
+        items.forEachIndexed { i, item ->
             val isSelected = i == selected
-            // With motion, the bar draws one travelling plate behind the icons instead of a fill per item.
-            val fill by animateColorAsState(if (isSelected && !travelling) accent else Color.Transparent, motion(Motion.SHORT), label = "pill-fill")
-            // Docked on its solid surface, the icons not chosen take the surface's quieter ink, as Material's bar does.
-            val idle = if (docked) scheme.onSurfaceVariant else scheme.onSurface.copy(alpha = 0.85f)
-            val content by animateColorAsState(if (isSelected) onAccent else idle, motion(Motion.LONG), label = "pill-content")
-            val labelInk = if (isSelected) scheme.onSurface else scheme.onSurfaceVariant
-            Box(
-                Modifier.weight(1f).fillMaxHeight()
-                    .then(
-                        if (item.onLongClick == null) Modifier.selectable(isSelected, role = Role.Tab, interactionSource = null, indication = null) { onSelect(i) }
-                        else Modifier.combinedClickable(
-                            interactionSource = null, indication = null, role = Role.Tab,
-                            onLongClickLabel = item.onLongClickLabel, onLongClick = item.onLongClick,
-                        ) { onSelect(i) }.semantics { this.selected = isSelected },
-                    )
-                    .semantics { contentDescription = item.label },
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Box(Modifier.then(if (travelling) Modifier.onPlaced { plates[i] = it } else Modifier)
-                        .clip(LockOnShapes.pill).background(fill).then(if (docked) Modifier.size(56.dp, 32.dp) else Modifier.size(48.dp, 28.dp)),
-                        contentAlignment = Alignment.Center) {
+            val action = Modifier
+                .then(
+                    if (item.onLongClick == null) Modifier.selectable(isSelected, role = Role.Tab, interactionSource = null, indication = null) { onSelect(i) }
+                    else Modifier.combinedClickable(
+                        interactionSource = null, indication = null, role = Role.Tab,
+                        onLongClickLabel = item.onLongClickLabel, onLongClick = item.onLongClick,
+                    ) { onSelect(i) }.semantics { this.selected = isSelected },
+                )
+                .semantics { contentDescription = item.label }
+            if (stacked) {
+                // On phones every item shows its label under its icon, as Material's navigation bar does,
+                // so nobody has to guess what an icon means (UX rules N5, I5). The chosen one is a teal plate.
+                // With motion, the bar draws one travelling plate behind the icons instead of a fill per item.
+                val fill by animateColorAsState(if (isSelected && !travelling) accent else Color.Transparent, motion(Motion.SHORT), label = "pill-fill")
+                // Docked on its solid surface, the icons not chosen take the surface's quieter ink, as Material's bar does.
+                val idle = if (docked) scheme.onSurfaceVariant else scheme.onSurface.copy(alpha = 0.85f)
+                val content by animateColorAsState(if (isSelected) onAccent else idle, motion(Motion.LONG), label = "pill-content")
+                val labelInk = if (isSelected && docked) scheme.primary else if (isSelected) scheme.onSurface else scheme.onSurfaceVariant
+                Box(
+                    Modifier.weight(1f).fillMaxHeight()
+                        .then(action),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Box(Modifier.then(if (travelling) Modifier.onPlaced { plates[i] = it } else Modifier)
+                            .clip(LockOnShapes.pill).background(fill).then(if (docked) Modifier.size(56.dp, 32.dp) else Modifier.size(48.dp, 28.dp)),
+                            contentAlignment = Alignment.Center) {
+                            CompositionLocalProvider(LocalContentColor provides content) {
+                                Box(Modifier.size(iconSize), contentAlignment = Alignment.Center) { item.icon() }
+                            }
+                        }
+                        if (!docked || dockedLabels) Text(item.label, style = MaterialTheme.typography.labelSmall, color = labelInk, maxLines = 1, softWrap = false,
+                            overflow = TextOverflow.Visible, modifier = Modifier.padding(top = if (docked) 4.dp else 2.dp).clearAndSetSemantics {})
+                    }
+                }
+            } else {
+                val pad by androidx.compose.animation.core.animateDpAsState(if (itemHeight < 42.dp) 12.dp else 16.dp, glide(), label = "pill-pad")
+                val fill = if (isSelected && !placed) accent else Color.Transparent
+                val content by animateColorAsState(if (isSelected) onAccent else scheme.onSurface.copy(alpha = 0.85f), motion(Motion.LONG), label = "pill-content")
+                Box(
+                    Modifier.fillMaxHeight()
+                        .onPlaced { spots.getOrNull(i)?.value = it.positionInParent().x to it.size.width.toFloat() }
+                        .then(action),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        Modifier
+                            .clip(LockOnShapes.pill).background(fill)
+                            .height(itemHeight).padding(horizontal = pad),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         CompositionLocalProvider(LocalContentColor provides content) {
                             Box(Modifier.size(iconSize), contentAlignment = Alignment.Center) { item.icon() }
                         }
-                    }
-                    if (!docked || dockedLabels) Text(item.label, style = MaterialTheme.typography.labelSmall, color = labelInk, maxLines = 1, softWrap = false,
-                        overflow = TextOverflow.Visible, modifier = Modifier.padding(top = if (docked) 4.dp else 2.dp).clearAndSetSemantics {})
-                }
-            }
-        } else items.forEachIndexed { i, item ->
-            val isSelected = i == selected
-            // The selected item takes more of the bar, so its label has room (AnymeX's 2.4 : 1).
-            val share by animateFloatAsState(if (labels || !isSelected) 1f else 2.4f, if (reduce) snap() else PillSpring, label = "pill-share")
-            val pad by androidx.compose.animation.core.animateDpAsState(if (labels) (if (itemHeight < 42.dp) 12.dp else 16.dp) else if (isSelected) 20.dp else 12.dp, glide(), label = "pill-pad")
-            val itemFill by animateColorAsState(if (isSelected) accent else Color.Transparent, motion(Motion.SHORT), label = "pill-fill")
-            // Once the shared pill slides, items draw no fill of their own; before then the chosen one lights itself.
-            val fill = if (!labels) itemFill else if (isSelected && !placed) accent else Color.Transparent
-            val content by animateColorAsState(if (isSelected) onAccent else scheme.onSurface.copy(alpha = 0.85f), motion(Motion.LONG), label = "pill-content")
-            Box(
-                // With every label showing, items take their own width; otherwise they share the bar.
-                (if (labels && !spread) Modifier else Modifier.weight(share)).fillMaxHeight()
-                    .onPlaced { spots.getOrNull(i)?.value = it.positionInParent().x to it.size.width.toFloat() }
-                    .then(
-                        if (item.onLongClick == null) Modifier.selectable(isSelected, role = Role.Tab, interactionSource = null, indication = null) { onSelect(i) }
-                        else Modifier.combinedClickable(
-                            interactionSource = null, indication = null, role = Role.Tab,
-                            onLongClickLabel = item.onLongClickLabel, onLongClick = item.onLongClick,
-                        ) { onSelect(i) }.semantics { this.selected = isSelected },
-                    )
-                    .semantics { contentDescription = item.label },
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(
-                    Modifier
-                        .clip(LockOnShapes.pill).background(fill)
-                        .height(itemHeight).padding(horizontal = pad),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CompositionLocalProvider(LocalContentColor provides content) {
-                        Box(Modifier.size(iconSize), contentAlignment = Alignment.Center) { item.icon() }
-                    }
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = labels || isSelected,
-                        enter = if (reduce) androidx.compose.animation.EnterTransition.None
-                        else androidx.compose.animation.expandHorizontally(tween(Motion.MEDIUM, easing = Motion.emphasizedDecelerate)) +
-                            androidx.compose.animation.fadeIn(tween(Motion.MEDIUM, delayMillis = Motion.SHORT / 2)),
-                        exit = if (reduce) androidx.compose.animation.ExitTransition.None
-                        else androidx.compose.animation.shrinkHorizontally(tween(Motion.MEDIUM)) + androidx.compose.animation.fadeOut(tween(Motion.SHORT)),
-                    ) {
                         Text(item.label, style = MaterialTheme.typography.labelLarge, color = content, maxLines = 1,
                             modifier = Modifier.padding(start = 8.dp).clearAndSetSemantics {})
                     }
@@ -1785,7 +1712,7 @@ fun BoxScope.FloatingPillNav(
     items: List<BottomItem>,
     selected: Int,
     widest: Dp = 440.dp,
-    docked: Boolean = app.lockon.platform.isMobile,
+    docked: Boolean = !desktopControls,
     onSelect: (Int) -> Unit,
 ) {
     if (docked) {
