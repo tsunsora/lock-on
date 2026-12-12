@@ -1,5 +1,14 @@
 # Changelog
 
+## 26.12.9 (2026-12-12)
+
+Find decks faster with the updated phone and desktop layouts, search by card name or number, and sort decks by win rate. Card search and saving edits are faster, especially with several decks open.
+
+- **Deck library** — Switch between compact rows and a gallery with up to three cards per deck. On phones, All, Legal and Drafts show counts that follow your search.
+- **Card search** — Open decks share sorted card lists while keeping their own filters. Search builds its index with fewer copies of card text.
+- **Deck saves** — The library updates changed decks and reuses the others. Card counts and deck details refresh together.
+- **Artwork** — Cards without images show their fallback immediately and skip loading timers. Fixed a crash that could occur when several artwork timers ran at once.
+
 ## 26.12.8 (2026-12-11)
 
 On phones, the deck editor's More menu floats above the bar again, and it opens at its full size straight away.
