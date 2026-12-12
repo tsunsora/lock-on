@@ -1,5 +1,13 @@
 # Changelog
 
+## 26.12.10 (2026-12-12)
+
+The deck editor’s More menu now opens as a single card. Tap Add, Deck or a pinned section once to go straight there while More is open.
+
+- Fixed the extra strip below More and the missed first tap on the navigation bar. Back, Escape or tapping the dimmed area closes the menu without changing pages.
+- Holding Deck closes More and switches the deck view. The menu scrolls on short screens and the bar hides More when every visible section is pinned.
+- Phone menu rows have larger tap targets. Menus close when their screen goes away, and resizing a desktop filter panel no longer opens a phone sheet.
+
 ## 26.12.9 (2026-12-12)
 
 Find decks faster with the updated phone and desktop layouts, search by card name or number, and sort decks by win rate. Card search and saving edits are faster, especially with several decks open.

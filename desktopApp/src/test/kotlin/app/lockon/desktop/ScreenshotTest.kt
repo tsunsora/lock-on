@@ -158,12 +158,12 @@ class ScreenshotTest {
         override suspend fun openText(mimeTypes: List<String>): String? = null
     }
 
-    /** Desktop-sized shots (phones are 600 px wide) include the title bar, as the Windows app shows it. */
+    /** Explicit phone previews keep the phone layout even at larger pixel widths. */
     private fun shoot(
         name: String, width: Int, height: Int, dark: Boolean = true, controller: SyncController = sync,
         taps: List<Offset> = emptyList(), hover: Offset? = null,
         scrollAt: Offset? = null,
-        titleBar: Boolean = width > 600,
+        titleBar: Boolean = width > 600 && !app.lockon.ui.components.previewPhoneControls,
         /** Whether the top band carries the brand, as it does where the window has no title bar of Lock On's own. */
         brand: Boolean = !titleBar,
         setup: AppState.() -> Unit,
