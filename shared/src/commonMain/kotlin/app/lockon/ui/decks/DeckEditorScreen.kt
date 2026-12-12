@@ -187,8 +187,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import app.lockon.ui.components.rememberPrefetchingListState
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.foundation.verticalScroll
+import app.lockon.ui.components.LocalScreenShown
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -355,15 +355,19 @@ internal fun DeckEditorScreen(container: AppContainer, state: AppState, files: F
 
     // The phone editor's tab (0 Deck, 1 Add cards, then Analysis, Test, Matches, Versions, Export, Edit as text).
     var phoneTab by rememberSaveable(deckId) { mutableStateOf(startTab) }
-    // Whole small cards or denser strips in the deck list; phones switch it from the bar's ⋮ menu.
+    // Holding Deck switches between cards and a compact list.
     // Until then a deck follows the setting.
     val deckAsCards by container.settings.deckAsCards.collectAsState()
     var cardViewChoice by rememberSaveable(deckId) { mutableStateOf<Boolean?>(null) }
     val cardView = cardViewChoice ?: deckAsCards
-    var deckMenu by remember { mutableStateOf(false) }
     // The wide deck panel's tab (Deck, Analysis, Test, Matches, Versions); phones use their own tab row.
     var deckTab by rememberSaveable(deckId) { mutableStateOf(if (startTab >= 2) startTab - 1 else 0) }
 
+    var deckToTop by remember(deckId) { mutableIntStateOf(0) }
+    var cardsToTop by remember(deckId) { mutableIntStateOf(0) }
+    val navigation = remember(barOrder, moreHidden, barExtras) { EditorNavigation(barOrder, moreHidden, barExtras) }
+
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         // Header: a hero banner with the cover art behind it. Who the deck is sits on the left, its
         // health is grouped on the right (UX rule I2).
@@ -448,9 +452,6 @@ internal fun DeckEditorScreen(container: AppContainer, state: AppState, files: F
             }
         }
 
-        // Tapping the open tab again on phones takes its list back to the top.
-        var deckToTop by remember(deckId) { mutableIntStateOf(0) }
-        var cardsToTop by remember(deckId) { mutableIntStateOf(0) }
         // The editor stays built after you leave (KeptScreens), so each time the deck opens again both
         // lists start back at the top and it opens on the tab asked for: the deck itself, unless the deck
         // is brand new and goes to Add cards. It jumps while the screen is still faded out, so nothing shows it.
@@ -646,6 +647,7 @@ internal fun DeckEditorScreen(container: AppContainer, state: AppState, files: F
                                 compact = true, hold = holdGauge, inline = true)
                             GlassIconButton(LineIcons.Export, "Export", { exporting = true }, compact = true)
                             Box {
+                                var deckMenu by remember { mutableStateOf(false) }
                                 GlassIconButton(LineIcons.More, "More", { deckMenu = true }, compact = true)
                                 GameMenu(expanded = deckMenu, onDismissRequest = { deckMenu = false }) {
                                     GameMenuItem("Edit as text", onClick = { deckMenu = false; editingText = true }, icon = LineIcons.Edit)
@@ -672,10 +674,10 @@ internal fun DeckEditorScreen(container: AppContainer, state: AppState, files: F
             CardDragGhost(cardDrag, Modifier.matchParentSize())
             }
         } else {
-            // The sections float in a pill over the content, which scrolls underneath it.
+            // The page scrolls behind the bar. The bar and its menu sit above the entire editor.
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 // Pages slide in the bar's order, as Settings sets it.
-                val pages = phonePages(barSlots(barOrder, EditorMoreItem.entries - moreHidden, barExtras))
+                val pages = navigation.pages
                 if (stage >= 1) SlidingPages(pages.indexOf(phoneTab), Modifier.fillMaxSize()) { position ->
                     when (pages.getOrElse(position) { 0 }) {
                         0 -> deckList(Modifier.fillMaxSize())
@@ -688,19 +690,20 @@ internal fun DeckEditorScreen(container: AppContainer, state: AppState, files: F
                         else -> DeckTextEditor(deck, cards, printings, onApply = ::applyList, Modifier.fillMaxSize())
                     }
                 }
-                EditorNav(
-                    phoneTab, barOrder, EditorMoreItem.entries - moreHidden, barExtras, cardView,
-                    onSelect = {
-                        when {
-                            it != phoneTab -> phoneTab = it
-                            it == 0 -> deckToTop++
-                            it == 1 -> cardsToTop++
-                        }
-                    },
-                    onCardView = { cardViewChoice = it; phoneTab = 0 },
-                )
             }
         }
+    }
+    if (!wide) EditorNav(
+        state, phoneTab, navigation, cardView,
+        onSelect = {
+            when {
+                it != phoneTab -> phoneTab = it
+                it == 0 -> deckToTop++
+                it == 1 -> cardsToTop++
+            }
+        },
+        onCardView = { cardViewChoice = it },
+    )
     }
 
     detail?.let { card ->
@@ -1059,29 +1062,29 @@ private fun FitTags(card: GameCard, quantity: Int, side: Int, addingToSide: Bool
     }
 }
 
-/**
- * The phone editor bar's buttons, left to right, as the editor tab each opens, with null for More (UX
- * rule N5): Deck, Add and More in the [order] Settings sets, with Analysis and Test just before More
- * unless Settings leaves them out of [more].
- */
-private fun barSlots(order: EditorBarOrder, more: List<EditorMoreItem>, extras: Boolean): List<Int?> = order.items.flatMap {
-    when (it) {
-        EditorBarItem.DECK -> listOf(0)
-        EditorBarItem.ADD -> listOf(1)
-        // Analysis and Test sit in the More menu unless Settings gives them buttons of their own here.
-        EditorBarItem.MORE -> listOfNotNull(
-            2.takeIf { extras && EditorMoreItem.ANALYSIS in more }, 3.takeIf { extras && EditorMoreItem.TEST in more },
-        ) + listOf(null)
+/** Bar, menu and swipe order share one mapping, including when settings pin the last menu items. */
+internal class EditorNavigation(order: EditorBarOrder, hidden: Set<EditorMoreItem>, extras: Boolean) {
+    private val visible = EditorMoreItem.entries - hidden
+    private val pinned = visible.filter { extras && (it == EditorMoreItem.ANALYSIS || it == EditorMoreItem.TEST) }
+    val menu = visible - pinned
+    val slots: List<Int?> = buildList {
+        for (item in order.items) when (item) {
+            EditorBarItem.DECK -> add(0)
+            EditorBarItem.ADD -> add(1)
+            EditorBarItem.MORE -> {
+                addAll(pinned.map { it.tab })
+                if (menu.isNotEmpty()) add(null)
+            }
+        }
     }
+    // Analysis can still be opened from a deck problem even if its shortcut is hidden.
+    private val secondary = (7 downTo 2).filter { it !in slots }
+    val pages = buildList {
+        for (tab in slots) if (tab == null) addAll(secondary) else add(tab)
+        if (null !in slots) addAll(secondary)
+    }
+    fun button(tab: Int) = slots.indexOf(tab).takeIf { it >= 0 } ?: slots.indexOf(null)
 }
-
-/** The phone editor's tabs, left to right, in the bar's [slots], with More's sections (7 down to 2) at More, so pages slide the way the bar reads. */
-private fun phonePages(slots: List<Int?>): List<Int> = slots.flatMap { tab ->
-    if (tab != null) listOf(tab) else (7 downTo 2).filter { it !in slots }
-}
-
-/** Which of the bar's buttons a phone editor tab belongs to, counted from the left: its own, or More. */
-private fun phoneNavItem(tab: Int, slots: List<Int?>): Int = slots.indexOf(tab).takeIf { it >= 0 } ?: slots.indexOf(null)
 
 /** The copy limit for a card under [ruleset]: restricted, resource or the normal maximum. */
 private fun copyLimit(card: GameCard, ruleset: Ruleset): Int? =
@@ -1146,57 +1149,56 @@ private fun SplitHandle(onDragStart: () -> Unit, onDrag: (Float) -> Unit, onDrag
     }
 }
 
-/**
- * The editor's sections on phones, at the bottom in thumb reach (UX rules N5, R3): Deck, Add and More by
- * default; Settings can put them in any [order], and with [extras] Analysis and Test get buttons of their own
- * just before More. More opens a grid of the rest of the [more] sections (Analysis and Test unless they're on
- * the bar, Matches, Versions, Export and Edit as text, less any Settings leaves out), and lights while one of them is open. Holding Deck switches the deck list between cards and a list.
- * Swiping along the bar moves between Add cards and Deck. [tab] and [onSelect] use the editor's tab numbers (0 Deck, 1 Add cards).
- */
+/** One in-window menu for both the docked phone bar and the floating narrow-window bar. */
 @Composable
 private fun BoxScope.EditorNav(
+    state: AppState,
     tab: Int,
-    order: EditorBarOrder,
-    more: List<EditorMoreItem>,
-    extras: Boolean,
+    navigation: EditorNavigation,
     cardView: Boolean,
     onSelect: (Int) -> Unit,
     onCardView: (Boolean) -> Unit,
 ) {
-    var moreOpen by remember { mutableStateOf(false) }
+    val slots = navigation.slots
+    val inMenu = navigation.menu
+    var moreOpen by remember(navigation, LocalScreenShown.current) { mutableStateOf(false) }
     val currentTab by rememberUpdatedState(tab)
-    val slots = remember(order, more, extras) { barSlots(order, more, extras) }
-    val currentSlots by rememberUpdatedState(slots)
-    // Sections with a button of their own leave the More menu.
-    val inMenu = more.filter { it.tab !in slots }
+    val select by rememberUpdatedState(onSelect)
+    fun choose(target: Int) {
+        moreOpen = false
+        select(target)
+    }
     val menuTiles: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             inMenu.chunked(MORE_COLUMNS).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     row.forEach { item ->
-                        MoreTile(item, selected = tab == item.tab, Modifier.weight(1f)) { moreOpen = false; onSelect(item.tab) }
+                        MoreTile(item, selected = tab == item.tab, Modifier.weight(1f)) {
+                            if (moreOpen) choose(item.tab)
+                        }
                     }
                     repeat(if (inMenu.size > MORE_COLUMNS) MORE_COLUMNS - row.size else 0) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
     }
-    val select by rememberUpdatedState(onSelect)
-    // How far a swipe along the bar must travel before it switches.
     val swipe = with(LocalDensity.current) { 40.dp.toPx() }
-    // A dim over the screen but under the bar, so the menu and the button that opened it stand out. This
-    // box starts below the deck's header, so the dim is painted up past its top edge to cover that too.
     val dim by animateFloatAsState(if (moreOpen) 0.45f else 0f, motion(Motion.SHORT), label = "more-dim")
-    Spacer(Modifier.matchParentSize().drawBehind {
-        if (dim > 0f) {
-            val above = 400.dp.toPx()
-            drawRect(Color.Black.copy(alpha = dim), Offset(0f, -above), Size(size.width, size.height + above))
+    // The scrim covers the header and content. The navigation bar and menu are siblings above it.
+    Spacer(Modifier.matchParentSize().drawBehind { if (dim > 0f) drawRect(Color.Black.copy(alpha = dim)) })
+    app.lockon.platform.PlatformBackHandler(enabled = moreOpen) { moreOpen = false }
+    if (moreOpen) {
+        DisposableEffect(state) {
+            state.dismissEditorMenu = { moreOpen = false }
+            onDispose { state.dismissEditorMenu = null }
         }
-    })
-    if (isMobile) MoreTapCatcher(moreOpen, onDismiss = { moreOpen = false })
-    BoxWithConstraints(
+        Spacer(Modifier.matchParentSize().pointerInput(Unit) {
+            detectTapGestures { moreOpen = false }
+        })
+    }
+    Box(
         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-            .pointerInput(Unit) {
+            .pointerInput(navigation, swipe) {
                 // One switch per swipe, pushing the pages along like a pager: a swipe left opens the
                 // button to the right, a swipe right the one to the left, stepping over More (never into it).
                 var travelled = 0f
@@ -1212,11 +1214,11 @@ private fun BoxScope.EditorNav(
                         travelled > swipe -> -1
                         else -> return@detectHorizontalDragGestures
                     }
-                    val items = currentSlots
-                    var slot = phoneNavItem(currentTab, items) + step
+                    val items = navigation.slots
+                    var slot = navigation.button(currentTab) + step
                     while (slot in items.indices && items[slot] == null) slot += step
                     val target = items.getOrNull(slot)
-                    if (target != null) { switched = true; moreOpen = false; select(target) }
+                    if (target != null) { switched = true; choose(target) }
                 }
             },
     ) {
@@ -1231,7 +1233,7 @@ private fun BoxScope.EditorNav(
             // Holding Deck flips the deck list between cards and a text list, and opens it.
             EditorBarItem.DECK to BottomItem(
                 "Deck",
-                onLongClick = { onCardView(!cardView); onSelect(0) },
+                onLongClick = { onCardView(!cardView); choose(0) },
                 onLongClickLabel = if (cardView) "Show as list" else "Show as cards",
             ) { Icon(LineIcons.List, contentDescription = null, modifier = Modifier.size(20.dp)) },
         )
@@ -1246,27 +1248,18 @@ private fun BoxScope.EditorNav(
                 }
             },
             // More lights up while its menu is open, and the pill goes back when it closes.
-            selected = if (moreOpen) slots.indexOf(null) else phoneNavItem(tab, slots),
+            selected = if (moreOpen) slots.indexOf(null) else navigation.button(tab),
             // The bar stays live under the open menu: More closes it again, and any other button closes it
             // and opens its own section in the same tap.
             onSelect = {
                 val slot = slots[it]
-                if (slot == null) moreOpen = !moreOpen else { moreOpen = false; onSelect(slot) }
+                if (slot == null) moreOpen = !moreOpen else choose(slot)
             },
             widest = EDITOR_NAV_WIDTH,
         )
-        // As wide as the pill and opening 8 dp above it, so every section is a short thumb move away.
-        val pillWidth = floatingPillWidth(maxWidth, EDITOR_NAV_WIDTH)
-        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = navClearance() + 1.dp).width(pillWidth)) {
-            GameMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }, modifier = Modifier.width(pillWidth)) {
-                menuTiles(Modifier.padding(horizontal = 4.dp))
-            }
-        }
     }
-    // Phones: the same floating card, drawn in the screen rather than in a pop-up window, so the bar under it
-    // stays live (More closes it, Add and Deck open their section in one tap) while a tap anywhere else closes it.
-    if (isMobile) PhoneMoreMenu(moreOpen) { pillWidth ->
-        menuTiles(Modifier.width(pillWidth).padding(8.dp))
+    PhoneMoreMenu(moreOpen) { width ->
+        menuTiles(Modifier.width(width).verticalScroll(rememberScrollState()).padding(8.dp))
     }
 }
 
@@ -1326,38 +1319,12 @@ private fun MoreTile(item: EditorMoreItem, selected: Boolean, modifier: Modifier
     }
 }
 
-/**
- * Under the phone's open More menu and its bar: Back, or a tap on the dimmed screen, closes the menu and
- * reaches nothing beneath. It is laid out before the bar, so the bar's buttons, drawn over it, keep their taps.
- */
-@Composable
-private fun BoxScope.MoreTapCatcher(open: Boolean, onDismiss: () -> Unit) {
-    val dismiss by rememberUpdatedState(onDismiss)
-    app.lockon.platform.PlatformBackHandler(enabled = open, onBack = onDismiss)
-    if (open) {
-        // Reaches up over the deck's header, as the dim does.
-        Box(
-            Modifier.matchParentSize()
-                .layout { measurable, constraints ->
-                    val above = 400.dp.roundToPx()
-                    val placeable = measurable.measure(constraints.copy(minHeight = constraints.maxHeight + above, maxHeight = constraints.maxHeight + above))
-                    layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, -above) }
-                }
-                .pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume(); dismiss() } },
-        )
-    }
-}
-
-/**
- * The phone's More menu: the floating card it always was, as wide as the bar's pill and just above it, with
- * the menu's corners, hairline and shadow, growing out of the bar. It is drawn in the editor's own layout, not
- * in a pop-up window, so the bar keeps taking taps (see [MoreTapCatcher] for the rest of the screen).
- */
+/** Taps in the card's padding stay on the card. The bar remains independently tappable. */
 @Composable
 private fun BoxScope.PhoneMoreMenu(open: Boolean, content: @Composable (Dp) -> Unit) {
     val reduce = LocalReduceMotion.current
     val g = glassColors()
-    BoxWithConstraints(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = navClearance() + 8.dp), contentAlignment = Alignment.BottomCenter) {
+    BoxWithConstraints(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(top = 8.dp, bottom = navClearance() + 8.dp), contentAlignment = Alignment.BottomCenter) {
         val pillWidth = floatingPillWidth(maxWidth, EDITOR_NAV_WIDTH)
         val origin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
         androidx.compose.animation.AnimatedVisibility(
@@ -1380,7 +1347,7 @@ private fun BoxScope.PhoneMoreMenu(open: Boolean, content: @Composable (Dp) -> U
     }
 }
 
-/** The editor's bar holds only three items, so it stays short enough to cross with one thumb. */
+/** Keep the menu and floating navigation within thumb reach on narrow windows. */
 private val EDITOR_NAV_WIDTH = 480.dp
 
 /** On phones a label over the deck's cards sits on a solid plate, so only cards lie on the sky (UX rules N4, V3). */

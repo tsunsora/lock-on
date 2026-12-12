@@ -11,22 +11,27 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.use
 import androidx.room.Room
 import app.lockon.AppContainer
+import app.lockon.data.EditorBarOrder
 import app.lockon.data.db.LockOnDatabase
 import app.lockon.model.DeckSnapshot
 import app.lockon.platform.FileBridge
 import app.lockon.sync.ClientSyncController
 import app.lockon.ui.AppState
 import app.lockon.ui.LockOnApp
+import app.lockon.ui.Screen
 import app.lockon.ui.Tab
+import app.lockon.ui.components.previewPhoneControls
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.Bitmap
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** Drags a deck box onto a folder in the desktop rail with the mouse, and checks the deck moved. */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -84,6 +89,87 @@ class DeckDragTest {
             File(out, "theme-mid.png").writeBytes(scene.render(time).encodeToData(EncodedImageFormat.PNG)!!.bytes)
             settle(40)
             File(out, "theme-after.png").writeBytes(scene.render(time).encodeToData(EncodedImageFormat.PNG)!!.bytes)
+        }
+    }
+
+    @Test fun moreLeavesTheEditorBarLive() {
+        runBlocking { container.settings.setEditorBar(EditorBarOrder.MORE_ADD_DECK) }
+        val state = AppState(CoroutineScope(Dispatchers.Default), keepsTabs = false).apply {
+            booted = true
+            open(Screen.DeckEditor(beta))
+        }
+        val previous = previewPhoneControls
+        previewPhoneControls = true
+        try {
+            ImageComposeScene(600, 1260, Density(1.5f)) {
+                LockOnApp(container, state, noSync, files, artworkDir = File("build/artwork-cache").absolutePath,
+                    dark = true, reduceMotion = true)
+            }.use { scene ->
+                var time = 0L
+                fun settle(frames: Int = 9) = repeat(frames) {
+                    Thread.sleep(25)
+                    time += 100_000_000L
+                    scene.render(time)
+                }
+                fun tap(x: Int, y: Int = 1210) {
+                    val at = Offset(x.toFloat(), y.toFloat())
+                    scene.sendPointerEvent(PointerEventType.Press, at, type = PointerType.Touch)
+                    scene.sendPointerEvent(PointerEventType.Release, at, type = PointerType.Touch)
+                    settle()
+                }
+                // Compare the page to the same screen reached directly, without depending on theme colors.
+                fun page(name: String? = null): IntArray {
+                    val image = scene.render(time)
+                    if (name != null) File(out, "menu-$name.png").writeBytes(image.encodeToData(EncodedImageFormat.PNG)!!.bytes)
+                    return Bitmap.makeFromImage(image).use { pixels ->
+                        IntArray(150 * 240) { pixels.getColor(it % 150 * 4, 180 + it / 150 * 4) }
+                    }
+                }
+                fun difference(a: IntArray, b: IntArray) = a.indices.count { a[it] != b[it] } * 100 / a.size
+                settle(20)
+                val deck = page()
+                tap(300)
+                val add = page()
+                assertTrue(difference(deck, add) > 10, "Direct Add must show the card browser")
+                tap(500)
+                tap(100)
+                assertTrue(difference(deck, page("open")) > 10, "More opens over Deck")
+                tap(300)
+                assertTrue(difference(add, page("add")) < 5, "One Add tap from More must reach Add")
+                tap(100)
+                tap(500)
+                assertTrue(difference(deck, page()) < 5, "One Deck tap from More must reach Deck")
+                tap(100)
+                tap(100)
+                assertTrue(difference(deck, page()) < 5, "More closes itself")
+                tap(100)
+                tap(45, 48)
+                assertEquals(beta, state.openDeckId, "Dismissing on the header must not press Back underneath")
+                assertTrue(difference(deck, page()) < 5)
+                tap(100)
+                state.goBack()
+                settle()
+                assertEquals(beta, state.openDeckId, "Back dismisses the menu first")
+                assertTrue(difference(deck, page()) < 5)
+                tap(100)
+                tap(120, 970)
+                val analysis = page()
+                assertTrue(difference(deck, analysis) > 5, "The Analysis tile must open its page")
+                tap(100)
+                tap(300)
+                assertTrue(difference(add, page()) < 5, "Add works from a More section too")
+                runBlocking {
+                    container.settings.setBarExtras(true)
+                    container.settings.setNavLabels(false)
+                }
+                settle()
+                // With the two pinned sections, the bar is Analysis, Test, More, Add, Deck.
+                tap(300)
+                tap(63)
+                assertTrue(difference(analysis, page()) < 5, "Pinned Analysis must close More and show Analysis")
+            }
+        } finally {
+            previewPhoneControls = previous
         }
     }
 

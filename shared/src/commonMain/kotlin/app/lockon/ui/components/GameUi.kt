@@ -1137,6 +1137,11 @@ fun GameMenu(
     offset: DpOffset = DpOffset(0.dp, 6.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    // Kept screens stay composed. A popup has its own window and could otherwise outlive its anchor.
+    if (expanded && !LocalScreenShown.current) {
+        androidx.compose.runtime.SideEffect { onDismissRequest() }
+        return
+    }
     val g = glassColors()
     DropdownMenu(
         expanded = expanded,
@@ -1184,7 +1189,7 @@ fun GameMenuItem(
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 40.dp)
+            .heightIn(min = if (desktopControls) 40.dp else 48.dp)
             .clip(PillShape)
             .background(fill)
             .hoverable(interaction)

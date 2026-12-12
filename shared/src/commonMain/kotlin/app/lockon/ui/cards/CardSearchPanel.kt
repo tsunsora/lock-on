@@ -170,7 +170,8 @@ internal fun CardSearchPanel(
     defaultSort: CardSort = CardSort.NUMBER,
 ) {
     var query by remember { mutableStateOf(CardQuery()) }
-    var showMore by rememberSaveable { mutableStateOf(false) }
+    // Resizing a desktop filter row into a phone layout must not open a modal sheet.
+    var showMore by rememberSaveable(wide) { mutableStateOf(false) }
     // A new default from Settings takes over at once.
     var sort by rememberSaveable(defaultSort) { mutableStateOf(defaultSort) }
     // Whole-card grid by default: the card images are the clearest way to browse.
@@ -185,7 +186,6 @@ internal fun CardSearchPanel(
             deckColorsAutoOn = true
         }
     }
-    var sortMenu by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(focusRequests) { if (focusRequests > 0) runCatching { focus.requestFocus() } }
 
@@ -228,6 +228,7 @@ internal fun CardSearchPanel(
 
     @Composable
     fun ViewControls() {
+        var sortMenu by remember { mutableStateOf(false) }
         // Icon only: the sliders are a known mark, and the name is its tooltip and what a screen reader says (UX rule I5).
         HoverTooltip("Filters") {
             PillChip(
@@ -454,7 +455,9 @@ internal fun CardSearchPanel(
         }
         // Phones: a sheet over the screen. Results follow every tap behind it, the button says how many
         // there are, and closing it never undoes anything, so there is no Apply or Cancel (UX rule S5).
-        if (!wide) FilterSheet(
+        if (!wide && !app.lockon.ui.components.LocalScreenShown.current) {
+            if (showMore) androidx.compose.runtime.SideEffect { showMore = false }
+        } else if (!wide) FilterSheet(
             visible = showMore,
             onClose = { showMore = false },
             actions = {

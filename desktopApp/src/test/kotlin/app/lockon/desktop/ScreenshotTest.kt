@@ -319,10 +319,21 @@ class ScreenshotTest {
         shoot("light-phone-settings", 600, 1260, dark = false) { select(Tab.SETTINGS) }
         shoot("phone-settings-full", 600, 3000) { select(Tab.SETTINGS) }
         shoot("light-phone-settings-full", 600, 3000, dark = false) { select(Tab.SETTINGS) }
-        // More is the bar's last button: the pill spans most of the 400 dp phone, 42 dp above the bottom.
-        val more = Offset(476f, 1260f - 1.5f * 42f)
-        shoot("phone-more-menu", 600, 1260, taps = listOf(more)) { open(Screen.DeckEditor(deckId)) }
-        shoot("light-phone-more-menu", 600, 1260, dark = false, taps = listOf(more)) { open(Screen.DeckEditor(deckId)) }
+        shoot("narrow-more-menu", 600, 1260, taps = listOf(Offset(476f, 1197f))) { open(Screen.DeckEditor(deckId)) }
+        val previous = app.lockon.ui.components.previewPhoneControls
+        app.lockon.ui.components.previewPhoneControls = true
+        try {
+            runBlocking {
+                container.settings.setEditorBar(app.lockon.data.EditorBarOrder.MORE_ADD_DECK)
+                container.settings.setDeckAsCards(true)
+            }
+            val more = Offset(105f, 1230f)
+            shoot("phone-more-menu", 628, 1280, taps = listOf(more)) { open(Screen.DeckEditor(deckId)) }
+            shoot("light-phone-more-menu", 628, 1280, dark = false, taps = listOf(more)) { open(Screen.DeckEditor(deckId)) }
+            shoot("phone-more-to-add", 628, 1280, taps = listOf(more, Offset(314f, 1230f))) { open(Screen.DeckEditor(deckId)) }
+        } finally {
+            app.lockon.ui.components.previewPhoneControls = previous
+        }
     }
 
     /** Decks in tabs on desktop (UX rule N6): Home and an editor, the tabs filled up, and the other screens under them. */

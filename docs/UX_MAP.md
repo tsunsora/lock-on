@@ -61,7 +61,7 @@ Rectangles are screens. Hexagons are sheets or dialogs that sit over the current
   - name (tap to rename), color pips, legality tag, `Main n/50`
   - **Export**
   - a conflict banner when one exists
-- **Panes:** wide windows show two areas, the card list and a deck panel: the gauge, **Export** and **More** (Edit as text, Card view or List view) above **Deck · Analysis · Test · Matches · Versions** tabs. Phones show them in a bottom bar built around building the deck: **Deck · Add · More**, with Analysis, Test, Matches, Versions, Export and Edit as text under More, which opens them as a two-row grid of tiles just above the bar (Settings › Deck editor can leave any of them out):
+- Wide windows show card search beside a deck panel with a gauge, **Export**, **More** (Edit as text) and the **Deck · Analysis · Test · Matches · Versions** tabs. Phones and narrow windows use **Deck · Add · More**. More opens one card above the bar with Analysis, Test, Matches, Versions, Export and Edit as text. The bar stays active while the menu is open.
   1. **Add cards:** catalog search with filters, as a grid of whole cards (3 across on phones), with the deck count, outline and − / + under each card.
      - **Deck · Side deck** beside the search picks where + and dropped cards go.
      - The phone grid shows each card name and an **Add** button for the first available copy. After the first copy, the button becomes the − / + control with a count. Each card gets **Max** at the copy limit and **Off-color** when it would add a third color. Adding to the side deck, the counts are side deck copies, and a card already in the deck is tagged **Deck n**.
@@ -140,7 +140,7 @@ Two pages: **Sync devices** (first) and **Send decks**.
 - **Layout** groups settings under General, Appearance, Deck editor, and Data & updates. Use the left sidebar on desktop or the General, Theme, Editor and Data tabs on phones. Each group keeps related controls together.
 - **General:** **Open on** (Decks · Cards · Last screen), **Device name** with **Rename** (used from the next launch), **Welcome tour** with **Show again**.
 - **Appearance:** **Theme** (System · Sky · Twilight), **Material You colors** (on by default: a full Material 3 scheme from the wallpaper or the system accent, UX rule V3a), **Theme color** (Lock On's own Sky and Twilight, ready-made colours or a hex colour, while Material You colors aren't in use; Material's baseline purple by default), **Color style** (Tonal spot · Neutral · Vibrant · Expressive, while Material You colors are in use), **Pure black** (the dark theme's ground in black; hidden while the theme is Sky), **Interface size** (Small · Default · Large · Larger, scaling everything together), **Animations** (System · Reduced · Full), **Show card artwork**.
-- **Deck editor:** on phones and in narrow windows, **Bar order** and **In the More menu** (a grid of the sections, at least one stays); always the *Deck colors only* switch; in wide windows, **Reset** for the divider between cards and deck.
+- **Deck editor** offers **Bar order**, **Analysis and Test on the bar** and **Visible editor sections** on phones and narrow windows. Keep at least one section enabled. More disappears when all enabled sections are pinned. **Deck colors only** is always available. Wide windows can reset the divider between cards and deck.
 - **Data:** **Card database** with **Manage**, the weekly card list check, **Back up all decks**.
 - **About:** the version and app updates, last.
 

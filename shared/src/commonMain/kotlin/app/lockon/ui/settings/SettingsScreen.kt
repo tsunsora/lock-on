@@ -225,7 +225,7 @@ fun SettingsScreen(container: AppContainer, state: AppState, files: FileBridge) 
                     }
                     MoreMenuChoice(moreHidden) { item, shown ->
                         scope.launch {
-                            if (!settings.setMoreShown(item, shown)) state.notify("The More menu keeps at least one section")
+                            if (!settings.setMoreShown(item, shown)) state.notify("Keep at least one editor section visible")
                         }
                     }
                 }
@@ -428,7 +428,7 @@ private fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, o
 @Composable
 private fun MoreMenuChoice(hidden: Set<EditorMoreItem>, onChange: (EditorMoreItem, Boolean) -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    SettingRow("In the More menu", stacked = true) {
+    SettingRow("Visible editor sections", stacked = true) {
         Column(
             Modifier.fillMaxWidth().clip(LockOnShapes.button).background(scheme.onSurface.copy(alpha = 0.09f)).padding(4.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -438,7 +438,7 @@ private fun MoreMenuChoice(hidden: Set<EditorMoreItem>, onChange: (EditorMoreIte
                     row.forEach { item ->
                         val shown = item !in hidden
                         Box(
-                            Modifier.weight(1f).height(36.dp).clip(LockOnShapes.inset).background(softThumbFill(shown))
+                            Modifier.weight(1f).heightIn(min = 48.dp).clip(LockOnShapes.inset).background(softThumbFill(shown))
                                 .toggleable(shown, role = Role.Checkbox, interactionSource = null, indication = null) { onChange(item, it) },
                             contentAlignment = Alignment.Center,
                         ) {

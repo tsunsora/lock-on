@@ -78,7 +78,14 @@ class AppState(
         }
         stack.add(screen)
     }
-    fun goBack() { fromTab = false; stack.removeLastOrNull() }
+    /** The in-window editor menu gets Escape before the editor itself. */
+    internal var dismissEditorMenu: (() -> Unit)? = null
+
+    fun goBack() {
+        dismissEditorMenu?.let { it(); return }
+        fromTab = false
+        stack.removeLastOrNull()
+    }
     // Clearing a list that is already empty still counts as a change to it, and everything that reads
     // [current] would build itself again on every switch of tab.
     fun select(tab: Tab) { fromTab = false; this.tab = tab; if (stack.isNotEmpty()) stack.clear() }
@@ -139,5 +146,8 @@ class AppState(
 
     fun notify(message: String) { notice = Notice(message) }
     fun notify(message: String, actionLabel: String, action: () -> Unit) { notice = Notice(message, actionLabel, action) }
-    fun requestSearchFocus() { searchFocusRequests++ }
+    fun requestSearchFocus() {
+        dismissEditorMenu?.invoke()
+        searchFocusRequests++
+    }
 }
