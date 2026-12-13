@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -114,7 +116,8 @@ fun Badge(text: String, background: Color, foreground: Color, modifier: Modifier
 fun EmptyState(title: String, body: String, modifier: Modifier = Modifier, action: @Composable () -> Unit = {}) {
     // Empty screens get presence, not a lone line of text: the open reticle, a real title, and a
     // comfortable measure on wide windows.
-    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+    Box(modifier.fillMaxWidth().padding(bottom = LocalNavClearance.current).verticalScroll(rememberScrollState()),
+        contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = 520.dp).padding(horizontal = 32.dp, vertical = 48.dp),
             horizontalAlignment = Alignment.CenterHorizontally,

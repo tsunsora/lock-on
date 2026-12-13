@@ -162,18 +162,20 @@ fun DeckStatusLine(legal: Boolean, modifier: Modifier = Modifier, review: Boolea
  * chip or small icon button.
  */
 @Composable
-fun ViewToggle(asCards: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, small: Boolean = false, tall: Boolean = false) {
+fun ViewToggle(asCards: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, small: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
-    val height = if (tall && !desktopControls) ControlSize else if (!desktopControls) 36.dp else if (small) SmallControlSize else ControlSize
-    val inset = if (desktopControls && !small) 4.dp else 3.dp
+    val height = if (desktopControls && small) SmallControlSize else ControlSize
+    val inset = if (!desktopControls) 0.dp else if (small) 3.dp else 4.dp
     val trackShape = if (desktopControls && small) SmallControlShape else LockOnShapes.button
     val thumbShape = if (!desktopControls) RoundedCornerShape(10.dp) else if (small) RoundedCornerShape(7.dp) else InsetControlShape
     Row(modifier.height(height).clip(trackShape).background(if (desktopControls) neutralWash() else scheme.onSurface.copy(alpha = 0.09f)).padding(inset), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         listOf(LineIcons.Grid to true, LineIcons.List to false).forEach { (icon, cards) ->
             val on = asCards == cards
             Box(
-                Modifier.fillMaxHeight().width(if (desktopControls && small) 30.dp else if (tall && !desktopControls) 44.dp else 36.dp).clip(thumbShape).background(softThumbFill(on))
-                    .selectable(on, role = Role.RadioButton) { onChange(cards) }.semantics { contentDescription = if (cards) "Show as cards" else "Show as list" },
+                Modifier.fillMaxHeight().width(if (!desktopControls) ControlSize else if (small) 30.dp else 36.dp)
+                    .selectable(on, role = Role.RadioButton) { onChange(cards) }
+                    .semantics { contentDescription = if (cards) "Show as cards" else "Show as list" }
+                    .then(if (desktopControls) Modifier else Modifier.padding(4.dp)).clip(thumbShape).background(softThumbFill(on)),
                 contentAlignment = Alignment.Center,
             ) { Icon(icon, contentDescription = null, Modifier.size(18.dp), tint = softThumbTone(on)) }
         }

@@ -1,6 +1,8 @@
 package app.lockon.desktop
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
@@ -11,6 +13,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import app.lockon.ui.components.GameButton
+import app.lockon.ui.components.LocalNavClearance
+import app.lockon.ui.decks.SampleHandPanel
+import app.lockon.model.DeckEntry
+import app.lockon.model.DeckSnapshot
 import app.lockon.ui.components.GameButtonStyle
 import app.lockon.ui.components.LineIcons
 import app.lockon.ui.components.previewPhoneControls
@@ -22,6 +28,41 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalComposeUiApi::class)
 class ButtonLayoutTest {
+    @Test
+    fun allThreeHandActionsStayClearOfNavigation() {
+        val previous = previewPhoneControls
+        val deck = DeckSnapshot(name = "Test", entries = (1..12).map { DeckEntry("card-$it", 4) })
+        previewPhoneControls = true
+        try {
+            // Slim bar, labelled bar and labelled bar with a system gesture area.
+            for ((width, height, nav) in listOf(Triple(320, 480, 56), Triple(400, 680, 64), Triple(360, 540, 88))) {
+                ImageComposeScene(width, height, Density(1f, if (width == 320) 1.5f else 1.15f)) {
+                    LockOnTheme(dark = width != 320) {
+                        CompositionLocalProvider(LocalNavClearance provides nav.dp) {
+                            SampleHandPanel(deck, emptyMap(), Modifier.fillMaxSize())
+                        }
+                    }
+                }.use { scene ->
+                    Bitmap.makeFromImage(scene.render()).use { image ->
+                        val barTop = height - nav
+                        // The scene has a transparent ground, so these are the actual painted edges.
+                        for (x in listOf(width / 5, width / 2, width * 4 / 5)) {
+                            val bottom = (barTop - 1 downTo 0).first { y -> image.getColor(x, y) ushr 24 != 0 }
+                            val top = (bottom downTo 0).first { y -> image.getColor(x, y) ushr 24 == 0 } + 1
+                            val gap = barTop - bottom - 1
+                            assertTrue(gap == 24, "Expected 24 dp below action at x=$x, got $gap")
+                            assertTrue(bottom - top + 1 == 48, "Action clipped or label wrapped at x=$x")
+                            assertTrue((top - 12 until top).all { y -> image.getColor(x, y) ushr 24 == 0 },
+                                "Cards crowd the action at x=$x")
+                        }
+                    }
+                }
+            }
+        } finally {
+            previewPhoneControls = previous
+        }
+    }
+
     @Test
     fun compactControlsKeepTheirHeightAndLabelContrast() {
         val previous = previewPhoneControls

@@ -35,6 +35,7 @@ import app.lockon.ui.components.LocalNavClearance
 import app.lockon.ui.components.navClearance
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.windowInsetsPadding
 import app.lockon.ui.components.BottomItem
@@ -51,7 +52,6 @@ import androidx.compose.ui.semantics.Role
 import app.lockon.ui.components.collectIsPressedHeld
 import androidx.compose.foundation.layout.size
 import app.lockon.ui.components.DeckCard
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import app.lockon.ui.components.glassColors
 import app.lockon.ui.components.Motion
@@ -69,6 +69,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
@@ -369,7 +370,10 @@ internal fun DeckEditorScreen(container: AppContainer, state: AppState, files: F
     var cardsToTop by remember(deckId) { mutableIntStateOf(0) }
     val navigation = remember(barOrder, moreHidden, barExtras) { EditorNavigation(barOrder, moreHidden, barExtras) }
 
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val inlineGauge = !wide && maxWidth >= 600.dp && maxHeight < 560.dp
+    // On short phones a separate title can push the shield row below the visible hand.
+    val compactTest = !wide && maxHeight - LocalNavClearance.current < 600.dp
     Column(Modifier.fillMaxSize()) {
         // Header: a hero banner with the cover art behind it. Who the deck is sits on the left, its
         // health is grouped on the right (UX rule I2).
@@ -383,7 +387,7 @@ internal fun DeckEditorScreen(container: AppContainer, state: AppState, files: F
             BoxWithConstraints(Modifier.fillMaxWidth().clearOfNav()) {
             val roomy = maxWidth >= 1000.dp
             // A tight band stacks the name over the state, so the deck's problem still has room in words.
-            val oneLine = wide && maxWidth >= 560.dp
+            val oneLine = inlineGauge || wide && maxWidth >= 560.dp
             Row(
                 // Stacked in a tight band, the two lines stand taller than the nav pill, so they keep their own air.
                 Modifier.fillMaxWidth().padding(start = if (wide) 0.dp else 12.dp, end = if (wide) 8.dp else 12.dp,
@@ -404,7 +408,8 @@ internal fun DeckEditorScreen(container: AppContainer, state: AppState, files: F
                 NameAndState {
                     // The name itself opens Rename; wide windows add a quiet pencil beside it as the hint.
                     Row(
-                        Modifier.clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Rename deck") { renaming = true }
+                        Modifier.then(if (inlineGauge) Modifier.widthIn(max = 168.dp) else Modifier)
+                            .clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Rename deck") { renaming = true }
                             .padding(end = if (wide && roomy) 8.dp else 0.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -420,6 +425,8 @@ internal fun DeckEditorScreen(container: AppContainer, state: AppState, files: F
                         // The tag turns over and lights for the Lock On moment; keyed by deck, so opening
                         // another deck never plays it.
                         key(deckId) { LegalStamp(legality.isLegal) }
+                        if (inlineGauge) ProgressGauge("Main deck", mainCount, ruleset.mainDeckSize, Modifier.weight(1f),
+                            compact = true, hold = holdGauge, inline = true, numberLast = true)
                         if (wide) DeckProblemLine(
                             if (showProblem) legality.errors else emptyList(),
                             onOpenAnalysis = { deckTab = 1 }, Modifier.weight(1f),
@@ -431,10 +438,11 @@ internal fun DeckEditorScreen(container: AppContainer, state: AppState, files: F
             // A phone needs the full line to explain a draft, especially with multiple colors.
             if (!wide && showProblem) DeckProblemLine(legality.errors, onOpenAnalysis = { phoneTab = 2 },
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(min = 44.dp), lines = 2)
-            if (!wide) Row(
+            if (!wide && !inlineGauge) Row(
                 Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 0.dp, bottom = 2.dp).heightIn(min = 26.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                if (compactTest && phoneTab == 3) Text("Test", style = MaterialTheme.typography.titleSmall)
                 ProgressGauge("Main deck", mainCount, ruleset.mainDeckSize, Modifier.weight(1f),
                     compact = true, hold = holdGauge, inline = true, numberLast = true)
             }
@@ -685,7 +693,7 @@ internal fun DeckEditorScreen(container: AppContainer, state: AppState, files: F
                         0 -> deckList(Modifier.fillMaxSize())
                         1 -> search(Modifier.fillMaxSize())
                         2 -> Titled("Analysis") { analysis(Modifier.fillMaxSize()) }
-                        3 -> Titled("Test") { test(Modifier.fillMaxSize()) }
+                        3 -> if (compactTest) test(Modifier.fillMaxSize()) else Titled("Test") { test(Modifier.fillMaxSize()) }
                         4 -> Titled("Matches") { matchLog(Modifier.fillMaxSize()) }
                         5 -> Titled("Versions") { versions(Modifier.fillMaxSize()) }
                         6 -> DeckExportPanel(deck, cards, ruleset, files, state, Modifier.fillMaxSize())
@@ -811,6 +819,8 @@ private fun DeckList(
         deck.entries.filter { it.section == DeckSection.SIDE }.sortedWith(compareBy({ cards[it.cardNumber]?.level ?: 99 }, { it.cardNumber }))
     }
     BoxWithConstraints(modifier) {
+    val stackSideControls = maxWidth < 416.dp
+    val showThumbnail = maxWidth >= 360.dp
     // The end padding clears the scroll bar's lane so section counts don't sit under it.
     // Phones keep three across down to about 390 dp, like the card list, instead of two large cards.
     val columns = ((maxWidth - 28.dp + gap) / ((if (compact) 104.dp else 112.dp) + gap)).toInt().coerceAtLeast(2)
@@ -825,9 +835,10 @@ private fun DeckList(
     }
     Column(Modifier.fillMaxSize()) {
         if (groups.isNotEmpty()) DeckNavigator(sections, listState, compact, cardView, onCardView, narrow = this@BoxWithConstraints.maxWidth < 360.dp)
-    Box(Modifier.fillMaxWidth().weight(1f)) {
-    LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(start = 8.dp, end = 20.dp, top = 0.dp, bottom = 8.dp + LocalNavClearance.current),
-        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    // Keep the last notes field scrollable above the on-screen keyboard.
+    Box(Modifier.fillMaxWidth().weight(1f).imePadding()) {
+    LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(start = if (compact) 8.dp else 12.dp, end = if (compact) 20.dp else 12.dp, top = 0.dp, bottom = (if (compact) 8.dp else 24.dp) + LocalNavClearance.current),
+        verticalArrangement = Arrangement.spacedBy(if (!compact && !cardView) 8.dp else 4.dp)) {
         if (deck.entries.isEmpty()) {
             item(key = "empty-deck", contentType = "empty") {
                 Column(
@@ -895,6 +906,7 @@ private fun DeckList(
                 val card = cards[entry.cardNumber]
                 DeckStrip(
                     card, entry.quantity, entry.printingId, onClick = { card?.let(onCardClick) }, modifier = Modifier.animateItem(), compact = compact,
+                    showThumbnail = showThumbnail,
                 ) {
                     if (card != null) {
                         PlateStepper(entry.quantity, card.name, onMinus = { onChange(card, -1) }, onPlus = { onChange(card, 1) },
@@ -926,8 +938,8 @@ private fun DeckList(
         items(side, key = { "side-${it.cardNumber}" }, contentType = { "side-strip" }) { entry ->
             val card = cards[entry.cardNumber]
             DeckStrip(
-                card, entry.quantity, entry.printingId, onClick = { card?.let(onCardClick) }, // Modulated rather than an offscreen layer, which each strip would redraw while scrolling.
-                modifier = Modifier.animateItem().graphicsLayer { alpha = 0.82f; compositingStrategy = CompositingStrategy.ModulateAlpha }, compact = compact,
+                card, entry.quantity, entry.printingId, onClick = { card?.let(onCardClick) },
+                modifier = Modifier.animateItem(), compact = compact, stackControls = stackSideControls,
             ) {
                 if (card != null) {
                     // One tap per copy (UX rule S1): move one into the deck, or change the side deck's count.
@@ -987,7 +999,8 @@ private fun DeckNavigator(
             } ?: sections.indexOfLast { it.index <= listState.firstVisibleItemIndex }
         }
     }
-    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 12.dp, top = if (compact) 6.dp else 0.dp, bottom = 6.dp),
+    Row(Modifier.fillMaxWidth().padding(start = if (compact) 8.dp else 12.dp, end = 12.dp)
+        .padding(vertical = if (compact) 6.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val scroll = rememberScrollState()
         val scheme = MaterialTheme.colorScheme
@@ -1012,7 +1025,7 @@ private fun DeckNavigator(
                 }
             }
         }
-        ViewToggle(cardView, onCardView, small = true, tall = true)
+        ViewToggle(cardView, onCardView, small = true)
     }
 }
 

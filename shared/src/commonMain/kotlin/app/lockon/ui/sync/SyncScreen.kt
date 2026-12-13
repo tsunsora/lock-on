@@ -124,6 +124,7 @@ import app.lockon.ui.components.GameMenu
 import app.lockon.ui.components.GameMenuItem
 import app.lockon.ui.components.panelFill
 import app.lockon.ui.components.LocalNavClearance
+import app.lockon.ui.components.actionFooter
 import app.lockon.ui.components.LocalReduceMotion
 import app.lockon.ui.components.loopingFloat
 import app.lockon.ui.components.PillChip
@@ -274,13 +275,13 @@ private fun SyncFrame(
         // A window too short to pin the actions: they scroll with the list instead.
         val roomy = maxHeight - clearance >= if (bottomPanel) 412.dp else 320.dp
         Column(Modifier.fillMaxSize()) {
-            DeviceList(Modifier.weight(1f).fillMaxWidth(), PaddingValues(start = TrayInset, end = TrayInset, top = 16.dp, bottom = RowGap + if (roomy) 0.dp else clearance)) {
+            DeviceList(Modifier.weight(1f).fillMaxWidth(), PaddingValues(start = TrayInset, end = TrayInset, top = 16.dp, bottom = if (roomy) RowGap else clearance + 24.dp)) {
                 if (top != null && !roomy) Column(Modifier.fillMaxWidth().padding(bottom = SectionGap).clip(LockOnShapes.tile).background(panelFill()).padding(TrayInset), content = top)
                 list()
                 if (bottom != null && !roomy) Column(Modifier.fillMaxWidth().padding(top = SectionGap), content = bottom)
             }
             if (roomy && (bottom != null || top != null)) Column(
-                Modifier.fillMaxWidth().padding(start = TrayInset, end = TrayInset, top = 8.dp, bottom = clearance + 12.dp).dealIn("sync-controls", 0)
+                Modifier.actionFooter().dealIn("sync-controls", 0)
                     .then(if (bottomPanel) Modifier.clip(LockOnShapes.tile).background(panelFill()).padding(TrayInset) else Modifier)
                     .animateContentSize(glide()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),

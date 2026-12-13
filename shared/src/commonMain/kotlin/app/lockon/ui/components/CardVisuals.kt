@@ -478,16 +478,17 @@ fun DeckStrip(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     compact: Boolean = false,
+    stackControls: Boolean = false,
+    showThumbnail: Boolean = true,
     controls: @Composable () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val color = cardColor(card?.colors?.firstOrNull())
-    val art = card?.let { LocalArtwork.current.urlFor(it.cardNumber, printingId) }
     val interaction = remember { MutableInteractionSource() }
     val hover = remember { HoverState() }
     val hovered = hover.hovered
-    Box(
-        modifier.fillMaxWidth().height(if (compact) 48.dp else 56.dp)
+    Column(
+        modifier.fillMaxWidth()
             .flashOnChange(quantity, scheme.primary, scheme.error, StripShape)
             .clip(StripShape)
             // Phones lay the list on the sky, so there a row sits on the same solid glass as its heading.
@@ -497,17 +498,23 @@ fun DeckStrip(
     ) {
         // A strip shows only a crop of the art, so the whole card opens beside it on hover.
         if (card != null) CardHoverPreview(card, printingId, hovered)
-        Row(Modifier.fillMaxSize().padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        val inset = if (desktopControls) 4.dp else 8.dp
+        Row(Modifier.fillMaxWidth().heightIn(min = if (compact) 48.dp else 56.dp)
+            .padding(start = 8.dp, end = inset, top = inset, bottom = if (stackControls) 0.dp else inset),
+            verticalAlignment = Alignment.CenterVertically) {
             val lead = card?.colors?.firstOrNull()
             CostOrb(card?.cost, color, onCardColor(lead), size = if (compact) 28.dp else 32.dp, outlined = lead == app.lockon.model.CardColor.WHITE)
             Spacer(Modifier.width(8.dp))
             // Aimed at the art box in the upper half of the card.
-            Box(Modifier.size(if (compact) 30.dp else 34.dp, if (compact) 38.dp else 42.dp).clip(RoundedCornerShape(6.dp))) {
-                CardArtwork(art, contentDescription = null, contentScale = ContentScale.Crop, alignment = BiasAlignment(0f, -0.42f), modifier = Modifier.fillMaxSize()) {
-                    PlaceholderCard(card, Modifier.fillMaxSize())
+            if (showThumbnail) {
+                val art = card?.let { LocalArtwork.current.urlFor(it.cardNumber, printingId) }
+                Box(Modifier.size(if (compact) 30.dp else 34.dp, if (compact) 38.dp else 42.dp).clip(RoundedCornerShape(6.dp))) {
+                    CardArtwork(art, contentDescription = null, contentScale = ContentScale.Crop, alignment = BiasAlignment(0f, -0.42f), modifier = Modifier.fillMaxSize()) {
+                        PlaceholderCard(card, Modifier.fillMaxSize())
+                    }
                 }
+                Spacer(Modifier.width(10.dp))
             }
-            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(card?.name ?: "Unknown card", maxLines = if (subtitle == null) 2 else 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
@@ -517,8 +524,9 @@ fun DeckStrip(
                         color = scheme.onSurfaceVariant)
                 }
             }
-            StepperTray(controls = controls)
+            if (!stackControls) StepperTray(Modifier.padding(start = 8.dp), controls)
         }
+        if (stackControls) StepperTray(Modifier.align(Alignment.End).padding(8.dp), controls)
     }
 }
 
@@ -812,7 +820,7 @@ fun CardDetailDialog(
                 }
                 CardDetailContent(card, printings, Modifier.weight(1f, fill = false).padding(end = 12.dp, top = 8.dp), actions = extraActions,
                     chosenPrinting = chosenPrinting, onChoosePrinting = onChoosePrinting, showName = narrow)
-                if (narrow) GameButton("Close", onClick = onDismiss, Modifier.padding(end = 12.dp, top = 12.dp).fillMaxWidth().height(48.dp), style = GameButtonStyle.SECONDARY)
+                if (narrow) GameButton("Close", onClick = onDismiss, Modifier.padding(end = 12.dp, top = 16.dp).fillMaxWidth().heightIn(min = 48.dp), style = GameButtonStyle.SECONDARY)
             }
         }
         }

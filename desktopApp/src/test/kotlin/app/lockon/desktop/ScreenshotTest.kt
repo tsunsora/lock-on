@@ -313,6 +313,66 @@ class ScreenshotTest {
         runBlocking { container.settings.setDeckAsCards(false) }
     }
 
+    @Test fun renderSpacingAudit() {
+        val previous = app.lockon.ui.components.previewPhoneControls
+        app.lockon.ui.components.previewPhoneControls = true
+        try {
+            val pages = listOf("deck", "add", "analysis", "test", "matches", "versions", "export", "text")
+            for ((name, width, height) in listOf(Triple("small", 480, 960), Triple("phone", 600, 1260))) {
+                val dark = name == "phone"
+                val scale = if (dark) 1f else 1.15f
+                pages.forEachIndexed { tab, page ->
+                    shoot("space-$name-$page", width, height, dark, fontScale = scale) {
+                        open(Screen.DeckEditor(deckId, startTab = tab))
+                    }
+                }
+                for (tab in Tab.entries) {
+                    shoot("space-$name-${tab.name.lowercase()}", width, height, dark, controller = client, fontScale = scale) { select(tab) }
+                }
+            }
+            for ((name, width, height) in listOf(Triple("landscape", 1080, 540), Triple("tablet", 1152, 1536), Triple("wide", 1536, 1152))) {
+                shoot("space-$name-test", width, height) { open(Screen.DeckEditor(deckId, startTab = 3)) }
+                shoot("space-$name-matches", width, height, dark = false) { open(Screen.DeckEditor(deckId, startTab = 4)) }
+            }
+            for ((index, section) in listOf("theme", "editor", "data").withIndex()) {
+                shoot("space-settings-$section", 480, 960, dark = index == 1, fontScale = 1.15f,
+                    taps = listOf(Offset(185f + 108f * index, 132f))) { select(Tab.SETTINGS) }
+            }
+            shoot("space-tour", 480, 960, dark = false, fontScale = 1.15f) { touring = true; tourStop = 1 }
+            runBlocking { container.settings.setNavLabels(false) }
+            shoot("space-slim-test", 540, 1080, taps = listOf(Offset(270f, 930f))) {
+                open(Screen.DeckEditor(deckId, startTab = 3))
+            }
+        } finally {
+            app.lockon.ui.components.previewPhoneControls = previous
+        }
+    }
+
+    @Test fun renderLargeTextAudit() {
+        val previous = app.lockon.ui.components.previewPhoneControls
+        app.lockon.ui.components.previewPhoneControls = true
+        try {
+            val pages = listOf("deck", "add", "analysis", "test", "matches", "versions", "export", "text")
+            pages.forEachIndexed { tab, page ->
+                shoot("large-$page", 480, 960, fontScale = 1.5f) { open(Screen.DeckEditor(deckId, startTab = tab)) }
+            }
+            for (tab in Tab.entries) {
+                shoot("large-${tab.name.lowercase()}", 480, 960, dark = false, controller = client, fontScale = 1.5f) { select(tab) }
+            }
+            shoot("large-tour", 480, 960, fontScale = 1.5f) { touring = true; tourStop = 1 }
+            shoot("large-landscape", 960, 480, fontScale = 1.3f) { open(Screen.DeckEditor(deckId, startTab = 3)) }
+            shoot("large-short", 480, 780, dark = false, fontScale = 1.3f) { open(Screen.DeckEditor(deckId, startTab = 3)) }
+            // Show actual side controls independently of how far a synthetic wheel event scrolls.
+            val side = runBlocking {
+                val entries = container.decks.currentSnapshot(deckId)!!.entries.filter { it.section == DeckSection.SIDE }
+                container.decks.create(DeckSnapshot(name = "Reserves", entries = entries))
+            }
+            shoot("large-side", 480, 960, fontScale = 1.5f) { open(Screen.DeckEditor(side)) }
+        } finally {
+            app.lockon.ui.components.previewPhoneControls = previous
+        }
+    }
+
     @Test fun renderButtonAudit() {
         val previous = app.lockon.ui.components.previewPhoneControls
         app.lockon.ui.components.previewPhoneControls = true

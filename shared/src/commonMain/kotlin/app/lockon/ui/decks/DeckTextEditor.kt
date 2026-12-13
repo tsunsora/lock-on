@@ -40,12 +40,15 @@ import app.lockon.ui.components.GameButton
 import app.lockon.ui.components.GameButtonStyle
 import app.lockon.ui.components.GameToastHost
 import app.lockon.ui.components.LocalNavClearance
+import app.lockon.ui.components.aboveNavigation
 import app.lockon.ui.theme.LockOnShapes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -115,12 +118,12 @@ fun DeckTextEditor(
     val toasts = remember { SnackbarHostState() }
     val toastScope = rememberCoroutineScope()
 
-    Box(modifier) {
-        Column(
-            Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp + LocalNavClearance.current),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Column(Modifier.weight(1f).fillMaxWidth().clip(LockOnShapes.tile).background(scheme.surfaceContainerLow)) {
+    Column(
+        modifier.fillMaxSize().aboveNavigation().padding(start = 16.dp, end = 16.dp, top = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.weight(1f).fillMaxWidth().clip(LockOnShapes.tile).background(scheme.surfaceContainerLow)) {
+            Column(Modifier.fillMaxSize()) {
                 BasicTextField(
                     edited, { edited = it },
                     textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, color = scheme.onSurface),
@@ -136,18 +139,19 @@ fun DeckTextEditor(
                     )
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GameButton("Undo edits", onClick = { edited = TextFieldValue(listed) }, Modifier.weight(1f),
-                    enabled = dirty, style = GameButtonStyle.SECONDARY)
-                GameButton("Apply to deck", onClick = {
-                    parsed?.let { onApply(it.snapshot) }
-                    toastScope.launch {
-                        toasts.currentSnackbarData?.dismiss()
-                        toasts.showSnackbar("Deck updated from the list")
-                    }
-                }, Modifier.weight(1f), enabled = parsed != null)
-            }
+            GameToastHost(toasts, Modifier.align(Alignment.BottomCenter))
         }
-        GameToastHost(toasts, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp + LocalNavClearance.current))
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val button = Modifier.weight(1f).fillMaxHeight()
+            GameButton("Undo edits", onClick = { edited = TextFieldValue(listed) }, button,
+                enabled = dirty, style = GameButtonStyle.SECONDARY)
+            GameButton("Apply to deck", onClick = {
+                parsed?.let { onApply(it.snapshot) }
+                toastScope.launch {
+                    toasts.currentSnackbarData?.dismiss()
+                    toasts.showSnackbar("Deck updated from the list")
+                }
+            }, button, enabled = parsed != null)
+        }
     }
 }

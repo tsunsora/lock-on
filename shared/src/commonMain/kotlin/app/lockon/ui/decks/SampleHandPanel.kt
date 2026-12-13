@@ -15,6 +15,8 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -76,7 +78,8 @@ import app.lockon.ui.components.EmptyState
 import app.lockon.ui.components.GameButton
 import app.lockon.ui.components.GameButtonStyle
 import app.lockon.ui.components.ControlSize
-import app.lockon.ui.components.LocalNavClearance
+import app.lockon.ui.components.actionFooter
+import app.lockon.ui.components.aboveNavigation
 import app.lockon.ui.components.LocalTopBand
 import app.lockon.ui.components.SoftTile
 import app.lockon.ui.components.Motion
@@ -134,32 +137,47 @@ fun SampleHandPanel(deck: DeckSnapshot, cards: Map<String, Card>, modifier: Modi
     // On a phone the hand and shields share one solid panel; on both, the buttons stay at the bottom under the thumb.
     val phone = LocalTopBand.current.height == 0.dp
     val buttons = @Composable { rowModifier: Modifier ->
-        Row(rowModifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(rowModifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Give the longer labels a little of the middle button's width at large text sizes.
+            val outer = Modifier.weight(1f).fillMaxHeight()
+            val middle = Modifier.weight(if (phone && LocalDensity.current.fontScale > 1.3f) 0.76f else 1f).fillMaxHeight()
             // Until the hand is kept the choice is Keep or Redraw, as the rules go; after that it is Draw.
-            GameButton("Redraw", onClick = { game = game.redraw(); dealId++ }, Modifier.weight(1f), style = GameButtonStyle.SECONDARY, enabled = game.canRedraw, icon = if (phone) null else LineIcons.Hand, compact = true)
-            if (!game.shieldsPlaced) GameButton("Keep", onClick = { game = game.keep() }, Modifier.weight(1f), compact = true)
-            else GameButton(if (game.canDraw) "Draw" else "Deck empty", onClick = { game = game.draw() }, Modifier.weight(1f), enabled = game.canDraw, icon = if (phone) null else LineIcons.Draw, compact = true)
-            GameButton("Restart", onClick = { game = SampleHand.deal(deck); revealShields = false; dealId++ }, Modifier.weight(1f), style = GameButtonStyle.SECONDARY, icon = if (phone) null else LineIcons.Shuffle, compact = true)
+            GameButton("Redraw", onClick = { game = game.redraw(); dealId++ }, outer, style = GameButtonStyle.SECONDARY, enabled = game.canRedraw, icon = if (phone) null else LineIcons.Hand, compact = true)
+            if (!game.shieldsPlaced) GameButton("Keep", onClick = { game = game.keep() }, middle, compact = true)
+            else GameButton(if (game.canDraw) "Draw" else "Deck empty", onClick = { game = game.draw() }, middle, enabled = game.canDraw, icon = if (phone) null else LineIcons.Draw, compact = true)
+            GameButton("Restart", onClick = { game = SampleHand.deal(deck); revealShields = false; dealId++ }, outer, style = GameButtonStyle.SECONDARY, icon = if (phone) null else LineIcons.Shuffle, compact = true)
         }
     }
 
-    Column(modifier) {
+    BoxWithConstraints(modifier) {
+    val split = phone && maxWidth >= 600.dp && maxHeight < 440.dp
+    Column(if (split) Modifier.fillMaxSize().aboveNavigation() else Modifier.fillMaxSize()) {
     BoxWithConstraints(Modifier.weight(1f)) {
-    val panelPad = if (phone) 8.dp else 0.dp
-    val inner = maxWidth - PAGE * 2 - panelPad * 2
+    val panelPad = if (split) 6.dp else if (phone) 8.dp else 0.dp
+    val pageTop = if (split) 4.dp else PAGE_TOP
+    val inner = (if (split) (maxWidth - PAGE * 3) / 2 else maxWidth - PAGE * 2) - panelPad * 2
     // All six shields share one row under the hand, like the shield zone on the board.
     val shieldsAcross = { row: Dp -> (row - GAP * (SampleHand.SHIELDS - 1)) / SampleHand.SHIELDS }
-    val shieldWidth = if (phone) shieldsAcross(inner) else minOf(MAX_SHIELD, shieldsAcross(inner))
+    val shieldWidth = when {
+        split -> {
+            // The right column also holds Reveal, the footer and the space between them.
+            val available = maxHeight - pageTop - panelPad * 2 - ControlSize * 2 - GAP - 12.dp
+            minOf(shieldsAcross(inner), (available * CARD_ASPECT).coerceAtLeast(24.dp))
+        }
+        phone -> shieldsAcross(inner)
+        else -> minOf(MAX_SHIELD, shieldsAcross(inner))
+    }
     // Everything on the page but the fan, so the opening hand and the shields fit without scrolling.
-    val around = (if (phone) PAGE_TOP + 8.dp + panelPad * 2 else PAGE * 2) + HEADER_HEIGHT + ControlSize + GAP * 2 + 12.dp +
-        shieldWidth / CARD_ASPECT
+    val around = (if (phone) pageTop + panelPad * 2 else PAGE * 2) + HEADER_HEIGHT + GAP +
+        (if (split) 0.dp else ControlSize + GAP + (if (phone) GAP else 12.dp) + shieldWidth / CARD_ASPECT)
     // The opening fan is a card's height, plus its drop toward the ends and its end cards' tilted corners.
     val tilt = if (phone) PHONE_FAN_TILT else FAN_TILT
     val openingMiddle = (SampleHand.HAND_SIZE - 1) / 2f
     val swing = sin(minOf(tilt, 16f / openingMiddle) * openingMiddle * PI.toFloat() / 180f)
     val byHeight = (maxHeight - around - FAN_STEP_DROP * openingMiddle) / ((1f + FAN_LIFT) / CARD_ASPECT + swing)
     // Cards take about a third of the width (more on a phone), but no taller than lets the fan and shields fit.
-    val cardWidth = minOf(inner * (if (phone) 0.4f else 0.3f), byHeight, MAX_HAND_CARD).coerceAtLeast(MIN_HAND_CARD)
+    val cardWidth = minOf(inner * (if (phone) 0.4f else 0.3f), byHeight, MAX_HAND_CARD)
+        .coerceAtLeast(if (split) 52.dp else MIN_HAND_CARD)
     val scroll = rememberScrollState()
     val newest = remember { BringIntoViewRequester() }
     // A drawn card lands at the end of the hand, which may be below the fold: bring it into view.
@@ -191,7 +209,7 @@ fun SampleHandPanel(deck: DeckSnapshot, cards: Map<String, Card>, modifier: Modi
             // Revealing keeps the hand, since that is when the shields are set.
             GameButton(if (revealShields) "Hide" else "Reveal", onClick = { game = game.keep(); revealShields = !revealShields }, style = GameButtonStyle.GHOST, compact = true)
         }
-        Row(Modifier.padding(top = GAP), horizontalArrangement = Arrangement.spacedBy(GAP)) {
+        Row(Modifier.fillMaxWidth().padding(top = if (split) 0.dp else GAP), horizontalArrangement = if (split) Arrangement.SpaceBetween else Arrangement.spacedBy(GAP)) {
             repeat(SampleHand.SHIELDS) { i ->
                 val card = game.shields.getOrNull(i)?.let { cards[it] }
                 FlippingShield(
@@ -202,22 +220,35 @@ fun SampleHandPanel(deck: DeckSnapshot, cards: Map<String, Card>, modifier: Modi
         }
     }
     val handHeader = @Composable { m: Modifier ->
-        SectionHeader("Hand", m.height(HEADER_HEIGHT), readout = "${game.hand.size}") { HandStats(game) }
+        SectionHeader(if (split) "Test hand" else "Hand", m.height(HEADER_HEIGHT), readout = "${game.hand.size}") { HandStats(game) }
     }
-    if (phone) Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(start = PAGE, end = PAGE, top = PAGE_TOP, bottom = 8.dp)) {
+    if (split) Row(Modifier.fillMaxSize().padding(start = PAGE, end = PAGE, top = pageTop),
+        horizontalArrangement = Arrangement.spacedBy(PAGE)) {
+        SoftTile(Modifier.weight(1f).verticalScroll(scroll), solid = true, padding = panelPad) {
+            handHeader(Modifier)
+            hand()
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SoftTile(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), solid = true, padding = panelPad) {
+                shields()
+            }
+            buttons(Modifier)
+        }
+    } else if (phone) Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(start = PAGE, end = PAGE, top = PAGE_TOP)) {
         SoftTile(Modifier.fillMaxWidth(), solid = true, padding = panelPad) {
             handHeader(Modifier.padding(horizontal = 4.dp))
-            Box(Modifier.padding(top = GAP)) { hand() }
-            Column(Modifier.padding(top = 12.dp)) { shields() }
+            hand()
+            Column { shields() }
         }
     } else Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(PAGE)) {
         handHeader(Modifier)
         Box(Modifier.padding(top = GAP)) { hand() }
         Column(Modifier.padding(top = 12.dp)) { shields() }
     }
-    VerticalScrollBar(scroll, Modifier.align(Alignment.TopEnd))
+    if (!split) VerticalScrollBar(scroll, Modifier.align(Alignment.TopEnd))
     }
-    buttons(Modifier.padding(start = PAGE, end = PAGE, top = if (phone) 0.dp else 4.dp, bottom = if (phone) LocalNavClearance.current + 4.dp else PAGE))
+    if (!split) buttons(if (phone) Modifier.actionFooter() else Modifier.padding(start = PAGE, end = PAGE, top = 4.dp, bottom = PAGE))
+    }
     }
     detail?.let { CardDetailDialog(it, emptyList(), onDismiss = { detail = null }) }
 }
@@ -377,9 +408,10 @@ private class FanRest(
 private fun HandStats(game: SampleHand) {
     val scheme = MaterialTheme.colorScheme
     val left = game.library.size - if (game.shieldsPlaced) 0 else SampleHand.SHIELDS
-    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    val compact = LocalDensity.current.fontScale > 1.2f
+    Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 16.dp)) {
         listOf(LineIcons.Decks to "$left left", LineIcons.Flag to "Turn ${game.drawsTaken + 1}").forEach { (icon, text) ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)) {
                 Icon(icon, contentDescription = null, Modifier.size(16.dp), tint = scheme.onSurfaceVariant)
                 Text(text, style = MaterialTheme.typography.labelLarge.merge(TabularNumbers), maxLines = 1)
             }

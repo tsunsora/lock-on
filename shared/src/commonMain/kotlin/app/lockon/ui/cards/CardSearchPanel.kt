@@ -293,7 +293,7 @@ internal fun CardSearchPanel(
             // controls, then colours as orbs and types as chips (UX rules N4, S5). On phones the view
             // controls move into Filters, and colours and types fold into a menu chip each.
             Row(
-                Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = if (!wide) 4.dp else if (leadingAbove) 8.dp else 12.dp),
+                Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = if (!wide || leadingAbove) 8.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -374,24 +374,25 @@ internal fun CardSearchPanel(
             }
             // Phones: in a deck, where + goes and Deck colors, with colours and types in Filters; in Cards,
             // colours and types themselves, scrolling sideways with a fade at the edge.
-            else if (deckColors != null) Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
+            else if (deckColors != null) FlowRow(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                leading?.invoke(this)
-                Spacer(Modifier.weight(1f))
+                if (leading != null) Row(Modifier.padding(end = 8.dp)) { leading() }
                 Reveal(deckColorsChip, sideways = true) {
                     PillChip(
-                        selected = deckColorsOnly, onClick = { toggleDeckColors() }, label = { Text("Deck colors") }, modifier = Modifier.height(ControlSize),
+                        selected = deckColorsOnly, onClick = { toggleDeckColors() }, label = { Text("Deck colors") }, tall = true,
                         leadingIcon = if (deckColorsOnly) ({ Icon(LineIcons.Check, contentDescription = null, Modifier.size(16.dp)) }) else null,
                     )
                 }
             } else Row(
-                Modifier.fillMaxWidth().fadeEnd().horizontalScroll(rememberScrollState()).padding(start = 7.dp, end = 32.dp), // the dots sit 5 dp inside their targets, so 7 starts them on the search field's edge
+                Modifier.fillMaxWidth().fadeEnd().horizontalScroll(rememberScrollState()).padding(start = 4.dp, end = 32.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CardColor.entries.forEach { color ->
-                    ColorOrbToggle(color.label, cardColor(color), onCardColor(color), color in query.colors || (colorLimit != null && color in colorLimit), outlined = color == CardColor.WHITE, dimmed = query.colors.isNotEmpty() || colorLimit != null) {
+                    ColorOrbToggle(color.label, cardColor(color), onCardColor(color), color in query.colors || (colorLimit != null && color in colorLimit), target = ControlSize, outlined = color == CardColor.WHITE, dimmed = query.colors.isNotEmpty() || colorLimit != null) {
                         pressColor(color)
                     }
                 }
@@ -532,11 +533,13 @@ internal fun CardSearchPanel(
         Crossfade(view, Modifier.weight(1f).fillMaxWidth(), animationSpec = motion(), label = "results") { view ->
         if (view == ResultsView.EMPTY) EmptyState("No cards match", "Try fewer filters or a shorter search.")
         else Box(Modifier.fillMaxSize()) {
+            // Leave a landing spot below the last result for the floating Back to top button.
+            val listBottom = LocalNavClearance.current + ControlSize + 24.dp
             if (view == ResultsView.GRID) LazyVerticalGrid(
                 state = gridState,
                 columns = GridCells.Adaptive(if (wide) 136.dp else 104.dp),
                 // The wider end padding keeps the last column clear of the scroll bar's lane.
-                contentPadding = PaddingValues(start = 12.dp, end = if (wide) 24.dp else 12.dp, top = if (wide) 12.dp else 4.dp, bottom = 20.dp + LocalNavClearance.current),
+                contentPadding = PaddingValues(start = 12.dp, end = if (wide) 24.dp else 12.dp, top = if (wide) 12.dp else 4.dp, bottom = listBottom),
                 horizontalArrangement = Arrangement.spacedBy(if (wide) 12.dp else 8.dp),
                 verticalArrangement = Arrangement.spacedBy(if (wide) 12.dp else 8.dp),
             ) {
@@ -556,7 +559,7 @@ internal fun CardSearchPanel(
                     )
                 }
             }
-            else LazyColumn(Modifier.fillMaxWidth(), listState, contentPadding = PaddingValues(end = if (wide) 16.dp else 0.dp, bottom = LocalNavClearance.current)) {
+            else LazyColumn(Modifier.fillMaxWidth(), listState, contentPadding = PaddingValues(end = if (wide) 16.dp else 0.dp, bottom = listBottom)) {
                 items(listed, key = { it.cardNumber }) { card ->
                     CardRow(card, Modifier.animateItem(placementSpec = null, fadeOutSpec = null).cardDragSource(card, controls?.drag), onClick = { onCardClick(card) }, trailing = {
                         if (controls != null) {

@@ -6,9 +6,11 @@ import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -18,15 +20,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
@@ -44,7 +42,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -68,6 +65,7 @@ import app.lockon.ui.components.HoverTooltip
 import app.lockon.ui.components.isTwilight
 import app.lockon.ui.components.LineIcons
 import app.lockon.ui.components.LocalNavClearance
+import app.lockon.ui.components.aboveNavigation
 import app.lockon.ui.components.LocalTopBand
 import app.lockon.ui.components.Motion
 import app.lockon.ui.components.motion
@@ -119,7 +117,12 @@ fun MatchLogPanel(
     // On a phone everything sits on solid panels, and logging stays above the bar under the thumb.
     val phone = LocalTopBand.current.height == 0.dp
     // A short phone gets a slimmer record, so more games fit above the logger.
-    var short by remember { mutableStateOf(false) }
+    BoxWithConstraints(modifier) {
+    val short = phone && maxHeight < 600.dp
+    val split = short && maxWidth >= 600.dp && maxHeight < 440.dp
+    val formWidth = if (split) (maxWidth - 16.dp) / 2 else maxWidth - 32.dp
+    val stackOpponent = phone && formWidth < 200.dp + 76.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale
+    val pinned = phone && (split || maxHeight - LocalNavClearance.current >= 300.dp)
     val gap = if (phone) 12.dp else 0.dp
     // A game that wasn't here a moment ago, logged or just edited, is scrolled to and lit for a moment,
     // so it's plain that the tap took.
@@ -134,7 +137,7 @@ fun MatchLogPanel(
         if (added != null) {
             fresh = added.id
             // The newest game sits just under the Games header, so it's in view whenever the header is.
-            val header = (if (phone) 1 else 2) + (if (stats.byOpponent.isEmpty()) 0 else 1)
+            val header = (if (pinned) 1 else 2) + (if (stats.byOpponent.isEmpty()) 0 else 1)
             val shown = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == header }
             if (shown == null || shown.offset < 0 || shown.offset + shown.size + 60 > listState.layoutInfo.viewportEndOffset) listState.animateScrollToItem(header)
             delay(1500)
@@ -143,8 +146,10 @@ fun MatchLogPanel(
     }
     val logPanel = @Composable { panelModifier: Modifier ->
         val form: @Composable ColumnScope.() -> Unit = {
+            if (stackOpponent) PillTextField(opponent, { opponent = it }, "Opponent", Modifier.fillMaxWidth())
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (phone) 4.dp else 8.dp)) {
-                PillTextField(opponent, { opponent = it }, "Opponent", Modifier.weight(1f))
+                if (stackOpponent) Text("Went", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                else PillTextField(opponent, { opponent = it }, "Opponent", Modifier.weight(1f))
                 TurnChoice(turn) { turn = it }
                 // Lit while a note is open or written, so a note waiting to be logged isn't missed. Icon only, named by its tooltip (I5).
                 HoverTooltip("Add note") {
@@ -183,14 +188,16 @@ fun MatchLogPanel(
         else Column(panelModifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), content = form)
     }
     val fill = panelFill()
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    Column(modifier.onSizeChanged { short = phone && with(density) { it.height.toDp() } < 600.dp }) {
+    Row(Modifier.fillMaxSize().then(if (phone) Modifier.aboveNavigation() else Modifier)) {
+    Column(Modifier.weight(1f).fillMaxHeight()) {
     Box(Modifier.weight(1f).fillMaxWidth()) {
     LazyColumn(
         Modifier.fillMaxSize(), listState,
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = if (phone) 8.dp else 16.dp, bottom = if (phone) 8.dp else 24.dp + LocalNavClearance.current),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = if (phone) 8.dp else 16.dp, bottom = if (phone) 4.dp else 24.dp),
         verticalArrangement = Arrangement.spacedBy(if (phone) 0.dp else 12.dp),
     ) {
+        // A fixed form would leave only a sliver of the history in landscape.
+        if (phone && !pinned) item(key = "log") { logPanel(Modifier.padding(bottom = gap)) }
         item(key = "record") {
             val record = @Composable {
                 val overall = stats.overall
@@ -286,10 +293,10 @@ fun MatchLogPanel(
     }
     VerticalScrollBar(listState, Modifier.align(Alignment.TopEnd))
     }
-    // Above the nav bar, and above the keyboard while it's open: the window itself doesn't shrink for it.
-    val aboveBar = WindowInsets(bottom = LocalNavClearance.current + 4.dp)
-    val aboveKeyboard = WindowInsets.ime.add(WindowInsets(bottom = 8.dp))
-    if (phone) logPanel(Modifier.windowInsetsPadding(aboveBar.union(aboveKeyboard)).padding(start = 16.dp, end = 16.dp, top = 8.dp))
+    if (pinned && !split) logPanel(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).verticalScroll(rememberScrollState()))
+    }
+    if (split) logPanel(Modifier.weight(1f).align(Alignment.Bottom).padding(end = 16.dp, top = 8.dp).verticalScroll(rememberScrollState()))
+    }
     }
     editing?.let { match ->
         EditMatchDialog(

@@ -4,7 +4,7 @@ import app.lockon.ui.components.LineIcons
 import app.lockon.ui.components.rememberArrival
 import app.lockon.ui.components.arrive
 import app.lockon.ui.components.onDialogStage
-import app.lockon.ui.components.LocalNavClearance
+import app.lockon.ui.components.aboveNavigation
 import app.lockon.io.ExportOrder
 import app.lockon.platform.encodeShareQr
 import app.lockon.sync.QrMatrix
@@ -352,21 +352,24 @@ private fun DeckExport(
                     label = { Text("Full size") }, leadingIcon = { Icon(LineIcons.Expand, null, Modifier.size(16.dp)) })
             }
             // Switching formats slides the preview the way the switch's pill went.
-            SlidingPages(tab, Modifier.weight(1f).fillMaxWidth()) { page ->
-                val glassPane = Modifier.fillMaxSize().glass(LockOnShapes.tile)
-                if (page == 0 && plainText) listText(glassPane)
-                else if (page == 0) DeckListPreview(deck, cards, order, glassPane)
-                else if (page == 2) QrPage(qr, glassPane)
-                else BoxWithConstraints(glassPane.clip(LockOnShapes.tile)) {
-                    // Center a short image and let a tall one scroll from its first row.
-                    val viewport = maxHeight
-                    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = viewport),
-                        contentAlignment = Alignment.Center) {
-                        CaptureAtFixedWidth(layer, Modifier.viewSource(viewSource).holdToView { viewing = true }) {
-                            DeckImage(deck, cards, ruleset, order, qr)
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                SlidingPages(tab, Modifier.fillMaxSize()) { page ->
+                    val glassPane = Modifier.fillMaxSize().glass(LockOnShapes.tile)
+                    if (page == 0 && plainText) listText(glassPane)
+                    else if (page == 0) DeckListPreview(deck, cards, order, glassPane)
+                    else if (page == 2) QrPage(qr, glassPane)
+                    else BoxWithConstraints(glassPane.clip(LockOnShapes.tile)) {
+                        // Center a short image and let a tall one scroll from its first row.
+                        val viewport = maxHeight
+                        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = viewport),
+                            contentAlignment = Alignment.Center) {
+                            CaptureAtFixedWidth(layer, Modifier.viewSource(viewSource).holdToView { viewing = true }) {
+                                DeckImage(deck, cards, ruleset, order, qr)
+                            }
                         }
                     }
                 }
+                GameToastHost(toasts, Modifier.align(Alignment.BottomCenter))
             }
             buttons(true)
         }
@@ -375,8 +378,7 @@ private fun DeckExport(
     // A page of the editor: the deck's name is in the banner above, so it starts at the tabs.
     if (onDismiss == null) {
         BoxWithConstraints(modifier) {
-            phone(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp + LocalNavClearance.current))
-            GameToastHost(toasts, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp + LocalNavClearance.current))
+            phone(Modifier.fillMaxSize().aboveNavigation().padding(start = 16.dp, end = 16.dp, top = 12.dp))
             // Over the whole window, so the deck's banner and the editor's bar don't sit on it.
             ZoomView(viewing, viewSource, onClose = { viewing = false }, overWindow = true) { DeckImage(deck, cards, ruleset, order, qr) }
         }
@@ -469,7 +471,7 @@ private fun DeckExport(
                     }
                 }
             }
-            GameToastHost(toasts, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
+            if (wide) GameToastHost(toasts, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
             ZoomView(viewing, viewSource, onClose = { viewing = false }) { DeckImage(deck, cards, ruleset, order, qr) }
         }
     }

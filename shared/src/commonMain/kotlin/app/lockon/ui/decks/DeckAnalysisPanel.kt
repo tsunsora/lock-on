@@ -80,7 +80,8 @@ fun DeckAnalysisPanel(deck: DeckSnapshot, cards: Map<String, Card>, legality: De
         } }
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StatTile("Burst", stats.burstCount, Modifier.weight(1f).fillMaxHeight())
-            StatTile("Blockers", stats.blockerCount, Modifier.weight(1f).fillMaxHeight())
+            val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f
+            StatTile("Blockers", stats.blockerCount, Modifier.weight(if (largeText) 1.3f else 1f).fillMaxHeight())
             StatTile("Links", stats.linkPairs.size, Modifier.weight(1f).fillMaxHeight(),
                 expanded = showLinks, onClick = if (stats.linkPairs.isEmpty()) null else ({ showLinks = !showLinks }))
         }

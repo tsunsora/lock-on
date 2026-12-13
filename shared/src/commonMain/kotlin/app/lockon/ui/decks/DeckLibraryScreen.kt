@@ -322,7 +322,7 @@ fun DeckLibraryScreen(container: AppContainer, state: AppState, files: FileBridg
                                             }
                                         }
                                     }
-                                    ViewToggle(gallery, { if (wide) wideGallery = it else narrowGallery = it }, tall = true)
+                                    ViewToggle(gallery, { if (wide) wideGallery = it else narrowGallery = it })
                                     if (wide) GameButton("New deck", onClick = { dialog = LibraryDialog.New }, icon = LineIcons.Plus, compact = true)
                                 }
                             }
@@ -811,7 +811,7 @@ private fun DeckRow(
     val record = remember(deck.snapshot.matches) { MatchStats.tally(deck.snapshot.matches) }
     val shape = LockOnShapes.tile
     val phoneRow = compact && !desktopControls
-    val size = if (desktopControls) 32.dp else 44.dp
+    val size = if (desktopControls) 32.dp else ControlSize
     val tile = modifier.fillMaxWidth().selectionEdge(shape, scheme.primary, hovered).clip(shape)
         .background(panel).border(HairlineWidth, glassColors().line, shape)
         .clickable(interactionSource = press, indication = pressWash(shape, hover = false), onClick = onOpen)

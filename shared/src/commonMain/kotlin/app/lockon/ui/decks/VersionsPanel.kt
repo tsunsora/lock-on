@@ -43,7 +43,7 @@ import app.lockon.ui.components.GameButton
 import app.lockon.ui.components.GameButtonStyle
 import app.lockon.ui.components.glassColors
 import app.lockon.ui.components.LineIcons
-import app.lockon.ui.components.LocalNavClearance
+import app.lockon.ui.components.actionFooter
 import app.lockon.ui.components.LocalTopBand
 import app.lockon.ui.components.motion
 import app.lockon.ui.components.panelFill
@@ -82,7 +82,7 @@ fun VersionsPanel(
     var showAll by remember { mutableStateOf(false) }
     Column(modifier) {
     Box(Modifier.weight(1f).fillMaxWidth()) {
-    LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = if (phone) 8.dp else 16.dp, bottom = if (phone) 8.dp else 16.dp + LocalNavClearance.current),
+    LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = if (phone) 8.dp else 16.dp, bottom = if (phone) 4.dp else 16.dp),
         verticalArrangement = Arrangement.spacedBy(if (phone) 0.dp else 8.dp)) {
         item(key = "now") {
             SoftTile(Modifier.fillMaxWidth(), solid = phone) {
@@ -164,12 +164,7 @@ fun VersionsPanel(
     }
     VerticalScrollBar(listState, Modifier.align(Alignment.TopEnd))
     }
-    if (phone) Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = LocalNavClearance.current + 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        GameButton("Keep as a version", onClick = onKeep, Modifier.weight(1f).heightIn(min = 48.dp))
-    }
+    if (phone) GameButton("Keep as a version", onClick = onKeep, Modifier.actionFooter().heightIn(min = 48.dp))
     }
 }
 

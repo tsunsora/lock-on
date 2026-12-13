@@ -6,6 +6,7 @@ import app.lockon.ui.components.softThumbTone
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import app.lockon.ui.components.SoftTile
 import app.lockon.ui.components.motion
 import androidx.compose.animation.animateColorAsState
@@ -270,7 +271,7 @@ fun SettingsScreen(container: AppContainer, state: AppState, files: FileBridge) 
         val roomy = maxWidth >= 600.dp
         val selection = scheme.primary.copy(alpha = 0.14f).compositeOver(scheme.surfaceContainer)
         val selectionInk = readableInk(scheme.primary, selection)
-        val bottom = 16.dp + LocalNavClearance.current
+        val bottom = (if (wide) 16.dp else 24.dp) + LocalNavClearance.current
         Row(Modifier.fillMaxSize()) {
             if (wide) Column(
                 Modifier.width(218.dp).fillMaxHeight().background(scheme.surfaceContainer)
@@ -293,9 +294,11 @@ fun SettingsScreen(container: AppContainer, state: AppState, files: FileBridge) 
             Column(Modifier.weight(1f)) {
                 if (!wide) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
                     .clip(LockOnShapes.button).background(scheme.surfaceContainer).padding(4.dp)) {
+                    val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.25f
                     categories.forEachIndexed { index, (name, _) ->
                         val selected = current == name
-                        Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(LockOnShapes.inset)
+                        val weight = if (largeText && index == 0) 1.28f else 1f
+                        Box(Modifier.weight(weight).heightIn(min = 48.dp).clip(LockOnShapes.inset)
                             .background(if (selected) selection else Color.Transparent)
                             .selectable(selected, role = Role.Tab) { current = name },
                             contentAlignment = Alignment.Center) {
@@ -307,7 +310,7 @@ fun SettingsScreen(container: AppContainer, state: AppState, files: FileBridge) 
                 key(current) {
                     val scrollState = rememberScrollState()
                     CompositionLocalProvider(LocalRoomyRows provides roomy) {
-                        Box(Modifier.fillMaxSize()) {
+                        Box(Modifier.fillMaxSize().imePadding()) {
                             Box(Modifier.fillMaxSize().verticalScroll(scrollState), contentAlignment = Alignment.TopCenter) {
                                 Column(Modifier.widthIn(max = CONTENT_WIDTH).fillMaxWidth()
                                     .padding(start = 16.dp, end = 16.dp, top = if (wide) 24.dp else 4.dp, bottom = bottom),
@@ -381,6 +384,11 @@ internal fun SettingRow(
     val label = @Composable { labelModifier: Modifier ->
         Column(labelModifier) {
             Text(title, style = MaterialTheme.typography.titleSmall)
+            value?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium.merge(app.lockon.ui.theme.TabularNumbers),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
             detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             RevealValue(note) { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
         }
@@ -397,7 +405,6 @@ internal fun SettingRow(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             label(Modifier.weight(1f))
-            value?.let { Text(it, style = MaterialTheme.typography.bodyMedium.merge(app.lockon.ui.theme.TabularNumbers), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
             control()
         }
     }
@@ -446,7 +453,8 @@ private fun MoreMenuChoice(hidden: Set<EditorMoreItem>, onChange: (EditorMoreIte
                                 .toggleable(shown, role = Role.Checkbox, interactionSource = null, indication = null) { onChange(item, it) },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(item.label, style = MaterialTheme.typography.labelLarge, color = softThumbTone(shown), maxLines = 1)
+                            Text(item.label, Modifier.padding(horizontal = 4.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge,
+                                color = softThumbTone(shown), maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
                     }
                     repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }

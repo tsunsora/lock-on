@@ -18,6 +18,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 
 import androidx.compose.animation.animateColorAsState
@@ -49,6 +52,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -284,6 +288,13 @@ val PillShape: Shape = LockOnShapes.button
 
 enum class GameButtonStyle { PRIMARY, SECONDARY, TINTED, GHOST }
 
+/** Desktop clicks also take focus. Remember how it arrived so leaving a button doesn't light its rim. */
+@Composable
+private fun MutableInteractionSource.showFocusRing(hovered: Boolean): Boolean {
+    val focused by collectIsFocusedAsState()
+    return remember(focused) { focused && !hovered }
+}
+
 /**
  * Primary actions use a solid accent. Secondary and tinted actions use a neutral or accent wash.
  * Ghost actions have a transparent face at rest.
@@ -329,6 +340,7 @@ fun GameButton(
     }
     val fill by animateColorAsState(fillTarget, motion(Motion.SHORT), label = "button-fill")
     val content = readableInk(preferred, fill.compositeOver(scheme.surfaceContainerHighest))
+    val focused = interaction.showFocusRing(hovered)
     val inset = when {
         desktopControls -> if (compact) 16.dp else 20.dp
         compact -> 10.dp
@@ -342,6 +354,7 @@ fun GameButton(
             }
             .clip(shape)
             .background(fill)
+            .then(if (focused) Modifier.border(2.dp, content, shape) else Modifier)
             .hoverable(interaction, enabled)
             .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = inset, vertical = if (desktopControls) 4.dp else 6.dp),
@@ -384,12 +397,15 @@ fun GlassIconButton(
     val disc by animateColorAsState(neutralFill(hovered, pressed), motion(Motion.SHORT), label = "icon-disc")
     val glyph by animateColorAsState(if (hovered && !desktopControls) scheme.primary else scheme.onSurface, motion(Motion.SHORT), label = "icon-tint")
     val small = if (desktopControls) SmallControlShape else RoundedCornerShape(10.dp)
+    val shape = if (compact) small else LockOnShapes.button
+    val focused = interaction.showFocusRing(hovered)
     Box(
         modifier
             .size(if (compact && desktopControls) SmallControlSize else ControlSize)
             .graphicsLayer { scaleX = squish; scaleY = squish }
-            .clip(if (compact) small else LockOnShapes.button)
+            .clip(shape)
             .background(disc)
+            .then(if (focused) Modifier.border(2.dp, glyph, shape) else Modifier)
             .hoverable(interaction)
             .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
@@ -1346,26 +1362,28 @@ fun PillSegmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit,
     // One teal pill slides to the chosen option, so the eye follows the change instead of seeing one
     // pill vanish and another appear.
     val slot by animateFloatAsState(selected.toFloat(), glide(), label = "segment-slide")
-    Box(modifier.height(if (desktopControls) 44.dp else ControlSize).clip(LockOnShapes.button).background(scheme.onSurface.copy(alpha = 0.09f)).padding(4.dp)) {
+    Box(modifier.clip(LockOnShapes.button).background(scheme.onSurface.copy(alpha = 0.09f))) {
         if (selected in options.indices) {
-            Canvas(Modifier.matchParentSize()) {
+            Canvas(Modifier.matchParentSize().padding(4.dp)) {
                 val gap = 4.dp.toPx()
                 val w = (size.width - gap * (options.size - 1)) / options.size
                 drawRoundRect(accent, Offset(slot * (w + gap), 0f), Size(w, size.height), CornerRadius(LockOnShapes.insetRadius.toPx()))
             }
         }
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = if (desktopControls) 44.dp else ControlSize)
+            .height(IntrinsicSize.Min).padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             options.forEachIndexed { i, label ->
                 val isSelected = i == selected
                 val text by animateColorAsState(if (isSelected) onAccent else idle, motion(Motion.MEDIUM), label = "segment-text")
                 Box(
                     Modifier.weight(1f).fillMaxHeight().clip(LockOnShapes.button)
-                        .selectable(isSelected, interactionSource = null, indication = null, role = Role.RadioButton) { onSelect(i) },
+                        .selectable(isSelected, interactionSource = null, indication = null, role = Role.RadioButton) { onSelect(i) }
+                        .padding(horizontal = 4.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         icons?.getOrNull(i)?.let { Icon(it, contentDescription = null, Modifier.size(16.dp), tint = text) }
-                        Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, color = text)
+                        Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis, color = text)
                     }
                 }
             }
@@ -1495,6 +1513,22 @@ class BottomItem(
  * Scrolling lists add it to their bottom padding so their last item can scroll above the bar.
  */
 val LocalNavClearance = compositionLocalOf { 0.dp }
+
+/** Clear the bar (including system gestures) once, then leave space between it and the actions. */
+@Composable
+internal fun Modifier.aboveNavigation(): Modifier {
+    val clearance = LocalNavClearance.current
+    if (clearance == 0.dp) return padding(bottom = 16.dp)
+    return windowInsetsPadding(actionInsets(clearance, WindowInsets.ime))
+}
+
+internal fun actionInsets(clearance: Dp, keyboard: WindowInsets): WindowInsets =
+    WindowInsets(bottom = clearance + 24.dp).union(keyboard.add(WindowInsets(bottom = 12.dp)))
+
+/** The gap above a pinned row stays visible even as the content behind it scrolls. */
+@Composable
+internal fun Modifier.actionFooter(): Modifier =
+    fillMaxWidth().aboveNavigation().padding(start = 16.dp, end = 16.dp, top = 12.dp)
 
 /** Whether a toast is showing, so a floating button near the bottom can rise above it instead of under it. */
 val LocalToastShowing = compositionLocalOf { false }

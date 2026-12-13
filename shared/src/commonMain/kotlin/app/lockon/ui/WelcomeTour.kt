@@ -152,7 +152,7 @@ fun WelcomeTour(container: AppContainer, state: AppState, onDone: () -> Unit) {
         // A short screen (a phone, or a large interface or font size) gets smaller pictures, so the words
         // and buttons keep their room; a narrow one puts the dots on a line of their own.
         val pictureHeight = if (maxHeight < 720.dp) 160.dp else 216.dp
-        val narrow = maxWidth < 480.dp
+        val narrow = maxWidth < 480.dp || !app.lockon.ui.components.desktopControls
         CompositionLocalProvider(LocalPictureHeight provides pictureHeight) {
         // Outside the app's Scaffold, so text would default to black; twilight needs it light.
         WithContentColor(MaterialTheme.colorScheme.onSurface) { Column(
@@ -199,7 +199,7 @@ fun WelcomeTour(container: AppContainer, state: AppState, onDone: () -> Unit) {
             if (narrow) Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
                 StepDots(stop, TourStop.entries.size) { state.tourStop = it }
             }
-            Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 24.dp, top = if (narrow) 0.dp else 12.dp, bottom = if (narrow) 16.dp else 24.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = if (narrow) 16.dp else 24.dp, top = if (narrow) 4.dp else 12.dp, bottom = if (narrow) 16.dp else 24.dp), contentAlignment = Alignment.Center) {
                 app.lockon.ui.components.Reveal(!last, Modifier.align(Alignment.CenterStart), fadeOnly = true) {
                     GameButton("Skip", onClick = onDone, style = GameButtonStyle.GHOST, compact = true)
                 }
@@ -227,7 +227,8 @@ fun WelcomeTour(container: AppContainer, state: AppState, onDone: () -> Unit) {
 /** Where the tour is: a pill for the current stop, dots for the rest. A dot goes straight to its stop. */
 @Composable
 private fun StepDots(current: Int, count: Int, onSelect: (Int) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    val touch = !app.lockon.ui.components.desktopControls
+    Row(Modifier.widthIn(max = if (touch) 288.dp else 168.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         repeat(count) { i ->
             // The pill slides along as the tour moves, rather than jumping from dot to dot.
             val width by animateDpAsState(if (i == current) 24.dp else 8.dp, glide(), label = "step-width")
@@ -235,7 +236,9 @@ private fun StepDots(current: Int, count: Int, onSelect: (Int) -> Unit) {
                 if (i == current) Accent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f), motion(), label = "step-fill",
             )
             Box(
-                Modifier.clip(CircleShape).clickable(onClickLabel = "Go to step ${i + 1}") { onSelect(i) }.padding(horizontal = 4.dp, vertical = 12.dp),
+                Modifier.weight(1f).height(if (touch) 48.dp else 36.dp).clip(CircleShape)
+                    .clickable(onClickLabel = "Go to step ${i + 1}") { onSelect(i) },
+                contentAlignment = Alignment.Center,
             ) { Box(Modifier.size(width = width, height = 8.dp).clip(CircleShape).background(fill)) }
         }
     }

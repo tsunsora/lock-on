@@ -1,5 +1,14 @@
 # Changelog
 
+## 26.12.12 (2026-12-13)
+
+Redraw, Keep and Restart now sit farther above the phone navigation bar. Test and Matches make better use of landscape screens, and larger text has more room across the app.
+
+- Left 24 dp above navigation for the action rows in Test, Matches, Versions, Export, Edit as text and Sync.
+- On short landscape screens, Test shows the hand beside the shields and actions. Matches keeps the form beside the game history.
+- Fixed clipped labels in card filters, Settings and match entry. Side deck controls move below card names on narrow screens.
+- Kept save confirmations clear of action buttons and added space to scroll the last card above Back to top.
+
 ## 26.12.11 (2026-12-12)
 
 Buttons are easier to tap on phones, and labels are easier to read across light, dark and custom themes. Narrow screens now give card filters and match controls more room.
