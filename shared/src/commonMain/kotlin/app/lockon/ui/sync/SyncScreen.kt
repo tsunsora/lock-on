@@ -123,6 +123,8 @@ import app.lockon.ui.components.GameDialog
 import app.lockon.ui.components.GameMenu
 import app.lockon.ui.components.GameMenuItem
 import app.lockon.ui.components.panelFill
+import androidx.compose.ui.graphics.compositeOver
+import app.lockon.ui.theme.readableInk
 import app.lockon.ui.components.LocalNavClearance
 import app.lockon.ui.components.actionFooter
 import app.lockon.ui.components.LocalReduceMotion
@@ -345,7 +347,7 @@ private fun TroubleshootRow(onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = RowGap)) {
         Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(HairlineWidth).background(glassColors().line))
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).heightIn(min = 44.dp).clip(LockOnShapes.button)
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).heightIn(min = maxOf(44.dp, ControlSize)).clip(LockOnShapes.button)
                 .clickable(role = Role.Button, onClick = onClick),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -870,20 +872,22 @@ private fun StatusStrip(status: SyncStatus, modifier: Modifier = Modifier) {
     val message = status.message ?: return
     val scheme = MaterialTheme.colorScheme
     val tone by animateColorAsState(if (status.isError) scheme.error else scheme.primary, motion(), label = "status-tone")
+    val fill = tone.copy(alpha = 0.1f).compositeOver(panelFill())
+    val ink = readableInk(if (status.isError) scheme.error else scheme.onSurface, fill)
     Row(
-        modifier.height(IntrinsicSize.Min).clip(LockOnShapes.tile).background(tone.copy(alpha = 0.1f))
+        modifier.height(IntrinsicSize.Min).clip(LockOnShapes.tile).background(fill)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         when {
-            status.isError -> Icon(LineIcons.Alert, contentDescription = "Error", Modifier.size(16.dp), tint = scheme.error)
+            status.isError -> Icon(LineIcons.Alert, contentDescription = "Error", Modifier.size(16.dp), tint = ink)
             status.working -> ReticleSpinner(size = 16.dp)
             else -> Box(Modifier.size(8.dp).clip(CircleShape).background(tone))
         }
         Text(
             message, style = MaterialTheme.typography.bodySmall,
-            color = if (status.isError) scheme.error else scheme.onSurface, modifier = Modifier.weight(1f, fill = false),
+            color = ink, modifier = Modifier.weight(1f, fill = false),
         )
     }
 }

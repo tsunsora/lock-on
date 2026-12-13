@@ -752,15 +752,15 @@ private fun ZoomFrame(
             Row(
                 controls.fillMaxWidth().align(Alignment.TopCenter)
                     .onSizeChanged { topBar = it.height }
-                    // The image scrolls up under the strip, so it fades to dark behind the hint and button.
-                    .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.7f), Color.Black.copy(alpha = 0f))))
+                    // Keep the hint and close action readable even over the lightest part of the image.
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                     .padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     if (zoom > 1f) "Double-tap to fit" else "Pinch or double-tap to zoom",
-                    style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.7f), modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f),
                 )
                 GlassIconButton(LineIcons.X, "Close full size", onClick = onClose)
             }

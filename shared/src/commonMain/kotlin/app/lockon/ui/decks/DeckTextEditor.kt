@@ -134,8 +134,8 @@ fun DeckTextEditor(
                 app.lockon.ui.components.RevealValue(parsed?.problems?.takeIf { it.isNotEmpty() }) { problems ->
                     Text(
                         if (problems.size == 1) problems.first() else "${problems.first()} (+${problems.size - 1} more)",
-                        style = MaterialTheme.typography.bodySmall, color = scheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth().background(scheme.errorContainer.copy(alpha = 0.4f)).padding(horizontal = 12.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.bodySmall, color = scheme.onErrorContainer, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth().background(scheme.errorContainer).padding(horizontal = 12.dp, vertical = 8.dp),
                     )
                 }
             }

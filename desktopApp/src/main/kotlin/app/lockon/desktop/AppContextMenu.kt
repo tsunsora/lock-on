@@ -186,7 +186,7 @@ private fun MenuRow(label: String, shortcut: String?, onClick: (() -> Unit)?) {
         },
         motion(Motion.SHORT), label = "context-menu-row",
     )
-    val ink = if (enabled) scheme.onSurface else scheme.onSurface.copy(alpha = 0.38f)
+    val ink = if (enabled) scheme.onSurface else app.lockon.ui.components.mutedInk()
     Row(
         Modifier
             .fillMaxWidth()
@@ -201,7 +201,7 @@ private fun MenuRow(label: String, shortcut: String?, onClick: (() -> Unit)?) {
     ) {
         Text(label, color = ink, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (shortcut != null) {
-            Text(shortcut, color = if (enabled) scheme.onSurface.copy(alpha = 0.62f) else ink, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            Text(shortcut, color = if (enabled) scheme.onSurfaceVariant else ink, style = MaterialTheme.typography.labelMedium, maxLines = 1)
         }
     }
 }

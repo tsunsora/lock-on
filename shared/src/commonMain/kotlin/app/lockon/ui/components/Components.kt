@@ -44,8 +44,9 @@ import app.lockon.model.Card
 import app.lockon.sync.QrMatrix
 import app.lockon.ui.theme.LockOnShapes
 import app.lockon.ui.theme.TabularNumbers
-import app.lockon.ui.theme.cardColor
-import app.lockon.ui.theme.onCardColor
+import app.lockon.model.CardColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 
 /** Placeholder card face until artwork is licensed: color band with cost and level. */
 @Composable
@@ -160,12 +161,11 @@ fun SectionHeader(label: String, modifier: Modifier = Modifier, readout: String?
 
 /** Small flat colour dots with initials, so colour is never the only signal (UX rule I4). */
 @Composable
-fun ColorPips(colors: Collection<app.lockon.model.CardColor>, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 18.dp) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        colors.sortedBy { it.ordinal }.forEach { color ->
-            ColorDot(cardColor(color), app.lockon.ui.theme.onCardColor(color), color.label.take(1), size = size,
-                outlined = color == app.lockon.model.CardColor.WHITE)
-        }
+fun ColorPips(colors: Collection<CardColor>, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 18.dp) {
+    val ordered = colors.sortedBy { it.ordinal }
+    Row(modifier.semantics { if (ordered.isNotEmpty()) contentDescription = ordered.joinToString { it.label } },
+        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        ordered.forEach { ColorDot(it, size) }
     }
 }
 

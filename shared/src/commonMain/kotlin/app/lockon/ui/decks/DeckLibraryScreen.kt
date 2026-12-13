@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -508,7 +509,7 @@ private fun FolderRail(
 ) {
     val over = drag.over
     Column(
-        Modifier.width(218.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainer)
+        Modifier.width(if (desktopControls) 218.dp else 254.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainer)
             .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
@@ -549,7 +550,7 @@ private fun FolderRail(
  * A folder in the rail. The selected one is a teal pill, like every other selected pill (UX rule
  * V3); the rest are bare text that tints on hover. The pill's shape alone marks it: no edge bar.
  * A deck held over it lights it the same way, so the drop target reads as the choice.
- * A folder with [onMenu] swaps its count for a menu button while hovered, as sidebars do.
+ * A mouse can reveal the menu on hover. Tablets keep the action visible.
  */
 @Composable
 private fun FolderItem(
@@ -581,12 +582,17 @@ private fun FolderItem(
         Icon(icon, contentDescription = null, Modifier.size(18.dp), tint = ink)
         Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = ink, modifier = Modifier.weight(1f))
+        if (!desktopControls && onMenu != null) {
+            Text("$count", style = MaterialTheme.typography.labelLarge.merge(TabularNumbers), color = quiet)
+        }
         // Fades across rather than swapping under the pointer.
-        FadeSwap(onMenu != null && hovered, contentAlignment = Alignment.CenterEnd) { menu ->
+        FadeSwap(onMenu != null && (hovered || !desktopControls), contentAlignment = Alignment.CenterEnd) { menu ->
             if (menu && onMenu != null) {
+                val target = if (desktopControls) 32.dp else ControlSize
                 Icon(
-                    LineIcons.More, contentDescription = "Folder actions", tint = ink,
-                    modifier = Modifier.size(28.dp).clip(LockOnShapes.button).clickable(onClick = onMenu).padding(4.dp),
+                    LineIcons.More, contentDescription = "Actions for $label", tint = ink,
+                    modifier = Modifier.size(target).clip(LockOnShapes.button).clickable(role = Role.Button, onClick = onMenu)
+                        .padding((target - 20.dp) / 2),
                 )
             } else {
                 Text("$count", style = MaterialTheme.typography.labelLarge.merge(TabularNumbers), color = quiet)
@@ -644,7 +650,7 @@ private fun LibraryTabs(total: Int, legal: Int, selected: FolderFilter, onSelect
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         tabs.forEach { (filter, label, count) ->
             val active = selected == filter
-            Box(Modifier.weight(1f).heightIn(min = 44.dp)
+            Box(Modifier.weight(1f).heightIn(min = if (desktopControls) 44.dp else ControlSize)
                 .selectable(active, role = Role.Tab) { onSelect(filter) }, contentAlignment = Alignment.Center) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(label, style = MaterialTheme.typography.labelLarge, color = if (active) scheme.primary else scheme.onSurfaceVariant)
@@ -786,6 +792,7 @@ private fun MoveToFolderDialog(current: String?, folders: List<String>, onDismis
     )
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun DeckRow(
     modifier: Modifier,
@@ -851,13 +858,17 @@ private fun DeckRow(
                 record = if (phoneRow) null else record.winRate?.let { record.score to "$it%" },
             )
             if (phoneRow) {
-                Row(Modifier.fillMaxWidth().padding(top = 4.dp, end = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { ColorPips(colors, size = 17.dp) }
-                    record.winRate?.let {
-                        Icon(LineIcons.Trophy, null, Modifier.size(14.dp), tint = scheme.onSurfaceVariant)
-                        Text("${record.score} · $it%", style = MaterialTheme.typography.labelMedium.merge(TabularNumbers),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, color = scheme.onSurfaceVariant)
+                // Keep the colour initials together even when a long record needs its own line.
+                FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp, end = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ColorPips(colors, Modifier.align(Alignment.CenterVertically).padding(end = 5.dp), size = 17.dp)
+                    record.winRate?.let { rate ->
+                        Row(Modifier.align(Alignment.CenterVertically), horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Icon(LineIcons.Trophy, null, Modifier.size(14.dp), tint = scheme.onSurfaceVariant)
+                            Text("${record.score} · $rate%", style = MaterialTheme.typography.labelMedium.merge(TabularNumbers),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, color = scheme.onSurfaceVariant)
+                        }
                     }
                 }
             }

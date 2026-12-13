@@ -7,7 +7,8 @@ import androidx.compose.ui.graphics.luminance
 import app.lockon.ui.theme.Oklch
 import app.lockon.ui.theme.contrast
 import app.lockon.ui.theme.cardColor
-import app.lockon.ui.theme.onCardColor
+import app.lockon.ui.theme.CardMarkInk
+import app.lockon.ui.theme.cardMarkFill
 import app.lockon.ui.theme.readableInk
 import app.lockon.model.CardColor
 import app.lockon.data.ColorStyle
@@ -83,8 +84,13 @@ class SystemColorsTest {
 
     @Test
     fun cardLettersAreReadableOnEverySuit() {
+        assertEquals(Color.Black, CardMarkInk)
         for (color in CardColor.entries + null) {
-            assertTrue(contrast(onCardColor(color), cardColor(color)) >= 4.5f, "$color badge")
+            assertEquals(cardColor(color), cardMarkFill(color, 1f))
+            for (step in 0..20) {
+                val face = cardMarkFill(color, step / 20f)
+                assertTrue(contrast(CardMarkInk, face) >= 4.5f, "$color badge at step $step")
+            }
         }
     }
 

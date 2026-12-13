@@ -313,6 +313,68 @@ class ScreenshotTest {
         runBlocking { container.settings.setDeckAsCards(false) }
     }
 
+    /** The bundled list has no purple cards. Exercise all five initials on the real screens. */
+    @Test fun renderCardColors() {
+        val previous = app.lockon.ui.components.previewPhoneControls
+        val cards = container.catalog.cards.value.values.toList()
+        val purple = cards.filter { app.lockon.model.CardColor.RED in it.colors }.map {
+            it.copy(cardNumber = "P-${it.cardNumber}", colors = listOf(app.lockon.model.CardColor.PURPLE))
+        }
+        val id = runBlocking {
+            container.catalog.install(CatalogFile(catalogId = "colors", version = 1, name = "Colors",
+                cards = cards + purple, printings = emptyList()), CatalogOrigin.FILE, null)
+            container.decks.create(DeckSnapshot(name = "Red Green", entries = listOf(DeckEntry("SMP-008", 2), DeckEntry("SMP-015", 2))))
+            container.decks.create(DeckSnapshot(name = "Blue White", entries = listOf(DeckEntry("SMP-003", 4), DeckEntry("SMP-017", 3))))
+            val entries = container.decks.currentSnapshot(deckId)!!.entries.map { entry ->
+                if (purple.any { it.cardNumber == "P-${entry.cardNumber}" }) entry.copy(cardNumber = "P-${entry.cardNumber}") else entry
+            }
+            container.settings.setSystemColors(false)
+            container.settings.setThemeColor(0x0078D4)
+            container.decks.create(DeckSnapshot(name = "Blue Purple", entries = entries))
+        }
+        try {
+            for (look in listOf("black", "day", "night")) {
+                val dark = look != "day"
+                runBlocking { container.settings.setPureBlack(look == "black") }
+                app.lockon.ui.components.previewPhoneControls = true
+                shoot("color-$look-library", 576, 1176, dark) { select(Tab.DECKS) }
+                shoot("color-$look-cards", 576, 1176, dark) { select(Tab.CARDS) }
+                shoot("color-$look-editor", 576, 1176, dark, scrollAt = Offset(270f, 630f)) { open(Screen.DeckEditor(id)) }
+                shoot("color-$look-filters", 480, 1080, dark, taps = listOf(Offset(425f, 191f)), fontScale = 1.15f) {
+                    open(Screen.DeckEditor(id, startTab = 1))
+                }
+                app.lockon.ui.components.previewPhoneControls = false
+                shoot("color-$look-desktop", 1800, 1170, dark) { open(Screen.DeckEditor(id)) }
+            }
+            runBlocking {
+                val matches = container.decks.currentSnapshot(deckId)!!.matches
+                val entries = listOf("SMP-001", "SMP-015", "SMP-008", "SMP-017", "P-SMP-008").map { DeckEntry(it, 1) }
+                container.decks.create(DeckSnapshot(name = "All colors", entries = entries, matches = matches))
+            }
+            app.lockon.ui.components.previewPhoneControls = true
+            shoot("color-all-large", 480, 960, fontScale = 1.5f) { select(Tab.DECKS) }
+        } finally {
+            app.lockon.ui.components.previewPhoneControls = previous
+        }
+    }
+
+    @Test fun renderTouchMenus() {
+        val previous = app.lockon.ui.components.previewPhoneControls
+        app.lockon.ui.components.previewPhoneControls = true
+        try {
+            shoot("touch-folders", 1536, 1152) { select(Tab.DECKS) }
+            shoot("touch-settings", 1536, 1152, dark = false) { select(Tab.SETTINGS) }
+            shoot("touch-cards", 1536, 1152) { select(Tab.CARDS) }
+            for (dark in listOf(false, true)) {
+                val look = if (dark) "night" else "day"
+                client.status.value = SyncStatus(message = "Could not reach the desktop. Check that Lock On is open on it.", isError = true)
+                shoot("touch-$look-sync", 576, 1176, dark, controller = client) { select(Tab.SYNC) }
+            }
+        } finally {
+            app.lockon.ui.components.previewPhoneControls = previous
+        }
+    }
+
     @Test fun renderSpacingAudit() {
         val previous = app.lockon.ui.components.previewPhoneControls
         app.lockon.ui.components.previewPhoneControls = true

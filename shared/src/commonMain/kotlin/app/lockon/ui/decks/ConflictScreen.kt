@@ -1,6 +1,4 @@
 package app.lockon.ui.decks
-import app.lockon.ui.theme.onCardColor
-import app.lockon.ui.theme.cardColor
 import app.lockon.ui.theme.TabularNumbers
 import app.lockon.ui.theme.LockOnShapes
 import app.lockon.ui.sync.DeviceGlyph
@@ -175,7 +173,7 @@ fun VersionCard(
                         Modifier.fillMaxWidth().clip(LockOnShapes.button).background(scheme.onSurface.copy(alpha = 0.04f)).padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        CostOrb(card?.cost, cardColor(card?.colors?.firstOrNull()), onCardColor(card?.colors?.firstOrNull()), size = 24.dp)
+                        CostOrb(card?.cost, card?.colors?.firstOrNull(), size = 24.dp)
                         Text(card?.name ?: number, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (section == DeckSection.SIDE) Text("Side", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
                         Text(

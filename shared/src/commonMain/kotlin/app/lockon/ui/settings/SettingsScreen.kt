@@ -282,7 +282,7 @@ fun SettingsScreen(container: AppContainer, state: AppState, files: FileBridge) 
                 categories.forEach { (name, icon) ->
                     val selected = current == name
                     val ink = if (selected) selectionInk else scheme.onSurface
-                    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(LockOnShapes.button)
+                    Row(Modifier.fillMaxWidth().heightIn(min = if (app.lockon.ui.components.desktopControls) 44.dp else 48.dp).clip(LockOnShapes.button)
                         .background(if (selected) selection else Color.Transparent)
                         .selectable(selected, role = Role.Tab) { current = name }.padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

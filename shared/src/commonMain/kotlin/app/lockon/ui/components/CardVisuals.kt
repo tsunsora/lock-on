@@ -100,7 +100,6 @@ import app.lockon.ui.theme.LockOnShapes
 import app.lockon.ui.theme.TabularNumbers
 import app.lockon.ui.theme.cardColor
 import app.lockon.ui.theme.readableInk
-import app.lockon.ui.theme.onCardColor
 
 /** Physical cards are 63 × 88 mm with corners about 5% of their width (UX rule V4: never crop a card). */
 const val CARD_ASPECT = 63f / 88f
@@ -483,7 +482,6 @@ fun DeckStrip(
     controls: @Composable () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val color = cardColor(card?.colors?.firstOrNull())
     val interaction = remember { MutableInteractionSource() }
     val hover = remember { HoverState() }
     val hovered = hover.hovered
@@ -502,8 +500,7 @@ fun DeckStrip(
         Row(Modifier.fillMaxWidth().heightIn(min = if (compact) 48.dp else 56.dp)
             .padding(start = 8.dp, end = inset, top = inset, bottom = if (stackControls) 0.dp else inset),
             verticalAlignment = Alignment.CenterVertically) {
-            val lead = card?.colors?.firstOrNull()
-            CostOrb(card?.cost, color, onCardColor(lead), size = if (compact) 28.dp else 32.dp, outlined = lead == app.lockon.model.CardColor.WHITE)
+            CostOrb(card?.cost, card?.colors?.firstOrNull(), size = if (compact) 28.dp else 32.dp)
             Spacer(Modifier.width(8.dp))
             // Aimed at the art box in the upper half of the card.
             if (showThumbnail) {

@@ -27,6 +27,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import app.lockon.ui.theme.readableInk
 import androidx.compose.ui.unit.dp
 import app.lockon.ui.theme.LockOnShapes
 import androidx.compose.animation.AnimatedContent
@@ -54,10 +56,11 @@ import androidx.compose.ui.graphics.Brush
 @Composable
 fun StateTag(legal: Boolean, review: Boolean = false, modifier: Modifier = Modifier, label: String? = null, icon: Boolean = true, checkShown: () -> Float = { 1f }) {
     val scheme = MaterialTheme.colorScheme
-    val ink = if (review) scheme.error else scheme.onSurface
+    val wash = if (review) scheme.error.copy(alpha = 0.1f) else scheme.onSurface.copy(alpha = 0.06f)
+    val ink = readableInk(if (review) scheme.error else scheme.onSurface, wash.compositeOver(panelFill()))
     val shape = RoundedCornerShape(8.dp)
     Row(
-        modifier.clip(shape).background(if (review) scheme.error.copy(alpha = 0.1f) else scheme.onSurface.copy(alpha = 0.06f)).border(1.dp, if (review) scheme.error else scheme.onSurface.copy(alpha = 0.16f), shape).padding(horizontal = 8.dp, vertical = 4.dp),
+        modifier.clip(shape).background(wash).border(1.dp, if (review) scheme.error else scheme.onSurface.copy(alpha = 0.16f), shape).padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (icon && review) Icon(LineIcons.Info, contentDescription = null, Modifier.size(14.dp), tint = ink)
@@ -144,7 +147,7 @@ fun LegalStamp(legal: Boolean, modifier: Modifier = Modifier) {
 fun DeckStatusLine(legal: Boolean, modifier: Modifier = Modifier, review: Boolean = false, over: Int = 0, extras: List<String> = emptyList()) {
     val scheme = MaterialTheme.colorScheme
     val problem = review || over > 0
-    val ink = when { problem -> scheme.error; legal -> scheme.primary; else -> scheme.onSurfaceVariant }
+    val ink = readableInk(when { problem -> scheme.error; legal -> scheme.primary; else -> scheme.onSurfaceVariant }, panelFill())
     val style = MaterialTheme.typography.labelMedium
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         if (legal && !problem) Icon(LineIcons.Check, contentDescription = null, Modifier.size(14.dp), tint = ink)

@@ -1,5 +1,14 @@
 # Changelog
 
+## 26.12.13 (2026-12-13)
+
+All five card colors now use black initials, including the P on purple badges. Filters keep the lettering black when a color is dimmed, and tablet users can open folder actions with a tap.
+
+- Lightened purple for better contrast and kept large, two-digit costs inside their circles.
+- Kept deck colors together on narrow screens by moving long match records to a separate line.
+- Improved contrast for deck status, match results, sync and text editor errors, desktop menus and viewer controls.
+- Made folder actions visible without hovering and enlarged touch targets on tablets.
+
 ## 26.12.12 (2026-12-13)
 
 Redraw, Keep and Restart now sit farther above the phone navigation bar. Test and Matches make better use of landscape screens, and larger text has more room across the app.

@@ -147,6 +147,7 @@ import app.lockon.ui.components.EmptyState
 import app.lockon.ui.components.Panel
 import app.lockon.ui.theme.LockOnShapes
 import app.lockon.ui.theme.readableInk
+import app.lockon.ui.components.neutralFill
 import androidx.compose.ui.graphics.Brush
 import app.lockon.ui.components.CardArtwork
 import app.lockon.ui.components.DeckStrip
@@ -947,7 +948,8 @@ private fun DeckList(
                     // A card at its copy limit in the deck has no room for another, so To deck rests.
                     val room = copyLimit(card, ruleset)?.let { deck.quantityOf(card.cardNumber, DeckSection.playedIn(card)) < it } ?: true
                     if (LocalTopBand.current.height == 0.dp) PlainIconButton(onClick = { onMoveToDeck(card) }, enabled = room) {
-                        Icon(LineIcons.Chevu, contentDescription = "Move one ${card.name} to the deck", tint = if (room) Accent else Accent.copy(alpha = 0.38f))
+                        val arrow = if (room) Accent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                        Icon(LineIcons.Chevu, contentDescription = "Move one ${card.name} to the deck", tint = readableInk(arrow, neutralFill(), 3f))
                     }
                     else GameButton("To deck", onClick = { onMoveToDeck(card) }, style = GameButtonStyle.GHOST, compact = true, enabled = room)
                     PlateStepper(entry.quantity, card.name, onMinus = { onSideChange(card, -1) }, onPlus = { onSideChange(card, 1) })

@@ -42,6 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import app.lockon.ui.theme.readableInk
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -370,7 +372,7 @@ private fun winTone(): Color = if (isTwilight()) WinSlateTwilight else ChartSlat
 
 /** Draws in a record's bar: a step quieter than wins. */
 @Composable
-private fun drawTone(): Color = if (isTwilight()) ChartSlateTwilight else ChartSlate.copy(alpha = 0.5f)
+private fun drawTone(): Color = readableInk(if (isTwilight()) ChartSlateTwilight else ChartSlate.copy(alpha = 0.5f), panelFill(), 3f)
 
 /** Fixed slots keep a short history from looking like a full run of ten games. */
 @Composable
@@ -391,9 +393,10 @@ private fun RecentGames(games: List<MatchRecord>) {
                     MatchResult.DRAW -> "D" to scheme.onSurfaceVariant
                     null -> "" to scheme.onSurface
                 }
+                val fill = ink.copy(alpha = if (letter.isEmpty()) 0.05f else 0.18f).compositeOver(panelFill())
                 Box(Modifier.weight(1f).heightIn(min = 28.dp).clip(RoundedCornerShape(6.dp))
-                    .background(ink.copy(alpha = if (letter.isEmpty()) 0.05f else 0.18f)), contentAlignment = Alignment.Center) {
-                    Text(letter, style = MaterialTheme.typography.labelLarge, color = ink)
+                    .background(fill), contentAlignment = Alignment.Center) {
+                    Text(letter, style = MaterialTheme.typography.labelLarge, color = readableInk(ink, fill))
                 }
             }
         }

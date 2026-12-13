@@ -51,9 +51,7 @@ import app.lockon.ui.components.rememberPrefetchingListState
 import app.lockon.ui.components.SectionHeader
 import app.lockon.ui.components.SoftTile
 import app.lockon.ui.components.VerticalScrollBar
-import app.lockon.ui.theme.cardColor
 import app.lockon.ui.theme.LockOnShapes
-import app.lockon.ui.theme.onCardColor
 import app.lockon.ui.theme.TabularNumbers
 
 /**
@@ -207,7 +205,7 @@ private fun Compared(version: DeckVersion, current: DeckSnapshot, cards: Map<Str
                 Modifier.fillMaxWidth().clip(LockOnShapes.button).border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), LockOnShapes.button).padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                CostOrb(card?.cost, cardColor(card?.colors?.firstOrNull()), onCardColor(card?.colors?.firstOrNull()), size = 24.dp)
+                CostOrb(card?.cost, card?.colors?.firstOrNull(), size = 24.dp)
                 Text(card?.name ?: change.cardNumber, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                 if (change.section == DeckSection.SIDE) Text("Side", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(if (by > 0) "+$by" else "−${-by}", style = MaterialTheme.typography.labelLarge.merge(TabularNumbers), color = if (by > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)

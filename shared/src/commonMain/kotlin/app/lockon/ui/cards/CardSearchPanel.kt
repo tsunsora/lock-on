@@ -99,6 +99,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import app.lockon.model.Card
 import app.lockon.model.CardColor
 import app.lockon.model.CardQuery
@@ -110,8 +111,6 @@ import app.lockon.ui.components.StepperTray
 import app.lockon.ui.components.CardRow
 import app.lockon.ui.components.EmptyState
 import app.lockon.ui.theme.TabularNumbers
-import app.lockon.ui.theme.cardColor
-import app.lockon.ui.theme.onCardColor
 import app.lockon.ui.components.ColorOrbToggle
 import app.lockon.ui.components.HoverTooltip
 import app.lockon.ui.components.PillSearchField
@@ -272,6 +271,12 @@ internal fun CardSearchPanel(
         query = query.copy(colors = (query.colors + colorLimit.orEmpty()).toggle(color))
         deckColorsOnly = false
     }
+    @Composable
+    fun ColorFilter(color: CardColor, target: Dp) {
+        ColorOrbToggle(color, selected = color in query.colors || colorLimit?.contains(color) == true,
+            target = target, dimmed = query.colors.isNotEmpty() || colorLimit != null) { pressColor(color) }
+    }
+
     // Turning it on takes the picks back, or a colour picked away earlier would stay lit but show no cards.
     fun toggleDeckColors() {
         if (!deckColorsOnly) query = query.copy(colors = emptySet())
@@ -329,10 +334,7 @@ internal fun CardSearchPanel(
             ) {
                 CardColor.entries.forEach { color ->
                     Box(Modifier.align(Alignment.CenterVertically)) {
-                        ColorOrbToggle(color.label, cardColor(color), onCardColor(color), color in query.colors || (colorLimit != null && color in colorLimit),
-                            target = 36.dp, outlined = color == CardColor.WHITE, dimmed = query.colors.isNotEmpty() || colorLimit != null) {
-                            pressColor(color)
-                        }
+                        ColorFilter(color, if (app.lockon.ui.components.desktopControls) 36.dp else ControlSize)
                     }
                 }
                 Box(Modifier.align(Alignment.CenterVertically).padding(horizontal = 8.dp).size(width = 1.dp, height = 24.dp).background(MaterialTheme.colorScheme.outlineVariant))
@@ -392,9 +394,7 @@ internal fun CardSearchPanel(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CardColor.entries.forEach { color ->
-                    ColorOrbToggle(color.label, cardColor(color), onCardColor(color), color in query.colors || (colorLimit != null && color in colorLimit), target = ControlSize, outlined = color == CardColor.WHITE, dimmed = query.colors.isNotEmpty() || colorLimit != null) {
-                        pressColor(color)
-                    }
+                    ColorFilter(color, ControlSize)
                 }
                 Spacer(Modifier.width(4.dp))
                 types.forEach { type ->
@@ -476,10 +476,7 @@ internal fun CardSearchPanel(
             if (deckColors != null) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     CardColor.entries.forEach { color ->
-                        ColorOrbToggle(color.label, cardColor(color), onCardColor(color), color in query.colors || (colorLimit != null && color in colorLimit),
-                            target = ControlSize, outlined = color == CardColor.WHITE, dimmed = query.colors.isNotEmpty() || colorLimit != null) {
-                            pressColor(color)
-                        }
+                        ColorFilter(color, ControlSize)
                     }
                 }
                 // Keep equal-width drag targets. Wrap the strip before long names lose their last letters.

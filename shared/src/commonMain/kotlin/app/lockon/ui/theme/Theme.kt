@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import app.lockon.data.ColorStyle
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.ExperimentalTextApi
@@ -231,18 +232,18 @@ fun LockOnTheme(
 fun LockOnTheme(dark: Boolean, look: ThemeLook, content: @Composable () -> Unit) =
     LockOnTheme(dark, look.seed, look.style, look.pureBlack, look.custom, content)
 
-/** Accent for a card color, readable on both themes as a badge background with [onCardColor] text. */
+/** Card identity colours stay the same across the app and in exported decks. */
 fun cardColor(color: CardColor?): Color = when (color) {
     CardColor.BLUE -> Color(0xFF3B7BE8)
     CardColor.GREEN -> Color(0xFF2E9E5B)
     CardColor.RED -> Color(0xFFD9443B)
     CardColor.WHITE -> Color(0xFFD9DDE6)
-    CardColor.PURPLE -> Color(0xFF8E5BD6)
+    CardColor.PURPLE -> Color(0xFFA36DEE)
     null -> Color(0xFF7A8296)
 }
 
-fun onCardColor(color: CardColor?): Color = when (color) {
-    CardColor.WHITE -> Color(0xFF1A1F2B)
-    CardColor.PURPLE -> Color.White
-    else -> Color.Black
-}
+/** Keep every initial and cost black. Muting a filter changes saturation without darkening it against the page. */
+internal val CardMarkInk = Color.Black
+internal fun cardMarkFill(color: CardColor?, emphasis: Float): Color =
+    if (emphasis >= 1f) cardColor(color)
+    else cardColor(color).copy(alpha = emphasis.coerceAtLeast(0f)).compositeOver(Color(0xFFADB2BD))

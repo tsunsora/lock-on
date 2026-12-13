@@ -8,6 +8,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Box
@@ -80,7 +81,8 @@ fun CardInspectDialog(card: Card, printingId: String?, onDismiss: () -> Unit) {
                     Text(card.name, style = MaterialTheme.typography.titleMedium, color = Color.White.copy(alpha = 0.9f),
                         textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
                 }
-                PlainIconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp), ink = Color.White) {
+                PlainIconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
+                    .background(Color.Black.copy(alpha = 0.58f), CircleShape), ink = Color.White) {
                     Icon(LineIcons.X, contentDescription = "Close", tint = Color.White)
                 }
             }

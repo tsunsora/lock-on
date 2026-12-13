@@ -121,6 +121,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lockon.ui.theme.LockOnShapes
+import app.lockon.model.CardColor
+import app.lockon.ui.theme.CardMarkInk
+import app.lockon.ui.theme.cardMarkFill
 import app.lockon.ui.theme.readableInk
 import app.lockon.ui.theme.LocalTones
 import app.lockon.ui.theme.SuitColors
@@ -628,13 +631,12 @@ fun ProgressGauge(label: String, count: Int, limit: Int, modifier: Modifier = Mo
     }
 }
 
-/** A round cost mark, flat in the card's colour like [ColorDot]; [outlined] keeps a white card's mark visible on a light row. */
+/** Use the same disc for deck rows, versions and conflict comparisons. */
 @Composable
-fun CostOrb(value: Int?, color: Color, onColor: Color, modifier: Modifier = Modifier, size: Dp = 32.dp, outlined: Boolean = false) {
-    val line = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
-    Box(modifier.size(size).clip(CircleShape).background(color).then(if (outlined) Modifier.border(1.dp, line, CircleShape) else Modifier)) {
-        CenteredGlyph(value?.toString() ?: "–", onColor, (size.value * 0.46f).sp)
-    }
+fun CostOrb(value: Int?, color: CardColor?, size: Dp = 32.dp) {
+    CardMark(color, value?.toString() ?: "–", size, 0.46f, Modifier.semantics {
+        contentDescription = if (value == null) "No cost" else "Cost $value"
+    })
 }
 
 /**
@@ -1074,7 +1076,7 @@ private fun PillField(
  * text chips.
  */
 @Composable
-fun ColorOrbToggle(label: String, color: Color, onColor: Color, selected: Boolean, target: Dp = 38.dp, outlined: Boolean = false, dimmed: Boolean = true, onToggle: () -> Unit) {
+fun ColorOrbToggle(color: CardColor, selected: Boolean, target: Dp = 38.dp, dimmed: Boolean = true, onToggle: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val ring = Accent
@@ -1085,12 +1087,10 @@ fun ColorOrbToggle(label: String, color: Color, onColor: Color, selected: Boolea
     Box(
         Modifier.size(target).hoverable(interaction)
             .toggleable(selected, interaction, indication = null, role = Role.Checkbox) { onToggle() }
-            .semantics { contentDescription = label },
+            .semantics { contentDescription = color.label },
         contentAlignment = Alignment.Center,
     ) {
-        // Dim the disc alone so the letter stays legible when other colours are selected.
-        val face = color.copy(alpha = lit).compositeOver(panelFill())
-        ColorDot(face, readableInk(onColor, face), label.take(1), size = if (desktopControls) 24.dp else 28.dp, outlined = outlined)
+        ColorDot(color, size = if (desktopControls) 24.dp else 28.dp, emphasis = lit)
         if (on > 0f) {
             Canvas(Modifier.fillMaxSize()) {
                 // On desktop the ring sits right on the dot's edge; phones keep it a little clear.
@@ -1789,15 +1789,18 @@ fun floatingPillWidth(screen: Dp, widest: Dp = 440.dp): Dp = minOf(screen - 24.d
  * pixel depending on the font size.
  */
 @Composable
-fun CenteredGlyph(text: String, color: Color, fontSize: androidx.compose.ui.unit.TextUnit, modifier: Modifier = Modifier) {
+fun CenteredGlyph(text: String, color: Color, fontSize: androidx.compose.ui.unit.TextUnit, modifier: Modifier = Modifier, fitCircle: Boolean = false) {
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     // One Quicksand glyph, measured by Quicksand's own cap height below, so no tabular sans here.
     val style = MaterialTheme.typography.labelLarge
         .copy(fontSize = fontSize * GlyphLayoutScale, color = color, lineHeight = fontSize * GlyphLayoutScale, letterSpacing = 0.sp, baselineShift = androidx.compose.ui.text.style.BaselineShift.None)
     Canvas(modifier.fillMaxSize()) {
         val layout = measurer.measure(text, style)
-        val em = fontSize.toPx()
-        val down = 1f / GlyphLayoutScale
+        // At large font scales, keep multi-digit costs and wide initials inside the circular edge.
+        val scale = if (fitCircle) minOf(1f, size.width * 0.78f * GlyphLayoutScale / layout.getLineRight(0),
+            size.height * 0.66f / (fontSize.toPx() * 0.70f)) else 1f
+        val em = fontSize.toPx() * scale
+        val down = scale / GlyphLayoutScale
         // Quicksand's capitals and figures stand 0.70 em tall.
         val cap = em * 0.70f
         val bias = text.singleOrNull()?.let { GlyphInkBias[it] } ?: Offset.Zero
@@ -1826,9 +1829,14 @@ private val GlyphInkBias = mapOf(
  * shadow, so several sit quietly beside a deck name. White gets a hairline so it shows on white glass.
  */
 @Composable
-fun ColorDot(color: Color, onColor: Color, letter: String, modifier: Modifier = Modifier, size: Dp = 18.dp, outlined: Boolean = false) {
-    val line = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
-    Box(modifier.size(size).clip(CircleShape).background(color).then(if (outlined) Modifier.border(1.dp, line, CircleShape) else Modifier)) {
-        CenteredGlyph(letter, onColor, (size.value * 0.56f).sp)
+internal fun ColorDot(color: CardColor, size: Dp, emphasis: Float = 1f) {
+    CardMark(color, color.label.take(1), size, 0.56f, Modifier, emphasis)
+}
+
+@Composable
+private fun CardMark(color: CardColor?, text: String, size: Dp, ratio: Float, modifier: Modifier, emphasis: Float = 1f) {
+    val edge = if (color == CardColor.WHITE && !isTwilight()) Modifier.border(1.dp, MaterialTheme.colorScheme.outline, CircleShape) else Modifier
+    Box(modifier.size(size).clip(CircleShape).background(cardMarkFill(color, emphasis)).then(edge)) {
+        CenteredGlyph(text, CardMarkInk, (size.value * ratio).sp, fitCircle = true)
     }
 }
