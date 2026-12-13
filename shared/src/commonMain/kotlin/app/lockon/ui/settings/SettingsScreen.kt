@@ -74,6 +74,8 @@ import app.lockon.ui.components.PillSegmented
 import app.lockon.ui.components.PillSwitch
 import app.lockon.model.CardSort
 import app.lockon.ui.theme.LockOnShapes
+import app.lockon.ui.theme.readableInk
+import androidx.compose.ui.graphics.compositeOver
 import app.lockon.ui.update.AppUpdateSection
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.Canvas
@@ -266,6 +268,8 @@ fun SettingsScreen(container: AppContainer, state: AppState, files: FileBridge) 
         }
         val scheme = MaterialTheme.colorScheme
         val roomy = maxWidth >= 600.dp
+        val selection = scheme.primary.copy(alpha = 0.14f).compositeOver(scheme.surfaceContainer)
+        val selectionInk = readableInk(scheme.primary, selection)
         val bottom = 16.dp + LocalNavClearance.current
         Row(Modifier.fillMaxSize()) {
             if (wide) Column(
@@ -276,9 +280,9 @@ fun SettingsScreen(container: AppContainer, state: AppState, files: FileBridge) 
                 Text("Settings", Modifier.padding(12.dp), style = MaterialTheme.typography.headlineSmall)
                 categories.forEach { (name, icon) ->
                     val selected = current == name
-                    val ink = if (selected) scheme.primary else scheme.onSurface
+                    val ink = if (selected) selectionInk else scheme.onSurface
                     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(LockOnShapes.button)
-                        .background(if (selected) scheme.primary.copy(alpha = 0.14f) else Color.Transparent)
+                        .background(if (selected) selection else Color.Transparent)
                         .selectable(selected, role = Role.Tab) { current = name }.padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(icon, null, Modifier.size(18.dp), tint = ink)
@@ -291,12 +295,12 @@ fun SettingsScreen(container: AppContainer, state: AppState, files: FileBridge) 
                     .clip(LockOnShapes.button).background(scheme.surfaceContainer).padding(4.dp)) {
                     categories.forEachIndexed { index, (name, _) ->
                         val selected = current == name
-                        Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(LockOnShapes.inset)
-                            .background(if (selected) scheme.primary.copy(alpha = 0.14f) else Color.Transparent)
+                        Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(LockOnShapes.inset)
+                            .background(if (selected) selection else Color.Transparent)
                             .selectable(selected, role = Role.Tab) { current = name },
                             contentAlignment = Alignment.Center) {
                             Text(listOf("General", "Theme", "Editor", "Data")[index],
-                                style = MaterialTheme.typography.labelLarge, color = if (selected) scheme.primary else scheme.onSurfaceVariant)
+                                style = MaterialTheme.typography.labelLarge, color = if (selected) selectionInk else scheme.onSurfaceVariant)
                         }
                     }
                 }

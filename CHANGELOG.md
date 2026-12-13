@@ -1,5 +1,13 @@
 # Changelog
 
+## 26.12.11 (2026-12-12)
+
+Buttons are easier to tap on phones, and labels are easier to read across light, dark and custom themes. Narrow screens now give card filters and match controls more room.
+
+- Phone buttons and quantity controls now have 48 dp touch targets. Longer button labels can wrap while keeping their icons visible.
+- Card type filters wrap to another row when names would be cut off. The Opponent field has more room beside the turn and note buttons.
+- Improved contrast for selected tabs, menus, card colors, quantity controls and disabled buttons. Fixed hard-to-read Draw, Retry and Pair actions.
+
 ## 26.12.10 (2026-12-12)
 
 The deck editor’s More menu now opens as a single card. Tap Add, Deck or a pinned section once to go straight there while More is open.

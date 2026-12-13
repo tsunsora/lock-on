@@ -133,14 +133,13 @@ fun SampleHandPanel(deck: DeckSnapshot, cards: Map<String, Card>, modifier: Modi
 
     // On a phone the hand and shields share one solid panel; on both, the buttons stay at the bottom under the thumb.
     val phone = LocalTopBand.current.height == 0.dp
-    val tall = if (phone) Modifier.height(ControlSize) else Modifier
     val buttons = @Composable { rowModifier: Modifier ->
         Row(rowModifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             // Until the hand is kept the choice is Keep or Redraw, as the rules go; after that it is Draw.
-            GameButton("Redraw", onClick = { game = game.redraw(); dealId++ }, Modifier.weight(1f).then(tall), style = GameButtonStyle.SECONDARY, enabled = game.canRedraw, icon = if (phone) null else LineIcons.Hand, compact = true)
-            if (!game.shieldsPlaced) GameButton("Keep", onClick = { game = game.keep() }, Modifier.weight(1f).then(tall), compact = true)
-            else GameButton(if (game.canDraw) "Draw" else "Deck empty", onClick = { game = game.draw() }, Modifier.weight(1f).then(tall), enabled = game.canDraw, icon = LineIcons.Draw, compact = true)
-            GameButton("Restart", onClick = { game = SampleHand.deal(deck); revealShields = false; dealId++ }, Modifier.weight(1f).then(tall), style = GameButtonStyle.SECONDARY, icon = if (phone) null else LineIcons.Shuffle, compact = true)
+            GameButton("Redraw", onClick = { game = game.redraw(); dealId++ }, Modifier.weight(1f), style = GameButtonStyle.SECONDARY, enabled = game.canRedraw, icon = if (phone) null else LineIcons.Hand, compact = true)
+            if (!game.shieldsPlaced) GameButton("Keep", onClick = { game = game.keep() }, Modifier.weight(1f), compact = true)
+            else GameButton(if (game.canDraw) "Draw" else "Deck empty", onClick = { game = game.draw() }, Modifier.weight(1f), enabled = game.canDraw, icon = if (phone) null else LineIcons.Draw, compact = true)
+            GameButton("Restart", onClick = { game = SampleHand.deal(deck); revealShields = false; dealId++ }, Modifier.weight(1f), style = GameButtonStyle.SECONDARY, icon = if (phone) null else LineIcons.Shuffle, compact = true)
         }
     }
 
@@ -152,7 +151,7 @@ fun SampleHandPanel(deck: DeckSnapshot, cards: Map<String, Card>, modifier: Modi
     val shieldsAcross = { row: Dp -> (row - GAP * (SampleHand.SHIELDS - 1)) / SampleHand.SHIELDS }
     val shieldWidth = if (phone) shieldsAcross(inner) else minOf(MAX_SHIELD, shieldsAcross(inner))
     // Everything on the page but the fan, so the opening hand and the shields fit without scrolling.
-    val around = (if (phone) PAGE_TOP + 8.dp + panelPad * 2 else PAGE * 2) + HEADER_HEIGHT * 2 + GAP * 2 + 12.dp +
+    val around = (if (phone) PAGE_TOP + 8.dp + panelPad * 2 else PAGE * 2) + HEADER_HEIGHT + ControlSize + GAP * 2 + 12.dp +
         shieldWidth / CARD_ASPECT
     // The opening fan is a card's height, plus its drop toward the ends and its end cards' tilted corners.
     val tilt = if (phone) PHONE_FAN_TILT else FAN_TILT
@@ -185,7 +184,7 @@ fun SampleHandPanel(deck: DeckSnapshot, cards: Map<String, Card>, modifier: Modi
         }
     }
     val shields = @Composable {
-        SectionHeader("Shields", Modifier.height(HEADER_HEIGHT), readout = "${SampleHand.SHIELDS}") {
+        SectionHeader("Shields", Modifier.height(ControlSize), readout = "${SampleHand.SHIELDS}") {
             app.lockon.ui.components.Reveal(revealShields, sideways = true) {
                 Badge("Burst $bursts", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer, Modifier.padding(start = 8.dp))
             }

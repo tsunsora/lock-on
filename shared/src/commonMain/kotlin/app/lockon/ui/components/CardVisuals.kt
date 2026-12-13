@@ -68,13 +68,13 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -99,6 +99,7 @@ import app.lockon.model.Printing
 import app.lockon.ui.theme.LockOnShapes
 import app.lockon.ui.theme.TabularNumbers
 import app.lockon.ui.theme.cardColor
+import app.lockon.ui.theme.readableInk
 import app.lockon.ui.theme.onCardColor
 
 /** Physical cards are 63 × 88 mm with corners about 5% of their width (UX rule V4: never crop a card). */
@@ -312,7 +313,6 @@ fun CardTile(
     onPlus: (() -> Unit)? = null,
     selected: Boolean = false,
     limit: Int? = null,
-    target: Dp = 44.dp,
 ) {
     val press = remember { MutableInteractionSource() }
     val hover = remember { HoverState() }
@@ -342,7 +342,7 @@ fun CardTile(
             }
             CardHoverPreview(card, null, hovered)
         }
-        if (onMinus != null && onPlus != null) CardCountBar(count, card.name, limit, target, onMinus, onPlus)
+        if (onMinus != null && onPlus != null) CardCountBar(count, card.name, limit, onMinus, onPlus)
     }
 }
 
@@ -354,22 +354,24 @@ internal fun hasRoom(count: Int, limit: Int?): Boolean = limit == null || count 
  * limit, where the problem bar names the card and the limit (I3).
  */
 @Composable
-@ReadOnlyComposable
-internal fun countInk(count: Int, limit: Int?): Color = when {
-    limit != null && count > limit -> MaterialTheme.colorScheme.error
-    count > 0 -> MaterialTheme.colorScheme.primary
-    else -> mutedInk()
+private fun countInk(count: Int, limit: Int?, plate: Color): Color {
+    val preferred = when {
+        limit != null && count > limit -> MaterialTheme.colorScheme.error
+        count > 0 -> MaterialTheme.colorScheme.primary
+        else -> mutedInk()
+    }
+    return remember(preferred, plate) { readableInk(preferred, plate) }
 }
 
 /**
  * − count + under a card, the same in the deck and in Add cards on every device (UX rule K3): one plate
  * the height of a control holding one centred number in [countInk]. + is teal, dimming only at the copy
- * limit, and − dims at 0 (S4). [target] is the buttons' hit size on phones (R1), which reaches past the plate.
+ * limit, and − dims at 0 (S4). On phones the hit area reaches past the plate.
  */
 @Composable
-private fun CardCountBar(count: Int, name: String, limit: Int?, target: Dp, onMinus: () -> Unit, onPlus: () -> Unit) {
+private fun CardCountBar(count: Int, name: String, limit: Int?, onMinus: () -> Unit, onPlus: () -> Unit) {
     val haptics = LocalHapticFeedback.current
-    val hit = if (desktopControls) ControlSize else target
+    val hit = ControlSize
     val plate = if (desktopControls) ControlSize else 40.dp
     if (!desktopControls) {
         val scheme = MaterialTheme.colorScheme
@@ -381,31 +383,34 @@ private fun CardCountBar(count: Int, name: String, limit: Int?, target: Dp, onMi
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (count == 0 && hasRoom(count, limit)) {
+            val fill = scheme.primary.copy(alpha = 0.14f).compositeOver(panelFill())
+            val ink = remember(scheme.primary, fill) { readableInk(scheme.primary, fill) }
             Row(Modifier.fillMaxWidth().padding(top = 4.dp).height(hit).clip(LockOnShapes.button)
-                .background(scheme.primary.copy(alpha = 0.14f))
+                .background(fill)
                 .semantics { contentDescription = "Add one $name" }
                 .clickable(role = androidx.compose.ui.semantics.Role.Button) {
                     haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                     onPlus()
                 },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
-                Icon(LineIcons.Plus, null, Modifier.size(17.dp), tint = scheme.primary)
-                Text("Add", style = MaterialTheme.typography.labelLarge, color = scheme.primary, maxLines = 1)
+                Icon(LineIcons.Plus, null, Modifier.size(17.dp), tint = ink)
+                Text("Add", style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
             }
             return
         }
     }
-    val fill = MaterialTheme.colorScheme.onSurface.copy(alpha = if (count > 0) 0.085f else 0.045f)
+    val fill = MaterialTheme.colorScheme.onSurface.copy(alpha = if (count > 0) 0.085f else 0.045f).compositeOver(panelFill())
+    val ink = countInk(count, limit, fill)
     Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(hit), contentAlignment = Alignment.Center) {
         Spacer(Modifier.fillMaxWidth().height(plate).clip(LockOnShapes.button).background(fill))
-        RollingNumber(count, MaterialTheme.typography.titleMedium.merge(TabularNumbers), countInk(count, limit), Modifier.bumpOnIncrease(count))
+        RollingNumber(count, MaterialTheme.typography.titleMedium.merge(TabularNumbers), ink, Modifier.bumpOnIncrease(count))
         Box(Modifier.align(Alignment.CenterStart)) {
-            TileButton("−", "Remove one $name", enabled = count > 0, target = hit) {
+            TileButton("−", "Remove one $name", enabled = count > 0, plate = fill) {
                 haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); onMinus()
             }
         }
         Box(Modifier.align(Alignment.CenterEnd)) {
-            TileButton("+", "Add one $name", enabled = hasRoom(count, limit), target = hit) {
+            TileButton("+", "Add one $name", enabled = hasRoom(count, limit), plate = fill) {
                 haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); onPlus()
             }
         }
@@ -414,19 +419,19 @@ private fun CardCountBar(count: Int, name: String, limit: Int?, target: Dp, onMi
 
 /**
  * A plate's − or +: a drawn glyph, teal for + and full ink for −, in a 32 dp face that takes the neutral
- * wash on hover and press, with a hit area of [target] (48 dp on phones, the control height on desktop).
+ * wash on hover and press, with a hit area of [ControlSize].
  * At zero the minus is dimmed. An available plus has a quiet accent plate.
  * A + at the copy limit ignores taps and dims, so the card visibly can't take another (UX rule S4).
  */
 @Composable
-private fun TileButton(symbol: String, description: String, enabled: Boolean = true, target: Dp = 48.dp, onClick: () -> Unit) {
+private fun TileButton(symbol: String, description: String, enabled: Boolean, plate: Color, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val hover = remember { HoverState() }
     val hovered = hover.hovered && enabled
     val pressed by interaction.collectIsPressedHeld()
     Box(
-        Modifier.size(if (desktopControls) ControlSize else target).semantics { contentDescription = description }
+        Modifier.size(ControlSize).semantics { contentDescription = description }
             .hoverable(interaction).hoverState(hover)
             .clickable(interaction, indication = null, enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -436,11 +441,12 @@ private fun TileButton(symbol: String, description: String, enabled: Boolean = t
             enabled && symbol == "+" -> scheme.primary.copy(alpha = 0.14f)
             else -> Color.Transparent
         }
-        val ink = when {
+        val preferred = when {
             !enabled -> scheme.onSurface.copy(alpha = 0.38f)
             symbol == "+" -> scheme.primary
             else -> scheme.onSurface
         }
+        val ink = remember(preferred, wash, plate) { readableInk(preferred, wash.compositeOver(plate), 3f) }
         val glyph = rememberVectorPainter(if (symbol == "+") LineIcons.Plus else LineIcons.Minus)
         // Everything is drawn here, so a plate's two buttons ease their colours with no state of their own
         // at rest. The glyph is drawn too, so it sits in the exact middle of its button; a font's − and + don't.
@@ -940,19 +946,20 @@ private val EffectMarker = Regex("【[^】]*】|<[^>]*>")
 @Composable
 fun PlateStepper(quantity: Int, name: String, onMinus: () -> Unit, onPlus: () -> Unit, limit: Int? = null) {
     val haptics = LocalHapticFeedback.current
+    val plate = neutralFill()
     Row(verticalAlignment = Alignment.CenterVertically) {
-        TileButton("−", "Remove one $name", enabled = quantity > 0) { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); onMinus() }
+        TileButton("−", "Remove one $name", enabled = quantity > 0, plate = plate) { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); onMinus() }
         Box(Modifier.widthIn(min = 30.dp), contentAlignment = Alignment.Center) {
-            RollingNumber(quantity, MaterialTheme.typography.titleMedium.merge(TabularNumbers), countInk(quantity, limit), Modifier.bumpOnIncrease(quantity))
+            RollingNumber(quantity, MaterialTheme.typography.titleMedium.merge(TabularNumbers), countInk(quantity, limit, plate), Modifier.bumpOnIncrease(quantity))
         }
-        TileButton("+", "Add one $name", enabled = hasRoom(quantity, limit)) { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); onPlus() }
+        TileButton("+", "Add one $name", enabled = hasRoom(quantity, limit), plate = plate) { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); onPlus() }
     }
 }
 
 /**
  * A deck card shown small: the whole card at its real shape (UX rule V4a), so cost and AP/HP stay
  * readable, with its − count + plate underneath (S1). It lifts on hover and flashes when its
- * count changes, like the card list's tiles. [target] is the buttons' hit size: 48 dp on phones (R1).
+ * count changes, like the card list's tiles.
  */
 @Composable
 fun DeckCard(
@@ -964,7 +971,6 @@ fun DeckCard(
     onPlus: () -> Unit,
     modifier: Modifier = Modifier,
     limit: Int? = null,
-    target: Dp = 48.dp,
 ) {
     val press = remember { MutableInteractionSource() }
     val hover = remember { HoverState() }
@@ -982,6 +988,6 @@ fun DeckCard(
             CardImage(card, Modifier.fillMaxWidth(), printingId, shadow = false)
             CardHoverPreview(card, printingId, hovered)
         }
-        CardCountBar(quantity, card.name, limit, target, onMinus, onPlus)
+        CardCountBar(quantity, card.name, limit, onMinus, onPlus)
     }
 }

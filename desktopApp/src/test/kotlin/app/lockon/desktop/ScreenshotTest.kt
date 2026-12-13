@@ -166,10 +166,11 @@ class ScreenshotTest {
         titleBar: Boolean = width > 600 && !app.lockon.ui.components.previewPhoneControls,
         /** Whether the top band carries the brand, as it does where the window has no title bar of Lock On's own. */
         brand: Boolean = !titleBar,
+        fontScale: Float = 1f,
         setup: AppState.() -> Unit,
     ) {
         val state = AppState(CoroutineScope(Dispatchers.Default)).apply { booted = true }.apply(setup)
-        ImageComposeScene(width, height, Density(1.5f)) {
+        ImageComposeScene(width, height, Density(1.5f, fontScale)) {
             androidx.compose.foundation.layout.Column {
                 if (titleBar) app.lockon.ui.theme.LockOnTheme(dark, app.lockon.ui.theme.themeLook(container.settings)) {
                     TitleBar(maximized = false, background = androidx.compose.material3.MaterialTheme.colorScheme.background, onMinimize = {}, onToggleMaximize = {}, onClose = {})
@@ -310,6 +311,26 @@ class ScreenshotTest {
         runBlocking { container.settings.setDeckAsCards(true) }
         shoot("phone-editor-card-images", 600, 1260) { open(Screen.DeckEditor(deckId)) }
         runBlocking { container.settings.setDeckAsCards(false) }
+    }
+
+    @Test fun renderButtonAudit() {
+        val previous = app.lockon.ui.components.previewPhoneControls
+        app.lockon.ui.components.previewPhoneControls = true
+        try {
+            for ((name, dark) in listOf("light" to false, "dark" to true)) {
+                for ((tab, section) in listOf(1 to "add", 3 to "test", 4 to "matches", 6 to "export")) {
+                    shoot("buttons-$section-$name", 480, 1080, dark = dark, fontScale = 1.15f) {
+                        open(Screen.DeckEditor(deckId, startTab = tab))
+                    }
+                }
+                shoot("buttons-settings-$name", 540, 1950, dark = dark) { select(Tab.SETTINGS) }
+                shoot("buttons-filters-$name", 480, 1080, dark = dark, fontScale = 1.15f, taps = listOf(Offset(425f, 191f))) {
+                    open(Screen.DeckEditor(deckId, startTab = 1))
+                }
+            }
+        } finally {
+            app.lockon.ui.components.previewPhoneControls = previous
+        }
     }
 
     @Test fun renderSettingsAndMoreMenu() {

@@ -190,7 +190,7 @@ fun softThumbFill(on: Boolean): Color {
 /** A hand-laid thumb's label or icon, easing with [softThumbFill]. */
 @Composable
 fun softThumbTone(on: Boolean): Color =
-    animateColorAsState(if (on) softThumbInk() else MaterialTheme.colorScheme.onSurfaceVariant, motion(Motion.SHORT), label = "thumb-ink").value
+    animateColorAsState(if (on) softThumbInk() else trackInk(), motion(Motion.SHORT), label = "thumb-ink").value
 
 /** The fill of a solid panel on the sky, the same as the phone's sheets: the high container step, a tinted step off the ground by day. */
 @Composable

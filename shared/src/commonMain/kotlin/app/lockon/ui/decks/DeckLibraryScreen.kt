@@ -124,6 +124,8 @@ import app.lockon.ui.components.selectionEdge
 import app.lockon.ui.components.settleAlpha
 import app.lockon.ui.io.NewDeckDialog
 import app.lockon.ui.theme.LockOnShapes
+import app.lockon.ui.theme.readableInk
+import androidx.compose.ui.graphics.compositeOver
 import app.lockon.ui.theme.TabularNumbers
 import app.lockon.ui.theme.cardColor
 import kotlin.math.roundToInt
@@ -566,8 +568,9 @@ private fun FolderItem(
         motion(Motion.SHORT), label = "folder",
     )
     val lit = selected || dropOver
-    val ink by animateColorAsState(if (lit) scheme.primary else scheme.onSurface, motion(Motion.SHORT), label = "folder-ink")
-    val quiet by animateColorAsState(if (lit) scheme.primary else scheme.onSurfaceVariant, motion(Motion.SHORT), label = "folder-count")
+    val face = fill.compositeOver(scheme.surfaceContainerHighest)
+    val ink = if (lit) readableInk(scheme.primary, face) else scheme.onSurface
+    val quiet = if (lit) ink else readableInk(scheme.onSurfaceVariant, face)
     Row(
         modifier.fillMaxWidth().height(ControlSize).clip(LockOnShapes.button).background(fill)
             .hoverable(interaction)

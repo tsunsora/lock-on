@@ -61,6 +61,7 @@ import app.lockon.rules.MatchStats
 import app.lockon.rules.Record
 import app.lockon.ui.components.FadeSwap
 import app.lockon.ui.components.GameButton
+import app.lockon.ui.components.ControlSize
 import app.lockon.ui.components.GameButtonStyle
 import app.lockon.ui.components.GameDialog
 import app.lockon.ui.components.HoverTooltip
@@ -142,7 +143,7 @@ fun MatchLogPanel(
     }
     val logPanel = @Composable { panelModifier: Modifier ->
         val form: @Composable ColumnScope.() -> Unit = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (phone) 4.dp else 8.dp)) {
                 PillTextField(opponent, { opponent = it }, "Opponent", Modifier.weight(1f))
                 TurnChoice(turn) { turn = it }
                 // Lit while a note is open or written, so a note waiting to be logged isn't missed. Icon only, named by its tooltip (I5).
@@ -162,18 +163,19 @@ fun MatchLogPanel(
                 PillTextField(notes, { notes = it }, "Note", Modifier.fillMaxWidth())
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Taller on a phone with room, for a sure one-handed tap.
-                val big = phone && !short
                 fun log(result: MatchResult) {
                     onLog(result, opponent.trim(), when (turn) { 1 -> true; 2 -> false; else -> null }, notes.trim())
                     opponent = ""; notes = ""; noting = false; turn = 1; logged = result
                 }
                 // Three equal neutral plates: Win in teal as the one most taken, Loss and Draw in ink, so red
                 // stays for the losses in the data above.
-                val size = Modifier.then(if (big) Modifier.heightIn(min = 48.dp) else Modifier)
-                GameButton(if (logged == MatchResult.WIN) "Logged" else "Win", onClick = { log(MatchResult.WIN) }, modifier = Modifier.weight(1f).then(size), style = GameButtonStyle.SECONDARY, ink = scheme.primary)
-                GameButton(if (logged == MatchResult.LOSS) "Logged" else "Loss", onClick = { log(MatchResult.LOSS) }, modifier = Modifier.weight(1f).then(size), style = GameButtonStyle.SECONDARY)
-                GameButton(if (logged == MatchResult.DRAW) "Logged" else "Draw", onClick = { log(MatchResult.DRAW) }, modifier = Modifier.weight(1f).then(size), style = GameButtonStyle.SECONDARY)
+                MatchResult.entries.forEach { result ->
+                    GameButton(
+                        if (logged == result) "Logged" else result.label, onClick = { log(result) },
+                        modifier = Modifier.weight(1f), style = GameButtonStyle.SECONDARY, compact = true,
+                        ink = if (result == MatchResult.WIN) scheme.primary else scheme.onSurface,
+                    )
+                }
             }
         }
         // A solid panel on a phone; bare on desktop, where its plates sit on the deck panel like the record above.
@@ -326,10 +328,10 @@ private fun EditMatchDialog(
                         val (tone, ink) = when (option) {
                             MatchResult.WIN -> scheme.primary to scheme.onPrimary
                             MatchResult.LOSS -> scheme.error to scheme.onError
-                            MatchResult.DRAW -> drawTone() to onDrawTone()
+                            MatchResult.DRAW -> scheme.secondaryContainer to scheme.onSecondaryContainer
                         }
                         GameButton(
-                            option.label, onClick = { result = option }, modifier = Modifier.weight(1f),
+                            option.label, onClick = { result = option }, modifier = Modifier.weight(1f), compact = true,
                             style = if (on) GameButtonStyle.PRIMARY else GameButtonStyle.SECONDARY,
                             tone = if (on) tone else null, onTone = if (on) ink else null,
                         )
@@ -362,9 +364,6 @@ private fun winTone(): Color = if (isTwilight()) WinSlateTwilight else ChartSlat
 /** Draws in a record's bar: a step quieter than wins. */
 @Composable
 private fun drawTone(): Color = if (isTwilight()) ChartSlateTwilight else ChartSlate.copy(alpha = 0.5f)
-
-@Composable
-private fun onDrawTone(): Color = if (isTwilight()) Color(0xFF1B2147) else Color.White
 
 /** Fixed slots keep a short history from looking like a full run of ten games. */
 @Composable
@@ -441,12 +440,13 @@ private fun RecordRow(name: String, record: Record, nameWidth: Dp, most: Int = r
 @Composable
 private fun TurnChoice(turn: Int, onChange: (Int) -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    Row(Modifier.height(44.dp).clip(LockOnShapes.button).background(scheme.onSurface.copy(alpha = 0.09f)).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(Modifier.height(ControlSize).clip(LockOnShapes.button).background(scheme.onSurface.copy(alpha = 0.09f))) {
         listOf("1st" to 1, "2nd" to 2).forEach { (label, value) ->
             val on = turn == value
             Box(
-                Modifier.fillMaxHeight().clip(LockOnShapes.inset).background(softThumbFill(on))
-                    .selectable(on, role = Role.RadioButton) { onChange(if (on) 0 else value) }.padding(horizontal = 12.dp),
+                Modifier.fillMaxHeight().widthIn(min = 48.dp)
+                    .selectable(on, role = Role.RadioButton) { onChange(if (on) 0 else value) }
+                    .padding(4.dp).clip(LockOnShapes.inset).background(softThumbFill(on)).padding(horizontal = 4.dp),
                 contentAlignment = Alignment.Center,
             ) { Text(label, style = MaterialTheme.typography.labelLarge, color = softThumbTone(on)) }
         }

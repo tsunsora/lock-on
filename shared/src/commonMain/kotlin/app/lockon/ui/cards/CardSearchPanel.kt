@@ -27,6 +27,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -64,6 +65,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -461,10 +464,10 @@ internal fun CardSearchPanel(
             visible = showMore,
             onClose = { showMore = false },
             actions = {
-                GameButton("Clear", { resetFilters() }, Modifier.height(48.dp), style = GameButtonStyle.SECONDARY, enabled = anyFilterSet)
+                GameButton("Clear", { resetFilters() }, Modifier.heightIn(min = 48.dp), style = GameButtonStyle.SECONDARY, enabled = anyFilterSet)
                 GameButton(
                     if (results.size == 1) "Show 1 card" else "Show ${results.size} cards",
-                    { showMore = false }, Modifier.weight(1f).height(48.dp),
+                    { showMore = false }, Modifier.weight(1f).heightIn(min = 48.dp),
                 )
             },
         ) {
@@ -478,7 +481,24 @@ internal fun CardSearchPanel(
                         }
                     }
                 }
-                ChoiceStrip(null, types, query.types, { it.label }, Modifier.fillMaxWidth(), onPanel = true) { query = query.copy(types = it) }
+                // Keep equal-width drag targets. Wrap the strip before long names lose their last letters.
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val measurer = rememberTextMeasurer()
+                    val style = MaterialTheme.typography.labelLarge
+                    val widest = types.maxOfOrNull { measurer.measure(it.label, style).size.width } ?: 0
+                    val columns = with(androidx.compose.ui.platform.LocalDensity.current) {
+                        ((constraints.maxWidth - 6.dp.roundToPx()) / (widest + 12.dp.roundToPx())).coerceAtLeast(1)
+                    }
+                    val rows = (types.size + columns - 1) / columns
+                    val perRow = if (rows > 0) (types.size + rows - 1) / rows else 1
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        types.chunked(perRow).forEach { row ->
+                            ChoiceStrip(null, row, query.types, { it.label }, Modifier.fillMaxWidth(), onPanel = true) {
+                                query = query.copy(types = it)
+                            }
+                        }
+                    }
+                }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 MenuChip(selected = sort != defaultSort, chipModifier = Modifier.height(ControlSize), label = {
@@ -664,9 +684,9 @@ private fun <T> ChoiceStrip(label: String?, values: List<T>, selected: Set<T>, t
         Box(
             Modifier.weight(1f)
                 .then(when {
-                    onPanel -> Modifier.height(40.dp).clip(PillShape).background(ink.copy(alpha = 0.08f))
+                    onPanel -> Modifier.height(ControlSize).clip(PillShape).background(ink.copy(alpha = 0.08f))
                     app.lockon.ui.components.desktopControls -> Modifier.height(app.lockon.ui.components.SmallControlSize).clip(app.lockon.ui.components.SmallControlShape).background(app.lockon.ui.components.neutralWash())
-                    else -> Modifier.height(34.dp).glass(PillShape, strong = true)
+                    else -> Modifier.height(ControlSize).glass(PillShape, strong = true)
                 })
                 .padding(3.dp)
                 .pointerInput(Unit) {

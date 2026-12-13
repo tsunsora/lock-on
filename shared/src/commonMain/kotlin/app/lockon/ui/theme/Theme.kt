@@ -215,6 +215,7 @@ fun LockOnTheme(
         // The parts the platform would draw in its own colours take the palette's (UX rule K9): selected text
         // is a teal wash with teal handles, as the cursor is teal; scroll bars (ScrollBars.jvm.kt) use the ink and teal.
         CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides colors.onSurface,
             LocalTones provides tones,
             LocalThemeSeed provides seed,
             LocalIndication provides PressWash(colors.onSurface, colors.primary),
@@ -240,4 +241,8 @@ fun cardColor(color: CardColor?): Color = when (color) {
     null -> Color(0xFF7A8296)
 }
 
-fun onCardColor(color: CardColor?): Color = if (color == CardColor.WHITE) Color(0xFF1A1F2B) else Color.White
+fun onCardColor(color: CardColor?): Color = when (color) {
+    CardColor.WHITE -> Color(0xFF1A1F2B)
+    CardColor.PURPLE -> Color.White
+    else -> Color.Black
+}

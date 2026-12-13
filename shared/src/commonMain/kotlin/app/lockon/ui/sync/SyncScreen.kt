@@ -629,7 +629,7 @@ private fun PairedTile(
                     "cancel" -> GameButton("Cancel", onClick = onClear, style = GameButtonStyle.SECONDARY, compact = true, modifier = thumbSized())
                     "working" -> ReticleSpinner(size = 20.dp, modifier = Modifier.padding(end = 12.dp))
                     "ok" -> GameButton("Done", onClick = onClear, style = GameButtonStyle.SECONDARY, compact = true, modifier = thumbSized())
-                    "retry" -> GameButton("Retry", onClick = onTap, style = GameButtonStyle.SECONDARY, icon = LineIcons.Sync, compact = true, onTone = scheme.error, modifier = thumbSized())
+                    "retry" -> GameButton("Retry", onClick = onTap, style = GameButtonStyle.SECONDARY, icon = LineIcons.Sync, compact = true, ink = scheme.error, modifier = thumbSized())
                     "sync" -> GameButton("Sync", onClick = onTap, style = GameButtonStyle.SECONDARY, icon = LineIcons.Sync.takeIf { grouped }, compact = true, modifier = thumbSized())
                     else -> Spacer(Modifier.size(0.dp))
                 }
@@ -1095,9 +1095,8 @@ private fun DeviceTile(
                     if (inviting) ReticleSpinner(size = 20.dp)
                     GameButton("Cancel", onClick = onCancel, style = GameButtonStyle.SECONDARY, compact = true, modifier = thumbSized())
                 // Pair is a teal wash with teal text, so Sync now stays the screen's one solid action.
-                } else if (washed) GameButton(action, onClick = onTap, enabled = device.compatible, icon = actionIcon, compact = true, style = GameButtonStyle.GHOST,
-                    modifier = thumbSized().clip(LockOnShapes.button).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)))
-                else GameButton(action, onClick = onTap, enabled = device.compatible, icon = actionIcon, compact = true, modifier = thumbSized())
+                } else GameButton(action, onClick = onTap, enabled = device.compatible, icon = actionIcon, compact = true,
+                    style = if (washed) GameButtonStyle.TINTED else GameButtonStyle.PRIMARY, modifier = thumbSized())
             }
         }
         // The tile already eases its own height, so the bar only fades.

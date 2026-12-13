@@ -25,6 +25,7 @@ import app.lockon.ui.components.SlidingPages
 import app.lockon.ui.components.LocalTopBand
 import app.lockon.ui.components.Accent
 import app.lockon.ui.components.GlassIconButton
+import app.lockon.ui.components.ControlSize
 import app.lockon.ui.components.PlainIconButton
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -144,6 +145,7 @@ import app.lockon.ui.components.CardImage
 import app.lockon.ui.components.EmptyState
 import app.lockon.ui.components.Panel
 import app.lockon.ui.theme.LockOnShapes
+import app.lockon.ui.theme.readableInk
 import androidx.compose.ui.graphics.Brush
 import app.lockon.ui.components.CardArtwork
 import app.lockon.ui.components.DeckStrip
@@ -877,7 +879,7 @@ private fun DeckList(
                                 DeckCard(
                                     card, entry.quantity, entry.printingId, onClick = { onCardClick(card) },
                                     onMinus = { onChange(card, -1) }, onPlus = { onChange(card, 1) },
-                                    modifier = Modifier.weight(1f), limit = copyLimit(card, ruleset), target = if (compact) 40.dp else 44.dp,
+                                    modifier = Modifier.weight(1f), limit = copyLimit(card, ruleset),
                                 )
                             } else {
                                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -988,23 +990,25 @@ private fun DeckNavigator(
     Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 12.dp, top = if (compact) 6.dp else 0.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val scroll = rememberScrollState()
+        val scheme = MaterialTheme.colorScheme
+        val selection = scheme.primary.copy(alpha = 0.14f)
+        val selectionInk = readableInk(scheme.primary, selection.compositeOver(scheme.surfaceContainerHighest))
         Row(Modifier.weight(1f).then(if (scroll.canScrollForward) Modifier.fadeEnd() else Modifier)
             .horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             sections.forEachIndexed { i, section ->
                 val selected = i == active
-                val scheme = MaterialTheme.colorScheme
-                Row(Modifier.heightIn(min = if (compact) 36.dp else 44.dp)
+                Row(Modifier.heightIn(min = if (compact) 36.dp else ControlSize)
                     .clip(LockOnShapes.button)
-                    .background(if (selected) scheme.primary.copy(alpha = 0.14f) else Color.Transparent)
+                    .background(if (selected) selection else Color.Transparent)
                     .selectable(selected, role = Role.Tab) {
                         requested = i
                         listState.requestScrollToItem(section.index)
                     }.padding(horizontal = if (narrow) 5.dp else 9.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (narrow) 3.dp else 5.dp)) {
                     Text(if (i == sections.lastIndex) "Side" else section.label, style = MaterialTheme.typography.labelLarge,
-                        color = if (selected) scheme.primary else scheme.onSurface)
+                        color = if (selected) selectionInk else scheme.onSurface)
                     RollingNumber(section.count, MaterialTheme.typography.labelLarge.merge(app.lockon.ui.theme.TabularNumbers),
-                        if (selected) scheme.primary else scheme.onSurfaceVariant)
+                        if (selected) selectionInk else scheme.onSurfaceVariant)
                 }
             }
         }
@@ -1303,6 +1307,7 @@ private fun MoreTile(item: EditorMoreItem, selected: Boolean, modifier: Modifier
         else -> 0f
     }
     val fill by animateColorAsState(tone.copy(alpha = wash), motion(Motion.SHORT), label = "more-tile")
+    val content = readableInk(tone, fill.compositeOver(glassColors().strong.compositeOver(MaterialTheme.colorScheme.background)))
     Column(
         modifier.heightIn(min = 72.dp).clip(LockOnShapes.tile).background(fill)
             .hoverable(interaction)
@@ -1313,9 +1318,9 @@ private fun MoreTile(item: EditorMoreItem, selected: Boolean, modifier: Modifier
     ) {
         // The glyphs come in two sizes, so a fixed box keeps every label on the same line.
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-            CompositionLocalProvider(LocalContentColor provides tone) { MoreIcon(item.tab) }
+            CompositionLocalProvider(LocalContentColor provides content) { MoreIcon(item.tab) }
         }
-        Text(item.label, color = tone, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 2)
+        Text(item.label, color = content, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 2)
     }
 }
 

@@ -7,6 +7,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.lerp
@@ -227,20 +228,30 @@ fun materialTones(c: ColorScheme, dark: Boolean): LockOnTones {
         panelStrong = strong,
         line = c.onSurface.copy(alpha = if (dark) 0.1f else 0.16f),
         shade = if (dark) Color.Black else c.onSurface.copy(alpha = 0.5f),
-        mutedInk = quietInk(c, if (dark) strong else c.surfaceContainerHighest),
+        mutedInk = readableInk(c.outline, if (dark) strong else c.surfaceContainerHighest),
         softThumb = c.secondaryContainer,
         track = if (dark) c.onSurface.copy(alpha = 0.12f) else c.surfaceDim,
         softThumbInk = c.onSecondaryContainer,
     )
 }
 
-/** Quiet text: from the outline toward [ColorScheme.onSurfaceVariant] until it reads at 4.5:1 on [on]. */
-private fun quietInk(c: ColorScheme, on: Color): Color {
-    for (step in 0..10) {
-        val ink = lerp(c.outline, c.onSurfaceVariant, step / 10f)
-        if (contrast(ink, on) >= 4.5f) return ink
+/** Check the painted background, including any selection or press tint. Keep readable colours unchanged. */
+internal fun readableInk(preferred: Color, background: Color, minimum: Float = 4.5f): Color {
+    val ink = if (preferred.alpha == 1f) preferred else preferred.compositeOver(background)
+    if (contrast(ink, background) >= minimum) return ink
+    val end = if (background.luminance() > 0.179f) Color.Black else Color.White
+    var low = 0f
+    var high = 1f
+    var best = end
+    repeat(8) {
+        val mid = (low + high) / 2
+        val candidate = lerp(ink, end, mid)
+        if (contrast(candidate, background) >= minimum) {
+            high = mid
+            best = candidate
+        } else low = mid
     }
-    return c.onSurfaceVariant
+    return best
 }
 
 /**

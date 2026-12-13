@@ -117,6 +117,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lockon.ui.theme.LockOnShapes
+import app.lockon.ui.theme.readableInk
 import app.lockon.ui.theme.LocalTones
 import app.lockon.ui.theme.SuitColors
 import app.lockon.ui.theme.TabularNumbers
@@ -179,7 +180,7 @@ fun mutedInk(): Color = LocalTones.current.mutedInk
 
 /** The action and selection colour: teal. Lit pills use it with [OnAccent] text. */
 val Accent: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.primary
-val OnAccent: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onPrimary
+val OnAccent: Color @Composable @ReadOnlyComposable get() = readableInk(MaterialTheme.colorScheme.onPrimary, Accent)
 
 /** Soft gold for celebration only: a full gauge, a legal deck, the Lock On moment. */
 val Gold = SuitColors.vFinYellow
@@ -281,11 +282,11 @@ fun GlassPanel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
 /** The shape of tabs, stamps and menu rows: a button's rounded rectangle, named for the pill it once was. */
 val PillShape: Shape = LockOnShapes.button
 
-enum class GameButtonStyle { PRIMARY, SECONDARY, GHOST }
+enum class GameButtonStyle { PRIMARY, SECONDARY, TINTED, GHOST }
 
 /**
- * A game button: a rounded rectangle. Primary is solid teal; secondary is a soft ink fill; ghost is
- * teal text. Hover brightens a touch, press sinks a hair.
+ * Primary actions use a solid accent. Secondary and tinted actions use a neutral or accent wash.
+ * Ghost actions have a transparent face at rest.
  */
 @Composable
 fun GameButton(
@@ -303,51 +304,57 @@ fun GameButton(
 ) {
     val scheme = MaterialTheme.colorScheme
     val accent = tone ?: Accent
-    val onAccent = onTone ?: OnAccent
+    val onAccent = onTone ?: scheme.onPrimary
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedHeld()
     val squish by animateFloatAsState(if (pressed) (if (desktopControls) PressScale else 0.96f) else 1f, motion(Motion.SHORT), label = "button-press")
-    // A press dims the face a touch as it sinks, so a tap reads even on a wide button whose scale barely shows.
-    val dim by animateFloatAsState(if (pressed && enabled) 1f else 0f, motion(Motion.SHORT), label = "button-dim")
     val shape = LockOnShapes.button
-    val on = hovered && enabled
-    val fillTarget: Color
-    val contentTarget: Color
-    when {
-        !enabled -> { fillTarget = scheme.onSurface.copy(alpha = 0.06f); contentTarget = scheme.outline }
-        style == GameButtonStyle.PRIMARY -> { fillTarget = lighten(accent, if (on) 0.1f else 0f); contentTarget = onAccent }
-        // A soft fill in the ink colour; hover deepens it.
-        style == GameButtonStyle.SECONDARY -> {
-            fillTarget = if (desktopControls) neutralFill(hovered, pressed) else scheme.onSurface.copy(alpha = if (on) (if (isTwilight()) 0.12f else 0.16f) else if (isTwilight()) 0.07f else 0.115f)
-            contentTarget = ink ?: scheme.onSurface
+    val fillTarget = when {
+        !enabled -> scheme.onSurface.copy(alpha = 0.06f).compositeOver(panelFill())
+        style == GameButtonStyle.PRIMARY -> {
+            // Move away from the label colour, so feedback never washes out white text.
+            val shade = if (onAccent.luminance() > accent.luminance()) Color.Black else Color.White
+            shade.copy(alpha = if (pressed) 0.16f else if (hovered) 0.09f else 0f).compositeOver(accent)
         }
-        else -> { fillTarget = accent.copy(alpha = if (on) 0.10f else 0f); contentTarget = accent }
+        style == GameButtonStyle.SECONDARY -> neutralFill(hovered, pressed)
+        style == GameButtonStyle.TINTED -> accent.copy(alpha = if (pressed) 0.24f else if (hovered) 0.18f else 0.14f).compositeOver(panelFill())
+        else -> accent.copy(alpha = if (pressed) 0.16f else if (hovered) 0.10f else 0f)
     }
-    // Turning on or off, changing style and hovering all ease, so a button that wakes up is seen to.
+    val preferred = when {
+        !enabled -> scheme.outline
+        style == GameButtonStyle.PRIMARY -> onAccent
+        style == GameButtonStyle.SECONDARY -> ink ?: scheme.onSurface
+        else -> accent
+    }
     val fill by animateColorAsState(fillTarget, motion(Motion.SHORT), label = "button-fill")
-    val content by animateColorAsState(contentTarget, motion(Motion.SHORT), label = "button-ink")
+    val content = readableInk(preferred, fill.compositeOver(scheme.surfaceContainerHighest))
+    val inset = when {
+        desktopControls -> if (compact) 16.dp else 20.dp
+        compact -> 10.dp
+        else -> 14.dp
+    }
     Box(
         modifier
-            .heightIn(min = if (desktopControls) ControlSize else if (compact) 40.dp else 44.dp)
+            .heightIn(min = ControlSize)
             .graphicsLayer {
                 scaleX = squish; scaleY = squish
             }
             .clip(shape)
             .background(fill)
-            .drawWithContent { drawContent(); if (dim > 0f) drawRect(Color.Black.copy(alpha = 0.08f * dim)) }
             .hoverable(interaction, enabled)
             .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = if (compact) 16.dp else 20.dp),
+            .padding(horizontal = inset, vertical = if (desktopControls) 4.dp else 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         // A label that changes (Copy to Copied, Hide to Show) fades across, so the change is seen.
         androidx.compose.animation.Crossfade(text to icon, Modifier.animateContentSize(motion(Motion.MEDIUM)), animationSpec = motion(Motion.MEDIUM), label = "button-label") { (label, glyph) ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)) {
                 if (glyph != null) Icon(glyph, contentDescription = null, tint = content, modifier = Modifier.size(18.dp))
                 // Two lines at most, centred, so a long label wraps instead of being cut off.
                 Text(
-                    label, color = content, maxLines = 2, textAlign = TextAlign.Center,
+                    label, modifier = Modifier.weight(1f, fill = false), color = content,
+                    maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelLarge,
                 )
                 if (trailingIcon != null) Icon(trailingIcon, contentDescription = null, tint = content, modifier = Modifier.size(18.dp))
@@ -357,10 +364,7 @@ fun GameButton(
 }
 
 /**
- * An icon-only action as a round glass button, the same 44 dp as [GameButton] and the search field,
- * so a header row of mixed controls lines up (UX rule V1). [label] is read out and is the tooltip's
- * text on desktop (I5). Over art, [onArt] makes the disc a little more solid so the icon stays clear.
- * [compact] shrinks it to a chip's height, for a row of chips.
+ * Icon action aligned with [GameButton] and the search field. Compact actions shrink on desktop only.
  */
 @Composable
 fun GlassIconButton(
@@ -382,7 +386,7 @@ fun GlassIconButton(
     val small = if (desktopControls) SmallControlShape else RoundedCornerShape(10.dp)
     Box(
         modifier
-            .size(if (compact) 32.dp else ControlSize)
+            .size(if (compact && desktopControls) SmallControlSize else ControlSize)
             .graphicsLayer { scaleX = squish; scaleY = squish }
             .clip(if (compact) small else LockOnShapes.button)
             .background(disc)
@@ -412,7 +416,7 @@ fun HoverTooltip(label: String, enabled: Boolean = true, content: @Composable ()
 }
 
 /** The one height for buttons, fields and icon buttons that share a row. A pointer needs less than a thumb. */
-val ControlSize get() = if (app.lockon.platform.isMobile || previewPhoneControls) 44.dp else 40.dp
+val ControlSize get() = if (desktopControls) 40.dp else 48.dp
 
 /**
  * For image tests on a computer: draws phone controls, so a phone-sized render shows what a phone shows.
@@ -468,6 +472,7 @@ fun PillTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modif
     val thumbShape = if (desktopControls) InsetControlShape else LockOnShapes.button
     val thumbRadius = if (desktopControls) 8.dp else 10.dp
     val trackFill = if (desktopControls) neutralWash() else scheme.onSurface.copy(alpha = if (isTwilight()) 0.09f else 0.13f)
+    val idle = trackInk(trackFill)
     val track = if (fill) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState())
     // Where each tab sits in the row, so one teal pill can slide between them (the tabs differ in width).
     // Only the draw reads them, so a resize moves the pill with its tab instead of recomposing the
@@ -505,7 +510,7 @@ fun PillTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modif
                     },
                     motion(Motion.SHORT), label = "tab",
                 )
-                val text by animateColorAsState(if (isSelected) onAccent else scheme.onSurfaceVariant, motion(Motion.MEDIUM), label = "tab-text")
+                val text by animateColorAsState(if (isSelected) onAccent else idle, motion(Motion.MEDIUM), label = "tab-text")
                 Box(
                     // The whole height of the track takes the tap; the thumb inside it is 8 dp shorter.
                     (if (fill) Modifier.weight(1f) else Modifier).height(itemHeight)
@@ -907,7 +912,7 @@ fun PlainIconButton(
     val interaction = remember { MutableInteractionSource() }
     val tint = LocalContentColor.current
     Box(
-        modifier.size(if (app.lockon.platform.isMobile) 48.dp else 40.dp).pressScale(interaction).clip(CircleShape)
+        modifier.size(ControlSize).pressScale(interaction).clip(CircleShape)
             .clickable(interaction, indication = pressWash(CircleShape, ink = ink), enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { CompositionLocalProvider(LocalContentColor provides if (enabled) tint else tint.copy(alpha = 0.38f), content = content) }
@@ -1067,14 +1072,13 @@ fun ColorOrbToggle(label: String, color: Color, onColor: Color, selected: Boolea
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.graphicsLayer { alpha = lit }) {
-            // 24 dp on desktop and 28 on phones, fixed so a narrow toolbar wraps the row rather than shrinking them.
-            ColorDot(color, onColor, label.take(1), size = if (desktopControls) 24.dp else 28.dp, outlined = outlined)
-        }
+        // Dim the disc alone so the letter stays legible when other colours are selected.
+        val face = color.copy(alpha = lit).compositeOver(panelFill())
+        ColorDot(face, readableInk(onColor, face), label.take(1), size = if (desktopControls) 24.dp else 28.dp, outlined = outlined)
         if (on > 0f) {
             Canvas(Modifier.fillMaxSize()) {
                 // On desktop the ring sits right on the dot's edge; phones keep it a little clear.
-                val mobile = app.lockon.platform.isMobile
+                val mobile = !desktopControls
                 val stroke = if (mobile) 2.5.dp.toPx() else SelectionEdgeWidth.toPx()
                 val rest = if (mobile) 18.dp.toPx() else 12.dp.toPx() + stroke / 2
                 drawCircle(ring.copy(alpha = ring.alpha * on), radius = rest + 4.dp.toPx() * (1f - on), style = Stroke(stroke))
@@ -1186,6 +1190,7 @@ fun GameMenuItem(
         else -> 0f
     }
     val fill by animateColorAsState(tone.copy(alpha = wash), motion(Motion.SHORT), label = "menu-item")
+    val content = readableInk(tone, fill.compositeOver(glassColors().strong.compositeOver(scheme.background)))
     Row(
         Modifier
             .fillMaxWidth()
@@ -1198,12 +1203,12 @@ fun GameMenuItem(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (icon != null) Icon(icon, contentDescription = null, tint = tone, modifier = Modifier.size(18.dp))
+        if (icon != null) Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(18.dp))
         Text(
-            text, color = tone, style = MaterialTheme.typography.labelLarge, maxLines = 1,
+            text, color = content, style = MaterialTheme.typography.labelLarge, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
         )
-        if (selected) Icon(LineIcons.Check, contentDescription = "Selected", tint = Accent, modifier = Modifier.size(18.dp))
+        if (selected) Icon(LineIcons.Check, contentDescription = "Selected", tint = content, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -1285,8 +1290,11 @@ fun PillSwitch(
     val responds = onCheckedChange != null || interactionSource != null
     // The track itself answers the pointer; a ripple over the whole 48 dp target or row reads as a stray square.
     val lit by animateFloatAsState(if ((hovered || focused) && responds) 1f else 0f, motion(Motion.SHORT), label = "switch-hover")
+    val track = if (checked) lighten(accent, 0.12f * lit)
+        else scheme.onSurface.copy(alpha = 0.12f + 0.08f * lit).compositeOver(panelFill())
+    val knob = readableInk(if (checked) scheme.onPrimary else scheme.onSurfaceVariant, track, 3f)
     Box(
-        modifier.size(width = 44.dp, height = 48.dp)
+        modifier.size(48.dp)
             .then(
                 if (onCheckedChange != null) {
                     Modifier.hoverable(interaction)
@@ -1308,7 +1316,7 @@ fun PillSwitch(
                 Modifier.padding(3.dp).size(20.dp)
                     .graphicsLayer { translationX = position * 18.dp.toPx(); shape = CircleShape; shadowElevation = 1.dp.toPx() }
                     .clip(CircleShape)
-                    .background(Color.White),
+                    .background(knob),
             )
         }
     }
@@ -1322,7 +1330,11 @@ fun softThumb(): Color = LocalTones.current.softThumb
 /** The chosen option's text on a [softThumb]. */
 @Composable
 @ReadOnlyComposable
-fun softThumbInk(): Color = LocalTones.current.softThumbInk ?: MaterialTheme.colorScheme.primary
+fun softThumbInk(): Color = readableInk(LocalTones.current.softThumbInk ?: MaterialTheme.colorScheme.primary, softThumb())
+
+@Composable
+internal fun trackInk(wash: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f)): Color =
+    readableInk(MaterialTheme.colorScheme.onSurfaceVariant, wash.compositeOver(panelFill()))
 
 /** One choice among a few on a soft track; the chosen one is a white thumb with teal text. */
 @Composable
@@ -1330,10 +1342,11 @@ fun PillSegmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit,
     val scheme = MaterialTheme.colorScheme
     val accent = softThumb()
     val onAccent = softThumbInk()
+    val idle = trackInk()
     // One teal pill slides to the chosen option, so the eye follows the change instead of seeing one
     // pill vanish and another appear.
     val slot by animateFloatAsState(selected.toFloat(), glide(), label = "segment-slide")
-    Box(modifier.height(44.dp).clip(LockOnShapes.button).background(scheme.onSurface.copy(alpha = 0.09f)).padding(4.dp)) {
+    Box(modifier.height(if (desktopControls) 44.dp else ControlSize).clip(LockOnShapes.button).background(scheme.onSurface.copy(alpha = 0.09f)).padding(4.dp)) {
         if (selected in options.indices) {
             Canvas(Modifier.matchParentSize()) {
                 val gap = 4.dp.toPx()
@@ -1344,7 +1357,7 @@ fun PillSegmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit,
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             options.forEachIndexed { i, label ->
                 val isSelected = i == selected
-                val text by animateColorAsState(if (isSelected) onAccent else scheme.onSurfaceVariant, motion(Motion.MEDIUM), label = "segment-text")
+                val text by animateColorAsState(if (isSelected) onAccent else idle, motion(Motion.MEDIUM), label = "segment-text")
                 Box(
                     Modifier.weight(1f).fillMaxHeight().clip(LockOnShapes.button)
                         .selectable(isSelected, interactionSource = null, indication = null, role = Role.RadioButton) { onSelect(i) },
@@ -1403,7 +1416,7 @@ fun PillChip(
     val pressed by interactions.collectIsPressedHeld()
     // Material's chip switches colour at once; these fade, and stand in for both its states. Hover and
     // press tint the chip itself: Material's grey state layer and ripple turn the teal muddy as it fades in.
-    val base = if (desktopControls) panelFill() else g.strong
+    val base = if (desktopControls) panelFill() else g.strong.compositeOver(scheme.background)
     val fill by animateColorAsState(
         when {
             selected -> Accent.copy(alpha = if (pressed) 0.24f else if (hovered) 0.18f else 0.13f).compositeOver(base)
@@ -1412,7 +1425,7 @@ fun PillChip(
         },
         motion(Motion.SHORT), label = "chip-fill",
     )
-    val text by animateColorAsState(if (selected) Accent else scheme.onSurface, motion(Motion.SHORT), label = "chip-text")
+    val text = readableInk(if (selected) Accent else scheme.onSurface, fill)
     val rim by animateColorAsState(
         if (selected) Accent else if (desktopControls) Color.Transparent else if (hovered) Accent.copy(alpha = 0.5f) else g.line,
         motion(Motion.SHORT), label = "chip-rim",
@@ -1420,10 +1433,10 @@ fun PillChip(
     CompositionLocalProvider(
         LocalRippleConfiguration provides null,
         // A pointer needs no 48 dp target, so rows of chips sit close and line up with buttons beside them.
-        androidx.compose.material3.LocalMinimumInteractiveComponentSize provides if (app.lockon.platform.isMobile) 48.dp else 0.dp,
+        androidx.compose.material3.LocalMinimumInteractiveComponentSize provides if (desktopControls) 0.dp else ControlSize,
     ) { FilterChip(
         selected = selected, onClick = { if (held[0]) held[0] = false else onClick() }, label = label,
-        modifier = modifier.then(if (tall && desktopControls) Modifier.height(ControlSize) else Modifier).then(longClickSemantics).pressScale(interactions), leadingIcon = leadingIcon,
+        modifier = modifier.then(if (tall) Modifier.heightIn(min = ControlSize) else Modifier).then(longClickSemantics).pressScale(interactions), leadingIcon = leadingIcon,
         shape = if (desktopControls && !tall) SmallControlShape else LockOnShapes.button, interactionSource = interactions,
         colors = FilterChipDefaults.filterChipColors(
             containerColor = fill,
@@ -1436,7 +1449,7 @@ fun PillChip(
         border = FilterChipDefaults.filterChipBorder(
             enabled = true, selected = selected,
             borderColor = rim, selectedBorderColor = rim,
-            selectedBorderWidth = if (app.lockon.platform.isMobile) 1.dp else SelectionEdgeWidth,
+            selectedBorderWidth = if (desktopControls) SelectionEdgeWidth else 1.dp,
         ),
     ) }
 }
@@ -1543,7 +1556,7 @@ fun PillNavBar(
     @Suppress("NAME_SHADOWING") val stacked = stacked || docked
     val scheme = MaterialTheme.colorScheme
     val accent = if (docked) scheme.primary.copy(alpha = 0.15f) else Accent
-    val onAccent = if (docked) scheme.primary else OnAccent
+    val onAccent = if (docked) readableInk(scheme.primary, accent.compositeOver(scheme.surfaceContainer)) else OnAccent
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(36.dp)
     val reduce = LocalReduceMotion.current
     // With every label showing (wide windows), one teal pill slides between the destinations, as the
@@ -1628,7 +1641,7 @@ fun PillNavBar(
                 // Docked on its solid surface, the icons not chosen take the surface's quieter ink, as Material's bar does.
                 val idle = if (docked) scheme.onSurfaceVariant else scheme.onSurface.copy(alpha = 0.85f)
                 val content by animateColorAsState(if (isSelected) onAccent else idle, motion(Motion.LONG), label = "pill-content")
-                val labelInk = if (isSelected && docked) scheme.primary else if (isSelected) scheme.onSurface else scheme.onSurfaceVariant
+                val labelInk = if (isSelected && docked) onAccent else if (isSelected) scheme.onSurface else scheme.onSurfaceVariant
                 Box(
                     Modifier.weight(1f).fillMaxHeight()
                         .then(action),

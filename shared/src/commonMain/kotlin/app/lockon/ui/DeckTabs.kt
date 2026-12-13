@@ -59,6 +59,8 @@ import app.lockon.ui.components.fadeStart
 import app.lockon.ui.components.motion
 import app.lockon.ui.components.neutralWash
 import app.lockon.ui.theme.LockOnShapes
+import app.lockon.ui.theme.readableInk
+import androidx.compose.ui.graphics.compositeOver
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -178,7 +180,7 @@ private fun TopTab(
         leading != null && !hovered && !pressed -> Color.Transparent
         else -> neutralWash(hovered, pressed)
     }, motion(Motion.SHORT), label = "tab-fill")
-    val ink by animateColorAsState(if (selected) scheme.primary else scheme.onSurface.copy(alpha = 0.85f), motion(Motion.SHORT), label = "tab-ink")
+    val ink = readableInk(if (selected) scheme.primary else scheme.onSurface.copy(alpha = 0.85f), fill.compositeOver(scheme.surfaceContainer))
     // The × takes its room from the name only while it shows.
     val closable = onClose != null && (hovered || selected)
     // A name that doesn't fit shows whole in a tooltip.

@@ -6,6 +6,10 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import app.lockon.ui.theme.Oklch
 import app.lockon.ui.theme.contrast
+import app.lockon.ui.theme.cardColor
+import app.lockon.ui.theme.onCardColor
+import app.lockon.ui.theme.readableInk
+import app.lockon.model.CardColor
 import app.lockon.data.ColorStyle
 import app.lockon.ui.theme.DarkColors
 import app.lockon.ui.theme.LightColors
@@ -42,6 +46,46 @@ class SystemColorsTest {
         assertEquals(0x6750A4, parseHexRgb("6750A4"))
         assertEquals("0061A4", hexRgb(0x0061A4))
         for (bad in listOf(null, "", "#6750A", "6750A4F", "#GG50A4")) assertEquals(null, parseHexRgb(bad), "$bad")
+    }
+
+    @Test
+    fun tintedControlsKeepTextAndIconsReadable() {
+        fun check(ink: Color, fill: Color, minimum: Float = 4.5f) {
+            val actual = readableInk(ink, fill, minimum)
+            assertTrue(contrast(actual, fill) >= minimum, "$actual on $fill")
+            if (ink.alpha == 1f && contrast(ink, fill) >= minimum) assertEquals(ink, actual)
+        }
+        fun controls(c: androidx.compose.material3.ColorScheme) {
+            val panel = c.surfaceContainerHigh
+            check(c.onPrimary, c.primary)
+            check(c.onError, c.error)
+            check(c.onSecondaryContainer, c.secondaryContainer)
+            check(c.outline, c.onSurface.copy(alpha = 0.06f).compositeOver(panel))
+            for (alpha in listOf(0.10f, 0.13f, 0.14f, 0.18f, 0.20f, 0.24f)) {
+                for (tone in listOf(c.primary, c.error)) {
+                    check(tone, tone.copy(alpha = alpha).compositeOver(panel))
+                    check(tone, c.onSurface.copy(alpha = alpha).compositeOver(panel))
+                }
+            }
+            val plate = c.onSurface.copy(alpha = 0.085f).compositeOver(panel)
+            check(c.onSurface.copy(alpha = 0.38f), plate, 3f)
+            check(c.primary, c.primary.copy(alpha = 0.14f).compositeOver(plate), 3f)
+        }
+        controls(lightScheme)
+        controls(darkScheme)
+        for (style in ColorStyle.entries) for (seed in seeds) for (dark in listOf(false, true)) {
+            val c = materialYouScheme(seed, dark, style)
+            controls(c)
+            if (dark) controls(c.pureBlack())
+            controls(materialYouScheme(seed, dark, style, contrast = -1f))
+        }
+    }
+
+    @Test
+    fun cardLettersAreReadableOnEverySuit() {
+        for (color in CardColor.entries + null) {
+            assertTrue(contrast(onCardColor(color), cardColor(color)) >= 4.5f, "$color badge")
+        }
     }
 
     @Test
