@@ -44,6 +44,25 @@ class SampleHandTest {
         assertFalse(drawn.canRedraw)
         assertEquals(50, drawn.hand.size + drawn.shields.size + drawn.library.size)
     }
+
+    @Test fun mulliganWaitsForKeepBeforeSettingShields() {
+        val replacement = SampleHand.deal(deck, Random(4)).redraw()
+        assertFalse(replacement.shieldsPlaced)
+        assertTrue(replacement.shields.isEmpty())
+        val kept = replacement.keep()
+        assertEquals(replacement.hand, kept.hand)
+        assertEquals(replacement.library.take(6), kept.shields)
+        assertEquals(39, kept.library.size)
+        assertEquals(kept, kept.redraw())
+        assertEquals(kept.shields, kept.draw().shields)
+    }
+
+    @Test fun minimumDeckHasNoDrawAfterKeeping() {
+        val small = DeckSnapshot(name = "Short", entries = (1..11).map { DeckEntry("C-$it", 1) })
+        val kept = SampleHand.deal(small, Random(5)).redraw().keep()
+        assertFalse(kept.canDraw)
+        assertEquals(kept, kept.draw())
+    }
 }
 
 class LinkPairTest {

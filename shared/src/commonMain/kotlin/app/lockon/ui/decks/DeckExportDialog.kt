@@ -255,7 +255,7 @@ private fun DeckExport(
         }
     }
 
-    var plainText by rememberSaveable { mutableStateOf(false) }
+    var cardList by rememberSaveable { mutableStateOf(false) }
     val header = @Composable { wide: Boolean ->
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (wide) Icon(LineIcons.Export, null, Modifier.size(24.dp), tint = scheme.primary)
@@ -346,8 +346,8 @@ private fun DeckExport(
                         }
                     }
                 }
-                if (tab == 0) PillChip(selected = plainText, onClick = { plainText = !plainText },
-                    label = { Text("Plain text") }, leadingIcon = { Icon(LineIcons.Text, null, Modifier.size(16.dp)) })
+                if (tab == 0) PillChip(selected = cardList, onClick = { cardList = !cardList },
+                    label = { Text("Card list") }, leadingIcon = { Icon(LineIcons.List, null, Modifier.size(16.dp)) })
                 else PillChip(selected = false, onClick = { viewing = true },
                     label = { Text("Full size") }, leadingIcon = { Icon(LineIcons.Expand, null, Modifier.size(16.dp)) })
             }
@@ -355,8 +355,8 @@ private fun DeckExport(
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 SlidingPages(tab, Modifier.fillMaxSize()) { page ->
                     val glassPane = Modifier.fillMaxSize().glass(LockOnShapes.tile)
-                    if (page == 0 && plainText) listText(glassPane)
-                    else if (page == 0) DeckListPreview(deck, cards, order, glassPane)
+                    if (page == 0 && cardList) DeckListPreview(deck, cards, order, glassPane)
+                    else if (page == 0) listText(glassPane)
                     else if (page == 2) QrPage(qr, glassPane)
                     else BoxWithConstraints(glassPane.clip(LockOnShapes.tile)) {
                         // Center a short image and let a tall one scroll from its first row.
@@ -414,8 +414,8 @@ private fun DeckExport(
                         header(true)
                         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                             FadeSwap(tab, contentAlignment = Alignment.TopCenter) { page ->
-                                if (page == 0 && plainText) listText(pane.then(previewBox))
-                                else if (page == 0) DeckListPreview(deck, cards, order, pane.then(previewBox))
+                                if (page == 0 && cardList) DeckListPreview(deck, cards, order, pane.then(previewBox))
+                                else if (page == 0) listText(pane.then(previewBox))
                                 else if (page == 2) QrPage(qr, pane.then(previewBox))
                                 else Box(pane.then(previewBox), contentAlignment = Alignment.Center) {
                                     // The whole picture in view at once, as it will be saved; a short hold shows it large.
@@ -441,7 +441,7 @@ private fun DeckExport(
                                     if (tab == 0) {
                                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                             SectionHeader("Preview")
-                                            PillSegmented(listOf("Cards", "Plain text"), if (plainText) 1 else 0, { plainText = it == 1 }, Modifier.fillMaxWidth())
+                                            PillSegmented(listOf("Plain text", "Card list"), if (cardList) 1 else 0, { cardList = it == 1 }, Modifier.fillMaxWidth())
                                         }
                                     } else if (tab == 1) {
                                         GameButton("View full size", onClick = { viewing = true }, Modifier.fillMaxWidth(),

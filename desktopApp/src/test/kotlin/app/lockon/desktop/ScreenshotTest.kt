@@ -220,7 +220,10 @@ class ScreenshotTest {
         ImageComposeScene(width, height, Density(1.5f)) {
             app.lockon.ui.theme.LockOnTheme(dark = dark) {
                 app.lockon.ui.components.SkyBackground(androidx.compose.ui.Modifier.fillMaxSize()) {
-                    androidx.compose.runtime.CompositionLocalProvider(app.lockon.ui.components.LocalNavClearance provides if (phone) 84.dp else 0.dp) {
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        app.lockon.ui.components.LocalNavClearance provides if (phone) 84.dp else 0.dp,
+                        app.lockon.ui.components.LocalTopBand provides app.lockon.ui.components.TopBand(height = if (phone) 0.dp else 48.dp),
+                    ) {
                         app.lockon.ui.decks.SampleHandPanel(deck, container.catalog.cards.value, androidx.compose.ui.Modifier.fillMaxSize())
                     }
                 }
@@ -228,19 +231,70 @@ class ScreenshotTest {
         }.use { it.capture(name, taps, tapFrames = 16) } // Let all six staggered shield reveals finish.
     }
 
+    /** Uses a cached gcg-api catalog when available, otherwise the bundled sample deck. */
+    @Test fun renderOpeningHandFlow() {
+        val previous = app.lockon.ui.components.previewPhoneControls
+        try {
+            val id = runBlocking {
+                container.settings.setDeckAsCards(true)
+                container.settings.setPureBlack(true)
+                container.settings.setThemeColor(0x0078D4)
+                container.settings.setEditorBar(app.lockon.data.EditorBarOrder.MORE_ADD_DECK)
+                val data = File("build/preview-catalog.json")
+                if (!data.exists()) return@runBlocking deckId
+                val api = app.lockon.catalog.GcgApi
+                val catalog = api.toCatalog(app.lockon.catalog.GcgApi.Manifest("1-preview"), api.parseCards(data.readText())).catalog
+                container.catalog.install(catalog, CatalogOrigin.FILE, null)
+                val main = listOf("ST01-008", "GD04-031", "ST01-009", "GD01-076", "GD04-025", "GD04-030", "GD05-025", "ST01-007")
+                val others = catalog.cards.filter {
+                    it.cardNumber !in main && it.type in listOf(app.lockon.model.CardType.PILOT, app.lockon.model.CardType.COMMAND) &&
+                        app.lockon.model.CardColor.GREEN in it.colors
+                }.take(5)
+                val entries = (main + others.map { it.cardNumber }).mapIndexed { i, n -> DeckEntry(n, if (i == 12) 2 else 4) }
+                val resource = catalog.cards.first { it.type == app.lockon.model.CardType.RESOURCE }
+                container.decks.create(DeckSnapshot("Green test", entries = entries + DeckEntry(resource.cardNumber, 10, DeckSection.RESOURCE)))
+            }
+            app.lockon.ui.components.previewPhoneControls = true
+            fun phone(name: String, tab: Int, taps: List<Offset> = emptyList()) =
+                shoot("review-$name", 576, 1176, taps = taps) { open(Screen.DeckEditor(id, startTab = tab)) }
+            val mulligan = Offset(150f, 1005f)
+            val keep = Offset(430f, 1005f)
+            phone("opening", 3)
+            phone("redraw", 3, listOf(mulligan))
+            phone("kept", 3, listOf(mulligan, keep))
+            phone("reveal", 3, listOf(keep, Offset(480f, 680f)))
+            phone("draw", 3, listOf(keep, keep))
+            phone("restart", 3, listOf(keep, keep, Offset(460f, 205f)))
+            phone("deck", 0)
+            phone("export", 6)
+            phone("list", 6, listOf(Offset(476f, 284f)))
+            phone("text-again", 6, List(2) { Offset(476f, 284f) })
+            for ((w, h, scale) in listOf(Triple(480, 960, 1.5f), Triple(480, 780, 1.3f), Triple(960, 480, 1.3f))) {
+                shoot("review-${w}x$h", w, h, dark = false, fontScale = scale) { open(Screen.DeckEditor(id, startTab = 3)) }
+            }
+            app.lockon.ui.components.previewPhoneControls = false
+            shoot("review-desktop", 1980, 1290) { open(Screen.DeckEditor(id, startTab = 3)) }
+            exportShot("review-desktop-export", 1600, 1080, runBlocking { container.decks.currentSnapshot(id)!! }, tab = 0)
+        } finally {
+            app.lockon.ui.components.previewPhoneControls = previous
+        }
+    }
+
     @Test fun renderTestHandPanel() {
-        val keep = Offset(300f, 933f)
-        val keepDesktop = Offset(370f, 1004f)
+        val keep = Offset(450f, 909f)
+        val keepDesktop = Offset(550f, 987f)
         for (dark in listOf(true, false)) {
             val theme = if (dark) "dark" else "light"
             shootHandPanel("panel-phone-open-$theme", 600, 1095, dark, phone = true)
+            val mulligan = Offset(150f, 909f)
+            shootHandPanel("panel-phone-mulligan-$theme", 600, 1095, dark, phone = true, taps = listOf(mulligan))
             shootHandPanel("panel-phone-kept-$theme", 600, 1095, dark, phone = true, taps = listOf(keep))
             shootHandPanel("panel-desktop-open-$theme", 740, 1040, dark, phone = false)
             shootHandPanel("panel-desktop-kept-$theme", 740, 1040, dark, phone = false, taps = listOf(keepDesktop))
             shootHandPanel("panel-phone-drawn-$theme", 600, 1095, dark, phone = true, taps = listOf(keep, keep, keep))
             // Reveal sits at the end of the Shields header.
-            shootHandPanel("panel-phone-revealed-$theme", 600, 1095, dark, phone = true, taps = listOf(Offset(510f, 510f)))
-            shootHandPanel("panel-desktop-revealed-$theme", 740, 1040, dark, phone = false, taps = listOf(Offset(650f, 600f)))
+            shootHandPanel("panel-phone-revealed-$theme", 600, 1095, dark, phone = true, taps = listOf(mulligan, keep, Offset(510f, 545f)))
+            shootHandPanel("panel-desktop-revealed-$theme", 740, 1040, dark, phone = false, taps = listOf(keepDesktop, Offset(650f, 515f)))
         }
     }
 
@@ -402,7 +456,7 @@ class ScreenshotTest {
             }
             shoot("space-tour", 480, 960, dark = false, fontScale = 1.15f) { touring = true; tourStop = 1 }
             runBlocking { container.settings.setNavLabels(false) }
-            shoot("space-slim-test", 540, 1080, taps = listOf(Offset(270f, 930f))) {
+            shoot("space-slim-test", 540, 1080, taps = listOf(Offset(400f, 930f))) {
                 open(Screen.DeckEditor(deckId, startTab = 3))
             }
         } finally {

@@ -373,8 +373,6 @@ internal fun DeckEditorScreen(container: AppContainer, state: AppState, files: F
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
     val inlineGauge = !wide && maxWidth >= 600.dp && maxHeight < 560.dp
-    // On short phones a separate title can push the shield row below the visible hand.
-    val compactTest = !wide && maxHeight - LocalNavClearance.current < 600.dp
     Column(Modifier.fillMaxSize()) {
         // Header: a hero banner with the cover art behind it. Who the deck is sits on the left, its
         // health is grouped on the right (UX rule I2).
@@ -443,7 +441,6 @@ internal fun DeckEditorScreen(container: AppContainer, state: AppState, files: F
                 Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 0.dp, bottom = 2.dp).heightIn(min = 26.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (compactTest && phoneTab == 3) Text("Test", style = MaterialTheme.typography.titleSmall)
                 ProgressGauge("Main deck", mainCount, ruleset.mainDeckSize, Modifier.weight(1f),
                     compact = true, hold = holdGauge, inline = true, numberLast = true)
             }
@@ -694,7 +691,7 @@ internal fun DeckEditorScreen(container: AppContainer, state: AppState, files: F
                         0 -> deckList(Modifier.fillMaxSize())
                         1 -> search(Modifier.fillMaxSize())
                         2 -> Titled("Analysis") { analysis(Modifier.fillMaxSize()) }
-                        3 -> if (compactTest) test(Modifier.fillMaxSize()) else Titled("Test") { test(Modifier.fillMaxSize()) }
+                        3 -> test(Modifier.fillMaxSize())
                         4 -> Titled("Matches") { matchLog(Modifier.fillMaxSize()) }
                         5 -> Titled("Versions") { versions(Modifier.fillMaxSize()) }
                         6 -> DeckExportPanel(deck, cards, ruleset, files, state, Modifier.fillMaxSize())

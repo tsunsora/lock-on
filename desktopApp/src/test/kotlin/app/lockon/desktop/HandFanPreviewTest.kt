@@ -109,8 +109,8 @@ class HandFanPreviewTest {
     }
 
     // Phone: 400 × 730 dp. Desktop deck panel: 493 × 693 dp. Taps and sweeps are in pixels at 1.5×.
-    private val phoneKeep = Offset(300f, 927f)
-    private val desktopKeep = Offset(370f, 992f)
+    private val phoneKeep = Offset(450f, 909f)
+    private val desktopKeep = Offset(550f, 987f)
 
     @Test fun phoneFanFingerSlide() = record("fan-phone-slide", 600, 1095, phone = true, before = emptyList(), steps = fingerSlide(300f, 70f, 470f))
 

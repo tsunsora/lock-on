@@ -2,6 +2,8 @@ package app.lockon.ui.components
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.geometry.Size
@@ -104,7 +106,6 @@ import app.lockon.ui.theme.readableInk
 /** Physical cards are 63 × 88 mm with corners about 5% of their width (UX rule V4: never crop a card). */
 const val CARD_ASPECT = 63f / 88f
 val CardShape = RoundedCornerShape(percent = 5)
-private val BackShape = RoundedCornerShape(percent = 9)
 
 /**
  * A card at its true shape: the official image when the catalog has one, otherwise a designed
@@ -271,26 +272,39 @@ val CardTagFill = Color(0xFF1C2235)
 val CardTagInk = Color(0xFFEEF0F5)
 val CardTagLine = Color.White.copy(alpha = 0.14f)
 
-/** The back of a card, for face-down shields. */
+/** A reversible Lock On sleeve. The frame and sight scale with the card, even in the shield row. */
 @Composable
 fun CardBack(modifier: Modifier = Modifier) {
-    Box(
-        modifier.aspectRatio(CARD_ASPECT).clip(BackShape)
-            .background(Brush.linearGradient(listOf(Color(0xFF4F80F0), Color(0xFF2A3FC4))))
-            .drawBehind {
-                val step = 9.dp.toPx()
-                var x = -size.height
-                while (x < size.width) {
-                    drawLine(Color.White.copy(alpha = 0.08f), Offset(x, size.height), Offset(x + size.height, 0f), 3.dp.toPx())
-                    x += step
+    BoxWithConstraints(
+        modifier.aspectRatio(CARD_ASPECT).clip(CardShape)
+            .drawWithCache {
+                val w = size.width
+                val h = size.height
+                val ice = Color(0xFF8ED9FF)
+                val field = Brush.radialGradient(listOf(Color(0xFF286BC2), Color(0xFF102D65), Color(0xFF050E24)), radius = h * .64f)
+                val hairline = (w * .009f).coerceAtLeast(1f)
+                onDrawBehind {
+                    drawRect(field)
+                    drawRect(ice, Offset(w * .05f, w * .05f), Size(w * .9f, h - w * .1f), style = Stroke(hairline))
+                    repeat(2) { end ->
+                        rotate(180f * end) {
+                            for (x in listOf(.05f, .95f)) {
+                                val tip = Offset(w * .5f, w * .42f)
+                                drawLine(Color(0xFF317AD7), Offset(w * x, w * .09f), tip, w * .065f)
+                                drawLine(ice, Offset(w * x, w * .17f), tip + Offset(0f, w * .08f), hairline)
+                            }
+                            drawLine(Color(0xFFFFC35A), Offset(w * .36f, w * .14f), Offset(w * .64f, w * .14f), w * .035f)
+                        }
+                    }
+                    drawCircle(Color(0xFF081A3E), w * .285f)
+                    drawCircle(ice, w * .285f, style = Stroke(w * .018f))
+                    drawCircle(ice.copy(alpha = .55f), w * .34f, style = Stroke(hairline))
                 }
             }
-            .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)), BackShape),
+            .border(1.dp, Color(0xFF709DCC), CardShape),
         contentAlignment = Alignment.Center,
     ) {
-        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            LockOnMark(size = maxWidth * 0.46f, reticleColor = Color.White.copy(alpha = 0.92f))
-        }
+        LockOnMark(size = maxWidth * .52f, reticleColor = Color.White)
     }
 }
 
@@ -372,31 +386,22 @@ private fun CardCountBar(count: Int, name: String, limit: Int?, onMinus: () -> U
     val haptics = LocalHapticFeedback.current
     val hit = ControlSize
     val plate = if (desktopControls) ControlSize else 40.dp
-    if (!desktopControls) {
+    if (!desktopControls && count == 0 && hasRoom(count, limit)) {
         val scheme = MaterialTheme.colorScheme
-        val style = MaterialTheme.typography.labelMedium
-        // Reserve two lines across a row so all quantity buttons sit on the same baseline.
-        Box(Modifier.fillMaxWidth().height(with(LocalDensity.current) { style.lineHeight.toDp() * 2 } + 4.dp)
-            .clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
-            Text(name, style = style, color = scheme.onSurface, textAlign = TextAlign.Center,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val fill = scheme.primary.copy(alpha = 0.14f).compositeOver(panelFill())
+        val ink = remember(scheme.primary, fill) { readableInk(scheme.primary, fill) }
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp).height(hit).clip(LockOnShapes.button)
+            .background(fill)
+            .semantics { contentDescription = "Add one $name" }
+            .clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                onPlus()
+            },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+            Icon(LineIcons.Plus, null, Modifier.size(17.dp), tint = ink)
+            Text("Add", style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
         }
-        if (count == 0 && hasRoom(count, limit)) {
-            val fill = scheme.primary.copy(alpha = 0.14f).compositeOver(panelFill())
-            val ink = remember(scheme.primary, fill) { readableInk(scheme.primary, fill) }
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp).height(hit).clip(LockOnShapes.button)
-                .background(fill)
-                .semantics { contentDescription = "Add one $name" }
-                .clickable(role = androidx.compose.ui.semantics.Role.Button) {
-                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    onPlus()
-                },
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
-                Icon(LineIcons.Plus, null, Modifier.size(17.dp), tint = ink)
-                Text("Add", style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
-            }
-            return
-        }
+        return
     }
     val fill = MaterialTheme.colorScheme.onSurface.copy(alpha = if (count > 0) 0.085f else 0.045f).compositeOver(panelFill())
     val ink = countInk(count, limit, fill)

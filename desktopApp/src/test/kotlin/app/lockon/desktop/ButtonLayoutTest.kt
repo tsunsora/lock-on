@@ -29,7 +29,7 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalComposeUiApi::class)
 class ButtonLayoutTest {
     @Test
-    fun allThreeHandActionsStayClearOfNavigation() {
+    fun mulliganAndKeepStayClearOfNavigation() {
         val previous = previewPhoneControls
         val deck = DeckSnapshot(name = "Test", entries = (1..12).map { DeckEntry("card-$it", 4) })
         previewPhoneControls = true
@@ -46,7 +46,7 @@ class ButtonLayoutTest {
                     Bitmap.makeFromImage(scene.render()).use { image ->
                         val barTop = height - nav
                         // The scene has a transparent ground, so these are the actual painted edges.
-                        for (x in listOf(width / 5, width / 2, width * 4 / 5)) {
+                        for (x in listOf(width / 4, width * 3 / 4)) {
                             val bottom = (barTop - 1 downTo 0).first { y -> image.getColor(x, y) ushr 24 != 0 }
                             val top = (bottom downTo 0).first { y -> image.getColor(x, y) ushr 24 == 0 } + 1
                             val gap = barTop - bottom - 1

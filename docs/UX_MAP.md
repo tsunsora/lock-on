@@ -64,7 +64,7 @@ Rectangles are screens. Hexagons are sheets or dialogs that sit over the current
 - Wide windows show card search beside a deck panel with a gauge, **Export**, **More** (Edit as text) and the **Deck · Analysis · Test · Matches · Versions** tabs. Phones and narrow windows use **Deck · Add · More**. More opens one card above the bar with Analysis, Test, Matches, Versions, Export and Edit as text. The bar stays active while the menu is open.
   1. **Add cards:** catalog search with filters, as a grid of whole cards (3 across on phones), with the deck count, outline and − / + under each card.
      - **Deck · Side deck** beside the search picks where + and dropped cards go.
-     - The phone grid shows each card name and an **Add** button for the first available copy. After the first copy, the button becomes the − / + control with a count. Each card gets **Max** at the copy limit and **Off-color** when it would add a third color. Adding to the side deck, the counts are side deck copies, and a card already in the deck is tagged **Deck n**.
+     - Phone grids place **Add** or the quantity controls directly below the card. Names remain in list view, details and screen-reader labels. Each card gets **Max** at the copy limit and **Off-color** when it would add a third color. Adding to the side deck, the counts are side deck copies, and a card already in the deck is tagged **Deck n**.
      - **Deck colors** narrows the list to the deck's colors.
      - Sort by number, level, cost or name.
   2. **Deck** groups cards by type, then sorts by level and cost. A fixed row shows each group’s count. Tap a count to jump to that group or the side deck. Switch views here too. Desktop starts with a named list beside the catalog and phones start with whole cards. An explicit view preference in Settings wins on either device.
@@ -80,11 +80,11 @@ Rectangles are screens. Hexagons are sheets or dialogs that sit over the current
      - **Level** and **Cost** curves with the average above the bars. The tallest bars use a stronger slate shade. Empty bins show zero.
      - one bar split by type with a legend, and one split by color
   4. **Test (sample hand):**
-     - Shuffle and draw 5, held in a fan, with cards left and the turn above it. The card under the pointer or finger rises out of the fan; a finger can slide along the fan, and letting go opens the raised card.
-     - **Redraw** follows the official rule, once.
-     - 6 shields wait face down; **Reveal** turns them over.
-     - **Draw** adds one card per turn; the first draw keeps the hand and sets the shields.
-     - **New game** shuffles again.
+     - The opening hand deals 5 cards back first. Slide along the fan and lift your finger to inspect a card.
+     - **Mulligan** puts all 5 cards on the bottom of the deck and draws 5 new cards. You can do this once.
+     - **Keep hand** sets 6 shields and starts turn 1. **Reveal** and **Hide** turn the shields over.
+     - **Draw card** adds one card and advances the turn. The hand and deck counts update with each draw.
+     - **Restart** reshuffles the deck and deals a fresh opening hand.
   5. **Matches (win/loss log):**
      - The record and win rate sit above the ten most recent results, with the latest at the right. Turn order bars appear when players record who went first.
      - **Log a match:** an optional opponent (picked from earlier opponents or typed), **1st** or **2nd**, a note behind the pencil, then **Win**, **Loss** or **Draw** logs it in one tap
@@ -95,7 +95,7 @@ Rectangles are screens. Hexagons are sheets or dialogs that sit over the current
      - Every older version newest first, with its device as an icon, time, card count, cards added and taken away, and **Renamed** or **Created**.
      - Edits join the current version until you choose **Keep as a version**, it syncs, or the deck sits for 30 minutes.
      - Opening a version shows in place what restoring would change, and **Restore these cards** brings them back with Undo. Name, notes, folder and matches stay as they are.
-- **Export** offers List and Image. List shows card thumbnails, quantities and numbers. Plain text previews the exact text that Copy and Save file use. Both formats share the chosen order within card types. Image saves a 2160-pixel-wide PNG of the main deck with five cards per row. View full size opens the image for zooming. Phones also offer QR code for sharing the deck list.
+- **Export** opens on List with the exact plain text that Copy and Save file use. **Card list** switches the preview to thumbnails, quantities and numbers. Both previews and Image share the chosen order within card types. Image saves a 2160-pixel-wide PNG of the main deck with five cards per row. View full size opens the image for zooming. Phones also offer QR code for sharing the deck list.
 - **Leaving:** back or the navigation, which saves first. On the desktop's wide windows there is no back button: click another tab or **Decks** (or press Esc) to leave the deck open in its tab, or close the tab.
 
 ### Compare versions (level 2)

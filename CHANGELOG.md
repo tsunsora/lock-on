@@ -1,5 +1,15 @@
 # Changelog
 
+## 26.12.14 (2026-12-13)
+
+Test now explains the one-time mulligan and deals cards with new Lock On backs. Card grids put the controls directly under the artwork, and Export opens in plain text.
+
+- Mulligan puts all five cards on the bottom of the deck and draws five new cards. Keep hand sets six shields and starts turn one.
+- Reveal is available only after you keep. Restart moved to the header, away from the opening choices.
+- On short screens, the mulligan explanation stays visible and shields appear after you keep.
+- Removed duplicate names below cards in the Deck and Add grids. Names remain in list views, card details and screen-reader labels.
+- Select Card list in Export to preview thumbnails and quantities. Copy and Save file still use the same plain text.
+
 ## 26.12.13 (2026-12-13)
 
 All five card colors now use black initials, including the P on purple badges. Filters keep the lettering black when a color is dimmed, and tablet users can open folder actions with a tap.
