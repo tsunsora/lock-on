@@ -1,5 +1,18 @@
 # Changelog
 
+## 26.12.21 (2026-12-15)
+
+Install this release manually once to get in-app updates. Back up your decks first.
+
+- Check for app updates from **Settings → Data & updates** on Windows and Android. The app checks GitHub daily by default and verifies each download before installation.
+- Keep your Windows installation type and existing profile. On Windows you can opt into installation on exit. Android can download on unmetered networks and asks you to confirm installation.
+
+### Card viewing and practice
+
+- Open the artwork in card details and move the pointer or drag to tilt the card. It settles back to center on exit or release. Reduced Motion keeps it still.
+- Restore movement during navigation, quantity changes and practice. Grid view fans the hand on Android and both platforms can reveal shields.
+- Sharpen text, icons and artwork on high-density displays. Center control labels and give Android filters and settings more room.
+
 ## 26.12.19 (2026-12-15)
 
 Lock On returns to its original name on Windows and Android. The desktop app has named tabs, a resizable editor, grid and list browsing, a matching title bar and grouped Settings. Android can accept invitations from Windows while Sync is open.

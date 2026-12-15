@@ -1,11 +1,13 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.lockon.rustlab" android:versionCode="76" android:versionName="26.12.19">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.lockon.rustlab" android:versionCode="78" android:versionName="26.12.21">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
     <application android:label="Lock On" android:icon="@drawable/lock_on" android:allowBackup="false"
         android:theme="@android:style/Theme.Material.NoActionBar" android:extractNativeLibs="true">
         <provider android:name=".ExchangeProvider" android:authorities="app.lockon.rustlab.exchange" android:exported="false" android:grantUriPermissions="true"/>
+        <receiver android:name=".AppUpdates$InstallResult" android:exported="false"/>
         <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize|stateAlwaysHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

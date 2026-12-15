@@ -20,6 +20,7 @@ final class CatalogTools {
     private static final String[] SORT={"Release order","Level","Cost","Name","AP · high first","HP · high first","Newest first"};
     private static final String[] SORT_ID={"NUMBER","LEVEL","COST","NAME","AP","HP","NEWEST"};
     private static final String[] ACCENT={"00897B","357FE3","8052C7","D4522A"};
+    private static final String[] ACCENT_NAMES={"Teal","Blue","Violet","Coral","System","Custom color"};
     private volatile JSONObject current=new JSONObject();
     private volatile boolean caching;
     CatalogTools(MainActivity owner){a=owner;}
@@ -54,6 +55,7 @@ final class CatalogTools {
     void cachePalette(){
         float scale=new float[]{1,.9f,1.12f,1.25f}[index(new String[]{"DEFAULT","SMALL","LARGE","LARGER"},a.pref("settings.size","DEFAULT"))];
         local().edit().putString("theme",a.pref("settings.theme","DARK"))
+            .putBoolean("reduced","REDUCED".equals(a.pref("settings.motion","SYSTEM")))
             .putBoolean("black",a.enabled("settings.pureBlack",false)).putFloat("scale",scale)
             .putString("accentHex",a.pref("settings.themeColor",""))
             .putBoolean("systemColors",a.enabled("settings.systemColors",false)).apply();
@@ -64,12 +66,12 @@ final class CatalogTools {
         a.configure(prefs,null,()->{cachePalette();a.recreate();});
     }
     private void chooseAccent(){
-        choose("Accent",new String[]{"Teal","Blue","Violet","Coral","System","Custom color"},j->{
+        choose("Accent",ACCENT_NAMES,j->{
             if(j<ACCENT.length){accent(ACCENT[j]);return;}
             if(j==ACCENT.length){accent(null);return;}
             EditText field=new EditText(a);field.setSingleLine();field.setHint("#357FE3");
             field.setText(a.pref("settings.themeColor","357FE3"));field.selectAll();
-            AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Custom accent").setView(field)
+            AlertDialog dialog=a.alert("Custom accent").setView(field)
                 .setNegativeButton("Cancel",null).setPositiveButton("Apply",null).show();
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
                 String hex=field.getText().toString().trim().replaceFirst("^#","");
@@ -98,44 +100,69 @@ final class CatalogTools {
         a.configure(prefs,null,()->{
             if(restart){cachePalette();a.recreate();}
             else if(key.equals("settings.autoDeckColors")){put(current,"deck_colors",Boolean.valueOf(value));apply(current);}
-            else a.notice("Setting saved");
-        });
-    }
-    void choose(String title,String[] choices,Consumer<Integer> use){
-        new AlertDialog.Builder(a).setTitle(title).setItems(choices,(d,i)->use.accept(i)).setNegativeButton("Cancel",null).show();
-    }
-    String on(String key,boolean fallback){return a.enabled(key,fallback)?"On":"Off";}
-    void toggle(String key,boolean fallback,boolean restart){change(key,""+!a.enabled(key,fallback),restart);}
-    void settings(){
-        choose("Settings",new String[]{"Backups & migration","Card database · "+a.syncCatalog().optJSONArray("cards").length(),
-            "Rules · "+a.pref("ruleset","standard"),"Artwork · "+on("showArtwork",true),
-            "Theme · "+a.pref("settings.theme","DARK"),"Pure black · "+on("settings.pureBlack",false),
-            "Accent color","Interface size · "+a.pref("settings.size","DEFAULT"),
-            "Open on · "+a.pref("settings.start","CARDS"),"Deck colors only · "+on("settings.autoDeckColors",false),
-            "Check weekly · "+on("settings.catalogChecks",false),"About Lock On"},i->{
-            switch(i){
-                case 0:a.backups();break;
-                case 1:database();break;
-                case 2:
-                    try{
-                        JSONArray rules=rules(a.syncCatalog());String[] labels=new String[rules.length()];
-                        for(int j=0;j<labels.length;j++)labels[j]=rules.getJSONObject(j).optString("name")+" · "+rules.getJSONObject(j).optInt("mainDeckSize",50)+" cards";
-                        choose("Rules",labels,j->change("ruleset",rules.optJSONObject(j).optString("id"),false));
-                    }catch(Exception e){a.notice(e.getMessage());}
-                    break;
-                case 3:toggle("showArtwork",true,false);break;
-                case 4:options("Theme","settings.theme",new String[]{"LIGHT","DARK","SYSTEM"},true);break;
-                case 5:toggle("settings.pureBlack",false,true);break;
-                case 6:chooseAccent();break;
-                case 7:options("Interface size","settings.size",new String[]{"SMALL","DEFAULT","LARGE","LARGER"},true);break;
-                case 8:options("Open on","settings.start",new String[]{"DECKS","CARDS","EDITOR","SYNC","SETTINGS","LAST"},false);break;
-                case 9:toggle("settings.autoDeckColors",false,false);break;
-                case 10:toggle("settings.catalogChecks",false,false);break;
-                default:a.show("Lock On 26.12.19","Rust for Android · Local storage\n\nData from gcg-api (gcgapi.com), ODbL 1.0. Card images and text © Bandai. Unaffiliated with Bandai.");
+            else {
+                if(key.equals("settings.motion"))cachePalette();
+                a.notice("Setting saved");
             }
         });
     }
-    void options(String label,String key,String[] items,boolean restart){choose(label,items,j->change(key,items[j],restart));}
+    void choose(String title,String[] choices,Consumer<Integer> use){
+        a.alert(title).setItems(choices,(d,i)->use.accept(i)).setNegativeButton("Cancel",null).show();
+    }
+    String on(String key,boolean fallback){return a.enabled(key,fallback)?"On":"Off";}
+    void toggle(String key,boolean fallback,boolean restart){change(key,""+!a.enabled(key,fallback),restart);}
+    private static String display(String code){
+        if(code.isEmpty())return "";
+        if("LAST".equals(code))return "Last screen";
+        return code.substring(0,1).toUpperCase(Locale.ROOT)+code.substring(1).toLowerCase(Locale.ROOT).replace('_',' ');
+    }
+    private String accentLabel(){
+        if(a.enabled("settings.systemColors",false))return "System";
+        String hex=a.pref("settings.themeColor","");
+        if(hex.isEmpty())return "Default";
+        for(int i=0;i<ACCENT.length;i++)if(ACCENT[i].equalsIgnoreCase(hex))return ACCENT_NAMES[i];
+        return "#"+hex;
+    }
+    private void chooseRules(){
+        try{
+            JSONArray rules=rules(a.syncCatalog());String[] labels=new String[rules.length()];
+            for(int j=0;j<labels.length;j++)labels[j]=rules.getJSONObject(j).optString("name")+" · "+rules.getJSONObject(j).optInt("mainDeckSize",50)+" cards";
+            choose("Rules",labels,j->change("ruleset",rules.optJSONObject(j).optString("id"),false));
+        }catch(Exception e){a.notice(e.getMessage());}
+    }
+    void settings(){
+        SettingsPanel panel=new SettingsPanel(a,"Settings");
+        panel.section("General");
+        options(panel,"Open on","settings.start","CARDS",false,"DECKS","CARDS","EDITOR","SYNC","SETTINGS","LAST");
+        panel.section("Appearance");
+        options(panel,"Theme","settings.theme","DARK",true,"LIGHT","DARK","SYSTEM");
+        panel.item("Accent color",accentLabel(),this::chooseAccent);
+        panel.item("Pure black",on("settings.pureBlack",false),()->toggle("settings.pureBlack",false,true));
+        options(panel,"Interface size","settings.size","DEFAULT",true,"SMALL","DEFAULT","LARGE","LARGER");
+        options(panel,"Animations","settings.motion","SYSTEM",false,"SYSTEM","REDUCED","FULL");
+        panel.item("Artwork",on("showArtwork",true),()->toggle("showArtwork",true,false));
+        panel.section("Deck editor");
+        panel.item("Rules",display(a.pref("ruleset","standard")),this::chooseRules);
+        panel.item("Deck colors only",on("settings.autoDeckColors",false),()->toggle("settings.autoDeckColors",false,false));
+        panel.section("Data & updates");
+        panel.item("App updates",a.updates.summary(),()->a.updates.show(a));
+        panel.item("Card database",a.syncCatalog().optJSONArray("cards").length()+" cards",this::database);
+        panel.item("Check weekly",on("settings.catalogChecks",false),()->toggle("settings.catalogChecks",false,false));
+        panel.item("Backups & migration","",a::backups);
+        panel.item("About Lock On",a.updates.version,()->a.show("Lock On "+a.updates.version,"Rust for Android · Local storage\n\nData from gcg-api (gcgapi.com), ODbL 1.0. Card images and text © Bandai. Unaffiliated with Bandai."));
+        panel.show();
+    }
+    private void options(SettingsPanel panel,String label,String key,String fallback,boolean restart,String... items){
+        String selected=a.pref(key,fallback);
+        panel.item(label,display(selected),()->{
+            SettingsPanel choices=new SettingsPanel(a,label);
+            choices.section("");
+            for(String code:items){
+                choices.item(display(code),code.equals(selected)?"Selected":"",()->change(key,code,restart));
+            }
+            choices.show();
+        });
+    }
     JSONObject currentFilters(){return current;}
     void setFilters(JSONObject f){
         current=f;
@@ -165,7 +192,7 @@ final class CatalogTools {
             TextView row=a.button(summary(f,j),v->values(f,j,(TextView)v));
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.F,a.W);lp.topMargin=a.dp(5);box.addView(row,lp);
         }
-        new AlertDialog.Builder(a).setTitle("Filter & sort").setView(scroll)
+        a.alert("Filter & sort").setView(scroll)
             .setNegativeButton("Cancel",null).setNeutralButton("Reset",(d,i)->apply(defaults()))
             .setPositiveButton("Apply",(d,i)->{
                 int sort=order.getSelectedItemPosition();
@@ -192,7 +219,7 @@ final class CatalogTools {
         String[] vals=all.toArray(new String[0]);boolean[] check=new boolean[vals.length];
         JSONArray old=f.optJSONArray(KEYS[j]);
         for(int k=0;old!=null&&k<old.length();k++){int ix=Arrays.asList(vals).indexOf(old.optString(k));if(ix>=0)check[ix]=true;}
-        new AlertDialog.Builder(a).setTitle(LABELS[j]).setMultiChoiceItems(vals,check,(d,i,b)->check[i]=b)
+        a.alert(LABELS[j]).setMultiChoiceItems(vals,check,(d,i,b)->check[i]=b)
             .setNeutralButton("All",(d,i)->{f.remove(KEYS[j]);row.setText(summary(f,j));})
             .setNegativeButton("Cancel",null).setPositiveButton("Done",(d,i)->{
                 JSONArray chosen=new JSONArray();
@@ -209,7 +236,7 @@ final class CatalogTools {
                 case 0:a.pick(a.CATALOG_IMPORT);break;
                 case 1:
                     EditText input=new EditText(a);input.setHint("https://…");input.setText(local().getString("catalogUrl",""));input.setSingleLine();
-                    new AlertDialog.Builder(a).setTitle("Catalog URL").setView(input).setNegativeButton("Cancel",null)
+                    a.alert("Catalog URL").setView(input).setNegativeButton("Cancel",null)
                         .setPositiveButton("Preview",(d,w)->{
                             String url=input.getText().toString().trim();
                             if(!url.startsWith("https://"))a.notice("Use an HTTPS URL");else download(url,false);
@@ -245,7 +272,7 @@ final class CatalogTools {
         else summary.append("\n\nUse this catalog for all decks? Your saved cards stay intact.");
         a.runOnUiThread(()->{
             if(a.isDestroyed())return;
-            AlertDialog.Builder b=new AlertDialog.Builder(a).setTitle(archive==null?"Review catalog":"Restore archive").setMessage(summary.toString()).setNegativeButton("Cancel",null);
+            AlertDialog.Builder b=a.alert(archive==null?"Review catalog":"Restore archive").setMessage(summary.toString()).setNegativeButton("Cancel",null);
             if(archive!=null)b.setNeutralButton("Decks only",(d,w)->a.send("archive",archive,0));
             b.setPositiveButton(archive==null?"Install":"Include settings",(d,w)->{
                 Runnable done=()->{
@@ -282,7 +309,7 @@ final class CatalogTools {
                     local().edit().putLong("checked",System.currentTimeMillis()).apply();
                     if(weekly){
                         if(version>a.syncCatalog().optInt("version"))a.runOnUiThread(()->{
-                            if(!a.isDestroyed())new AlertDialog.Builder(a).setTitle("New card data available")
+                            if(!a.isDestroyed())a.alert("New card data available")
                                 .setMessage("Review the latest gcg-api catalog?").setPositiveButton("Review",(d,i)->download("",false))
                                 .setNegativeButton("Later",null).show();
                         });

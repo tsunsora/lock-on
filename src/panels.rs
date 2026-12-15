@@ -137,6 +137,7 @@ impl State {
         Ok(())
     }
     pub(super) fn poll(&mut self, a: &App) -> Result<()> {
+        self.updates.poll(&self.db, a)?;
         if !matches!(a.get_dialog(), 50 | 51) && self.panels.poster.take().is_some() {
             a.set_export_picture(Image::default());
         }

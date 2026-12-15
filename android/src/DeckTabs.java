@@ -37,6 +37,7 @@ final class DeckTabs {
     void restore(boolean deck){
         Position p=views.get(key+(deck?":deck":":cards"));
         String query=p==null?"":p.query;
+        boolean switched=a.inDeck!=deck;
         a.inDeck=deck;a.tabs();
         a.getPreferences(0).edit().putBoolean("editor",deck).apply();
         a.search.setText(query);a.search.setSelection(query.length());a.search.removeCallbacks(a.filter);
@@ -45,6 +46,7 @@ final class DeckTabs {
         JSONObject view=CatalogTools.put(CatalogTools.put(new JSONObject(),"query",query),"filters",f);
         a.apply("view",view.toString(),deck?1:0,()->{
             if(p!=null)a.list.onRestoreInstanceState(p.scroll);
+            if(switched)a.arrive(a.list.getVisibility()==View.VISIBLE?a.list:a.empty,deck?18:-18);
         });
     }
     private boolean sameTabs(JSONArray next,JSONArray labels){
@@ -57,6 +59,7 @@ final class DeckTabs {
     void update(JSONObject page){
         JSONArray next=page.optJSONArray("ids"),labels=page.optJSONArray("names");
         if(sameTabs(next,labels))return;
+        String previous=key;
         ids=next;names=labels;
         key=ids.optString(a.active);
         Set<String> valid=new HashSet<>();
@@ -81,6 +84,10 @@ final class DeckTabs {
             chips.addView(chip);
         }
         strip.setVisibility(open.size()>1?View.VISIBLE:View.GONE);
+        if(!previous.isEmpty()&&!previous.equals(key)){
+            a.arrive(a.title,10);
+            if(a.inDeck)a.arrive(a.list,18);
+        }
     }
     void cycle(int direction){
         if(ids.length()>1&&a.ready)a.send("switch","",(a.active+direction+ids.length())%ids.length());

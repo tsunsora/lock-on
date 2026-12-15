@@ -122,7 +122,7 @@ final class SyncTools {
     private interface Work<T> { T run() throws Exception; }
     private <T> void run(String title,String message,Work<T> work,Consumer<T> done) {
         if (closed) return;
-        AlertDialog progress = new AlertDialog.Builder(a).setTitle(title).setMessage(message).setCancelable(false).show();
+        AlertDialog progress = a.alert(title).setMessage(message).setCancelable(false).show();
         network.execute(() -> {
             try {
                 T result = work.run();
@@ -144,7 +144,7 @@ final class SyncTools {
         a.show("Sync stopped",reason);
     }
     private void confirm(String title,String body,String action,Runnable accept,Runnable decline) {
-        new AlertDialog.Builder(a).setTitle(title).setMessage(body)
+        a.alert(title).setMessage(body)
                 .setPositiveButton(action,(d,i)->accept.run())
                 .setNegativeButton("Cancel",(d,i)->decline.run()).setOnCancelListener(d->decline.run()).show();
     }
@@ -180,7 +180,7 @@ final class SyncTools {
         }
         int base = peers.size();
         Collections.addAll(options,"Find nearby computers","Enter address or pairing link","Scan pairing QR");
-        AlertDialog sync = new AlertDialog.Builder(a).setTitle("Sync over Wi-Fi").setItems(options.toArray(new String[0]),(d,i)->{
+        AlertDialog sync = a.alert("Sync over Wi-Fi").setItems(options.toArray(new String[0]),(d,i)->{
             if (i<base) paired(peers.get(i));
             else if (i==base) nearby();
             else if (i==base+1) manual("");
@@ -203,7 +203,7 @@ final class SyncTools {
         addr.setSingleLine(); addr.setText(value);
         code.setHint("Pairing code for manual address"); code.setSingleLine();
         form.addView(addr); form.addView(code);
-        new AlertDialog.Builder(a).setTitle("Connect to Windows").setView(form)
+        a.alert("Connect to Windows").setView(form)
                 .setPositiveButton("Connect",(d,i)-> {
                     try {
                         String raw = addr.getText().toString().trim();
@@ -255,7 +255,7 @@ final class SyncTools {
     private void paired(JSONObject p) {
         String[] choices={"Merge both libraries","Send current deck as a copy","Receive deck copies",
                 "Check computer requests","Make phone match computer","Make computer match phone","Forget computer"};
-        new AlertDialog.Builder(a).setTitle(p.optString("name")).setItems(choices,(d,i)->{
+        a.alert(p.optString("name")).setItems(choices,(d,i)->{
             switch (i) {
                 case 0: transfer(p,"MERGE",null); break;
                 case 1: share(p); break;
@@ -464,7 +464,7 @@ final class SyncTools {
         status.setPadding(a.dp(22),a.dp(16),a.dp(22),a.dp(16));
         LinearLayout root=a.box(true);
         root.addView(status); root.addView(list,-1,a.dp(196));
-        AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Nearby computers").setView(root)
+        AlertDialog dialog=a.alert("Nearby computers").setView(root)
                 .setNegativeButton("Close",null).setPositiveButton("Enter address",(d,i)->manual("")).create();
         list.setOnItemClickListener((parent,view,i,id)->{
             NsdServiceInfo info=devices.get(i);

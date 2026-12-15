@@ -15,11 +15,14 @@ Build with `cargo build --locked --release`. For a full walkthrough, [prepare th
 | `--verify` | Text lists, editor, preferences, tabs, imports, backups, folder Undo, history, match records, export and sync selection. Look for `native-review/checks.txt` and a zero exit code. |
 | `--review` | Capture the 1320 × 828 desktop walkthrough. |
 | `--review --small` | Capture the 990 × 680 compact layout in light mode. Set `SLINT_SCALE_FACTOR=1.5` to test 150% display scaling. |
+| `--review --motion-review` | Open artwork from the editor and browser. Exercise tilt, return, dismissal, Reduced Motion and a scale change. Read `motion-checks.txt` and compare the face, turned, returned and reduced captures. |
 
-Inspect the default software renderer first. Review long card names, filter wrapping, tabs, quantity controls, alternate artwork, the Settings sidebar, split editor and version comparisons. Check the native caption, system controls and taskbar icon separately. Keep captures private because they may include addresses and pairing codes.
+Use the default Skia CPU renderer first. It supports rotation and scale and rasterizes controls at the current display density. The basic Slint software backend omits transforms. Leave `SLINT_BACKEND` unset for normal checks. The [viewer](../src/inspect.rs) projects the original artwork during movement and releases the temporary image at rest. Review long card names, filter wrapping, tabs, quantity controls, alternate artwork, the Settings sidebar, split editor and version comparisons. Check the native caption, system controls and taskbar icon separately. Keep captures private because they may include addresses and pairing codes.
 
 ## Android walkthroughs
 
 Build the [test app](../android/README.md#try-the-bundled-sample) and verify both themes, navigation, keyboard focus, card filters and the edit controls. Test multiple quick edits, close the app and reopen the deck. Check that restoring an older list preserves newer notes. Use separate test data for the full catalog.
+
+Check the largest interface size in both grid and list mode. Open Details and tap the artwork. Drag toward a corner, release and check that the face returns to its original position. Repeat with **Settings → Animations → Reduced** and confirm the card stays still. Check the hand fan in grid view, redraw, keep the hand, toggle shield visibility twice and draw another card. Use a deck with at least twelve main cards for that sequence.
 
 With a disposable Windows profile, test pairing, declining a request, receiving a fresh invitation, merging and conflict review. Include physical devices and a Wi-Fi router when checking discovery. A forwarded emulator connection exercises the protocol without testing router discovery.

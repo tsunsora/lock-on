@@ -66,21 +66,8 @@ pub(super) fn bind(app: &super::App, trace_frames: bool) {
         },
     };
 
-    // The software renderer has no rendering notifier. Queue the benchmark
-    // callback after winit finishes dispatching RedrawRequested in that case.
-    // Keep the direct AfterRendering sample on backends that support it.
-    let use_redraw = trace_frames && {
-        let weak = app.as_weak();
-        app.window()
-            .set_rendering_notifier(move |event, _| {
-                if matches!(event, slint::RenderingState::AfterRendering)
-                    && let Some(a) = weak.upgrade()
-                {
-                    a.invoke_frame_presented();
-                }
-            })
-            .is_err()
-    };
+    // The Skia CPU surface accepts a rendering notifier but has no graphics
+    // API to pass to it. Sample once after winit finishes each redraw instead.
     let app_weak = app.as_weak();
     let mut previous = None;
     let mut modifiers = ModifiersState::empty();
@@ -90,6 +77,13 @@ pub(super) fn bind(app: &super::App, trace_frames: bool) {
         // Like Compose's preview key handler, shortcuts work while a text field
         // owns focus. Do not intercept editing keys, AltGr or system shortcuts.
         match event {
+            WindowEvent::ScaleFactorChanged { scale_factor, .. }
+                if std::env::var_os("SLINT_SCALE_FACTOR").is_none() =>
+            {
+                // Slint first handles the monitor DPI. Apply the user's zoom on top.
+                let dpi = *scale_factor as f32;
+                let _ = app_weak.upgrade_in_event_loop(move |a| a.invoke_monitor_scale(dpi));
+            }
             WindowEvent::ModifiersChanged(m) => modifiers = m.state(),
             WindowEvent::Focused(false) => modifiers = ModifiersState::empty(),
             WindowEvent::KeyboardInput {
@@ -102,7 +96,8 @@ pub(super) fn bind(app: &super::App, trace_frames: bool) {
                 && let Some(app) = app_weak.upgrade() =>
             {
                 let key = event.key_without_modifiers();
-                let ctrl = modifiers.control_key() && app.get_dialog() == 0;
+                let ctrl =
+                    modifiers.control_key() && app.get_dialog() == 0 && app.get_card_menu() != 5;
                 match key.as_ref() {
                     Key::Named(NamedKey::Escape) => {
                         if !event.repeat {
@@ -127,7 +122,7 @@ pub(super) fn bind(app: &super::App, trace_frames: bool) {
         if matches!(event, WindowEvent::RedrawRequested)
             && let Some(app) = app_weak.upgrade()
         {
-            if use_redraw {
+            if trace_frames {
                 let _ = app_weak.upgrade_in_event_loop(|a| a.invoke_frame_presented());
             }
             let palette = app.global::<Palette>();

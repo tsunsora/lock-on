@@ -1,6 +1,7 @@
 package app.lockon.rustlab;
 
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.text.*;
 import android.view.*;
 import android.widget.*;
@@ -34,7 +35,7 @@ final class DeckTools {
     }
     private static AlertDialog.Builder form(MainActivity a,String title,LinearLayout l){
         ScrollView s=new ScrollView(a);s.addView(l);
-        return new AlertDialog.Builder(a).setTitle(title).setView(s).setNegativeButton("Cancel",null);
+        return a.alert(title).setView(s).setNegativeButton("Cancel",null);
     }
     private static EditText field(MainActivity a,LinearLayout l,String name,String text,boolean multiline){
         TextView label=new TextView(a);label.setText(name);label.setPadding(0,a.dp(8),0,0);l.addView(label);
@@ -53,7 +54,7 @@ final class DeckTools {
         });
     }
     private static void confirm(MainActivity a,String title,String body,String action,Runnable go){
-        new AlertDialog.Builder(a).setTitle(title).setMessage(body).setNegativeButton("Cancel",null)
+        a.alert(title).setMessage(body).setNegativeButton("Cancel",null)
             .setPositiveButton(action,(dialog,i)->go.run()).show();
     }
     static void menu(MainActivity a){
@@ -63,7 +64,7 @@ final class DeckTools {
                 "Match log","Versions & conflicts","Duplicate","Folders","Delete deck"));
             actions.add("Keep current version");
             if(data.optBoolean("undo"))actions.add("Undo last deletion");
-            new AlertDialog.Builder(a).setTitle(a.snapshot.optString("name")).setItems(actions.toArray(new String[0]),(d,i)->{
+            a.alert(a.snapshot.optString("name")).setItems(actions.toArray(new String[0]),(d,i)->{
                 switch(i){
                     case 0:metadata(a);break;
                     case 1:analysis(a);break;
@@ -79,6 +80,22 @@ final class DeckTools {
             }).setNegativeButton("Close",null).show();
         });
     }
+    private static Spinner picker(MainActivity a,String label,List<String> choices){
+        Spinner spinner=new Spinner(a);
+        spinner.setContentDescription(label);
+        spinner.setMinimumHeight(a.dp(48));
+        spinner.setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_spinner_dropdown_item,choices){
+            @Override public View getView(int position,View old,ViewGroup parent){
+                TextView value=old instanceof TextView?(TextView)old:a.text("",15,a.INK,false);
+                value.setSingleLine();
+                value.setEllipsize(TextUtils.TruncateAt.END);
+                value.setText(getItem(position));
+                value.setPadding(a.dp(4),0,0,0);
+                return value;
+            }
+        });
+        return spinner;
+    }
     static void browse(MainActivity a){
         if(!a.ready)return;
         a.query("library","",0,data->{
@@ -87,24 +104,26 @@ final class DeckTools {
             JSONArray folders=data.optJSONArray("folders"),rows=data.optJSONArray("rows");
             EditText find=new EditText(a);find.setHint("Search decks, cards, tags or notes");find.setSingleLine();
             find.setMinHeight(a.dp(48));panel.addView(find,-1,-2);
-            Spinner folder=new Spinner(a),sort=new Spinner(a),filter=new Spinner(a);
             List<String> all=new ArrayList<>(Arrays.asList("All folders","Unfiled"));all.addAll(Arrays.asList(strings(folders)));
-            folder.setAdapter(new ArrayAdapter<>(a,android.R.layout.simple_spinner_dropdown_item,all));
-            sort.setAdapter(new ArrayAdapter<>(a,android.R.layout.simple_spinner_dropdown_item,new String[]{"Recent","Name","Deck size","Folder","Games"}));
-            filter.setAdapter(new ArrayAdapter<>(a,android.R.layout.simple_spinner_dropdown_item,new String[]{"All","Legal","Draft","Conflicts"}));
-            tools.addView(folder,a.flex());tools.addView(filter,a.flex());tools.addView(sort,a.flex());panel.addView(tools,-1,-2);
+            Spinner folder=picker(a,"Folder",all);
+            Spinner sort=picker(a,"Sort by",Arrays.asList("Recent","Name","Deck size","Folder","Games"));
+            Spinner filter=picker(a,"Status",Arrays.asList("All","Legal","Draft","Conflicts"));
+            if(a.getResources().getDisplayMetrics().widthPixels<a.dp(Math.round(500*Math.max(1f,a.fontScale))))
+                panel.addView(folder,a.F,a.W);
+            else tools.addView(folder,a.flex());
+            tools.addView(filter,a.flex());tools.addView(sort,a.flex());panel.addView(tools,a.F,a.W);
             GridView list=new GridView(a);
             list.setHorizontalSpacing(a.dp(12));list.setVerticalSpacing(a.dp(5));
             list.setNumColumns(a.grid?Math.max(1,(a.getResources().getDisplayMetrics().widthPixels-a.dp(92))/a.dp(285)):1);
             List<JSONObject> visible=new ArrayList<>();
             class DeckRow extends LinearLayout {
                 final ImageView art=new ImageView(a);
-                final TextView title=new TextView(a),subtitle=new TextView(a),status=a.text("",12,a.GOLD,true);
+                final TextView title=a.text("",17,a.INK,true),subtitle=a.text("",14,a.SUB,false),status=a.text("",12,a.GOLD,true);
                 DeckRow(){
                     super(a);setGravity(Gravity.CENTER_VERTICAL);setMinimumHeight(a.dp(68));setPadding(0,a.dp(5),0,a.dp(5));
                     addView(art,a.dp(45),a.dp(62));
                     LinearLayout info=a.box(true);info.setPadding(a.dp(8),0,0,0);
-                    title.setTextSize(17);title.setTypeface(null,1);
+                    title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);
                     info.addView(title);info.addView(subtitle);info.addView(status);addView(info,a.flex());
                 }
                 void bind(JSONObject item){
@@ -129,13 +148,13 @@ final class DeckTools {
                 }
             };
             list.setAdapter(adapter);panel.addView(list,new LinearLayout.LayoutParams(-1,0,1f));
-            TextView empty=new TextView(a);empty.setText(data.optBoolean("draft")?"Create a deck or add a card to save your first deck.":"No matching decks");empty.setPadding(0,a.dp(16),0,a.dp(16));panel.addView(empty);list.setEmptyView(empty);
+            TextView empty=new TextView(a);empty.setGravity(Gravity.CENTER);empty.setText(data.optBoolean("draft")?"Create a deck or add a card to save your first deck.":"No matching decks");empty.setPadding(0,a.dp(16),0,a.dp(16));panel.addView(empty,a.F,a.W);list.setEmptyView(empty);
             if(data.optBoolean("undo")) panel.addView(a.button("Undo last deletion",null),-1,-2);
-            AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Decks").setView(panel).setPositiveButton("New deck",(d,i)->
+            AlertDialog dialog=a.alert("Decks").setView(panel).setPositiveButton("New deck",(d,i)->
                 prompt(a,"New deck","Deck name","",s->a.send("new",s,0))).setNeutralButton("Folders",(d,i)->folders(a,folders))
                 .setNegativeButton("Close",null).show();
             if(data.optBoolean("undo"))panel.getChildAt(panel.getChildCount()-1).setOnClickListener(v->{dialog.dismiss();a.send("undoDelete","",0);});
-            dialog.getWindow().setLayout(-1,-1);
+            dialog.getWindow().setLayout(a.F,a.W);
             Runnable refresh=()->{
                 visible.clear();
                 String text=find.getText().toString().trim().toLowerCase(Locale.ROOT);
@@ -184,10 +203,10 @@ final class DeckTools {
     }
     static void folders(MainActivity a,JSONArray existing){
         List<String> options=new ArrayList<>();options.add("New folder");options.addAll(Arrays.asList(strings(existing)));
-        new AlertDialog.Builder(a).setTitle("Folders").setItems(options.toArray(new String[0]),(d,i)->{
+        a.alert("Folders").setItems(options.toArray(new String[0]),(d,i)->{
             if(i==0){prompt(a,"New folder","Folder name","",s->a.send("folder",obj("name",s).toString(),0));return;}
             String f=options.get(i);
-            new AlertDialog.Builder(a).setTitle(f).setItems(new String[]{"Move current deck here","Rename","Remove folder"},(dd,k)->{
+            a.alert(f).setItems(new String[]{"Move current deck here","Rename","Remove folder"},(dd,k)->{
                 if(k==0)a.send("metadata",obj("name",a.snapshot.optString("name"),"notes",a.snapshot.optString("notes"),"tags",a.snapshot.optJSONArray("tags"),"folder",f).toString(),0);
                 if(k==1)prompt(a,"Rename folder","Folder name",f,s->a.send("folder",obj("old",f,"name",s).toString(),0));
                 if(k==2)confirm(a,"Remove folder?","Decks in "+f+" will become unfiled.","Remove",()->a.send("folder",obj("old",f).toString(),0));
@@ -204,7 +223,7 @@ final class DeckTools {
             JSONObject g=matches.optJSONObject(matches.length()-i-1);
             rows[i+1]=g.optString("result")+"   "+g.optString("opponent")+"\n"+date(g.optLong("playedAt"))+(g.isNull("wentFirst")?"":g.optBoolean("wentFirst")?"  ·  First":"  ·  Second");
         }
-        new AlertDialog.Builder(a).setTitle("Match log").setItems(rows,(d,i)->game(a,i==0?new JSONObject():matches.optJSONObject(matches.length()-i))).setNegativeButton("Close",null).show();
+        a.alert("Match log").setItems(rows,(d,i)->game(a,i==0?new JSONObject():matches.optJSONObject(matches.length()-i))).setNegativeButton("Close",null).show();
     }
     static String date(long time){return DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT).format(new Date(time));}
     static void game(MainActivity a,JSONObject g){
@@ -231,7 +250,7 @@ final class DeckTools {
                 items.add(v);labels.add((deck.optBoolean("deleted")?"Deleted · ":"")+deck.optString("name")+"\n"+date(v.optLong("time"))+"  ·  "+deck.optJSONArray("matches").length()+" games");
             }
             if(items.isEmpty()){a.show("Versions","Earlier versions appear here after your first edit.");return;}
-            new AlertDialog.Builder(a).setTitle(conflict?"Review conflicting versions":"Earlier versions").setItems(labels.toArray(new String[0]),(d,i)->{
+            a.alert(conflict?"Review conflicting versions":"Earlier versions").setItems(labels.toArray(new String[0]),(d,i)->{
                 JSONObject row=items.get(i),deck=row.optJSONObject("deck");
                 StringBuilder details=new StringBuilder(labels.get(i)).append("\n").append(value(deck,"folder")).append("  ").append(join(deck.optJSONArray("tags"),", ")).append("\n").append(deck.optString("notes")).append("\n\n");
                 details.append("Current → selected\n").append(join(row.optJSONArray("changes"),"\n")).append("\n\n");
@@ -249,49 +268,101 @@ final class DeckTools {
     }
     static void detail(MainActivity a,JSONObject card){
         String id=card.optString("id");a.query("cardInfo",id,0,c->{
-            LinearLayout l=panel(a);String kind=c.optString("kind");
-            TextView summary=new TextView(a);summary.setText(id+"   ·   "+kind+"   "+join(c.optJSONArray("colors")," / ")+"\n"+
-                c.optString("set")+"   "+c.optString("rarity")+"   "+join(c.optJSONArray("traits"),", "));
-            l.addView(summary);
-            ImageView art=new ImageView(a);art.setAdjustViewBounds(true);l.addView(art,-1,a.dp(255));a.load(art,card.optString("art"),true);
+            String kind=c.optString("kind");
+            Dialog dialog=new Dialog(a);
+            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            LinearLayout sheet=a.box(true);
+            FrameLayout header=new FrameLayout(a);
+            TextView heading=a.text(card.optString("name"),19,a.INK,true);
+            heading.setGravity(Gravity.CENTER);
+            heading.setMaxLines(2);heading.setEllipsize(TextUtils.TruncateAt.END);
+            heading.setPadding(a.dp(52),a.dp(6),a.dp(52),a.dp(6));
+            heading.setMinHeight(a.dp(56));
+            header.addView(heading,a.F,a.W);
+            ImageButton close=new ImageButton(a);
+            close.setBackground(null);close.setContentDescription("Close");
+            close.setImageDrawable(a.icon("x",a.INK));a.interactive(close,24);
+            close.setOnClickListener(v->dialog.dismiss());
+            header.addView(close,new FrameLayout.LayoutParams(a.dp(48),a.dp(48),Gravity.END|Gravity.CENTER_VERTICAL));
+            sheet.addView(header,a.F,a.W);
+            ScrollView scroll=new ScrollView(a);
+            LinearLayout l=panel(a);l.setPadding(a.dp(16),0,a.dp(16),a.dp(16));
+            scroll.addView(l,a.F,a.W);
+            sheet.addView(scroll,a.F,a.W);
+            dialog.setContentView(sheet);
+            dialog.getWindow().setBackgroundDrawable(a.pill(a.PANEL,22));
+            TextView summary=a.text(id+"   ·   "+kind+"   "+join(c.optJSONArray("colors")," / ")+"\n"+
+                c.optString("set")+"   "+c.optString("rarity")+"   "+join(c.optJSONArray("traits"),", "),13,a.SUB,false);
+            summary.setGravity(Gravity.CENTER);
+            summary.setPadding(0,0,0,a.dp(10));l.addView(summary,a.F,a.W);
+            ImageView art=new ImageView(a);
+            int height=Math.max(168,Math.min(255,a.getResources().getConfiguration().screenHeightDp*27/100));
+            l.addView(art,a.F,a.dp(height));a.load(art,card.optString("art"),true);
             if(card.optString("art").isEmpty()||!a.enabled("showArtwork",true))art.setVisibility(View.GONE);
             StringBuilder stats=new StringBuilder();
-            for(String key:new String[]{"level","cost","ap","hp"})if(!c.isNull(key))stats.append(key.toUpperCase(Locale.ROOT)).append(" ").append(c.optInt(key)).append("   ");
-            TextView body=new TextView(a);body.setText(stats+"\n"+c.optString("text")+(c.isNull("link")?"":"\n"+c.optString("link")));body.setTextIsSelectable(true);
-            body.setPadding(0,a.dp(8),0,a.dp(10));l.addView(body);
-            AlertDialog dialog=form(a,card.optString("name"),l).setNegativeButton("Close",null).create();
-            art.setOnClickListener(v->{ImageView image=new ImageView(a);image.setAdjustViewBounds(true);a.load(image,card.optString("art"),true);
-                new AlertDialog.Builder(a).setView(image).setPositiveButton("Done",null).show();});
+            for(String key:new String[]{"level","cost","ap","hp"})if(!c.isNull(key)){
+                if(stats.length()>0)stats.append("   ");
+                stats.append(key.toUpperCase(Locale.ROOT)).append(" ").append(c.optInt(key));
+            }
+            if(stats.length()>0){
+                TextView values=a.text(stats.toString(),14,a.INK,true);
+                values.setGravity(Gravity.CENTER);values.setPadding(0,a.dp(10),0,0);
+                l.addView(values,a.F,a.W);
+            }
+            TextView body=a.text(c.optString("text")+(c.isNull("link")?"":"\n"+c.optString("link")),14,a.INK,false);
+            body.setTextIsSelectable(true);
+            body.setPadding(0,a.dp(8),0,a.dp(6));l.addView(body,a.F,a.W);
+            JSONArray colors=c.optJSONArray("colors");
+            String color=colors==null?"":colors.optString(0);
+            art.setContentDescription("Inspect "+card.optString("name"));
+            art.setOnClickListener(v->CardInspect.open(a,card,color));
             if(a.editable&&c.optBoolean("playable")){
                 JSONArray variants=c.optJSONArray("variants");
                 for(int j=0;j<2;j++){
                     final int side=j;
                     JSONObject e=c.optJSONObject(side==0?"main":"side");int count=e==null?0:e.optInt("quantity");
                     LinearLayout steps=a.box(false);
-                    TextView section=new TextView(a);section.setText((side==1?"Side":"RESOURCE".equals(kind)?"Resource":"Main")+"  ·  "+count);
+                    TextView section=a.text((side==1?"Side":"RESOURCE".equals(kind)?"Resource":"Main")+"  ·  "+count,15,a.INK,true);
                     steps.addView(section,a.flex());
                     String op=side==1?"side":"adjust";
-                    TextView minus=a.button("−",v->{dialog.dismiss();a.send(op,id,-1);});
-                    minus.setEnabled(count>0);minus.setContentDescription("Remove from "+section.getText());steps.addView(minus);
-                    TextView plus=a.button("+",v->{dialog.dismiss();a.send(op,id,1);});
-                    plus.setContentDescription("Add to "+section.getText());steps.addView(plus);l.addView(steps,-1,-2);
+                    TextView minus=a.stepButton(false,v->{dialog.dismiss();a.send(op,id,-1);});
+                    minus.setEnabled(count>0);minus.setAlpha(count>0?1f:.45f);minus.setContentDescription("Remove from "+section.getText());steps.addView(minus,a.dp(48),a.dp(48));
+                    TextView plus=a.stepButton(true,v->{dialog.dismiss();a.send(op,id,1);});
+                    plus.setContentDescription("Add to "+section.getText());LinearLayout.LayoutParams add=new LinearLayout.LayoutParams(a.dp(48),a.dp(48));add.leftMargin=a.dp(6);
+                    steps.addView(plus,add);
+                    LinearLayout.LayoutParams group=new LinearLayout.LayoutParams(a.F,a.W);group.topMargin=a.dp(6);
+                    l.addView(steps,group);
                     if(count>0){
                         LinearLayout row=a.box(false);
                         row.addView(a.button(side==0?"Move to side":"Move to deck",v->{dialog.dismiss();a.send("move",id,side==0?1:-1);}),a.flex());
                         if(variants.length()>0)row.addView(a.button("Printing",v->{
                             String[] labels=new String[variants.length()+1];labels[0]="Default artwork";
                             for(int p=0;p<variants.length();p++)labels[p+1]=variants.optJSONArray(p).optString(0);
-                            new AlertDialog.Builder(a).setTitle("Choose printing").setItems(labels,(d,index)->{
+                            a.alert("Choose printing").setItems(labels,(d,index)->{
                                 dialog.dismiss();a.send("printing",obj("id",id,"printing",index==0?"":labels[index]).toString(),side);
                             }).setNegativeButton("Cancel",null).show();
                         }),a.flex());
-                        l.addView(row,-1,-2);
+                        for(int i=0;i<row.getChildCount();i++){
+                            View action=row.getChildAt(i);action.setBackground(a.pill(a.BLUE,14));
+                            if(i>0)((LinearLayout.LayoutParams)action.getLayoutParams()).leftMargin=a.dp(6);
+                        }
+                        row.setPadding(0,a.dp(6),0,0);
+                        l.addView(row,a.F,a.W);
                     }
                 }
                 boolean cover=id.equals(value(a.snapshot,"coverCard"));
-                l.addView(a.button(cover?"Clear cover":"Use as cover",v->{dialog.dismiss();a.send("cover",cover?"":id,0);}),-1,-2);
+                TextView use=a.button(cover?"Clear cover":"Use as cover",v->{dialog.dismiss();a.send("cover",cover?"":id,0);});
+                use.setBackground(a.pill(a.BLUE,14));
+                LinearLayout.LayoutParams space=new LinearLayout.LayoutParams(a.F,a.W);
+                space.topMargin=a.dp(6);l.addView(use,space);
             }
             dialog.show();
+            int width=Math.min(a.dp(560),a.getResources().getDisplayMetrics().widthPixels-a.dp(24));
+            dialog.getWindow().setLayout(width,a.W);
+            if(a.motion()&&art.getVisibility()==View.VISIBLE){
+                art.setScaleX(.94f);art.setScaleY(.94f);art.setAlpha(0f);
+                art.animate().scaleX(1).scaleY(1).alpha(1).setDuration(280);
+            }
         });
     }
 }

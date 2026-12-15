@@ -25,13 +25,15 @@ No account, no cloud server, no ads.
 
 Choose a download from [GitHub Releases](https://github.com/tsunsora/lock-on/releases/latest). The Windows and Android releases include a card database and artwork for offline use.
 
-| Platform | Download for 26.12.19 | How to run it |
+| Platform | Download for 26.12.21 | How to run it |
 | --- | --- | --- |
-| Windows x64 | [Installer (.msi)](https://github.com/tsunsora/lock-on/releases/download/v26.12.19/LockOn-26.12.19-windows.msi) | Close Lock On and run the installer from your Windows account. |
-| Windows x64 | [Portable (.zip)](https://github.com/tsunsora/lock-on/releases/download/v26.12.19/LockOn-26.12.19-windows.zip) | Extract the entire folder somewhere writable, then open **Lock On.exe**. |
-| Android 8 and later | [Signed APK](https://github.com/tsunsora/lock-on/releases/download/v26.12.19/LockOn-26.12.19-android.apk) | Install the APK on an ARM64 or x86-64 device. |
+| Windows x64 | [Installer (.msi)](https://github.com/tsunsora/lock-on/releases/download/v26.12.21/LockOn-26.12.21-windows.msi) | Close Lock On and run the installer from your Windows account. |
+| Windows x64 | [Portable (.zip)](https://github.com/tsunsora/lock-on/releases/download/v26.12.21/LockOn-26.12.21-windows.zip) | Extract the entire folder somewhere writable, then open **Lock On.exe**. |
+| Android 8 and later | [Signed APK](https://github.com/tsunsora/lock-on/releases/download/v26.12.21/LockOn-26.12.21-android.apk) | Install the APK on an ARM64 or x86-64 device. |
 
-Updates are manual. The current Windows builds are unsigned, so Windows may show a SmartScreen warning.
+**Upgrading from 26.12.20 or earlier?** Install this update manually once. The current Windows builds are unsigned, so Windows may show a SmartScreen warning.
+
+Starting in 26.12.21, open **Settings → Data & updates → App updates** to check for a newer stable GitHub release. Daily checks are on by default. On Windows, choose **Download** and **Restart and update**, or enable **Update automatically** to install on exit. The MSI and portable builds keep their own installation type and profile. Android offers an optional download on unmetered networks and requires confirmation to install. The weekly card database check is separate.
 
 **Upgrading from Lock On Native?** Back up your decks first. Use the same Windows account for an MSI upgrade or install the APK over the existing Android app. For portable upgrades, follow the [profile transfer steps](docs/RUST_MIGRATION.md) before first launch.
 

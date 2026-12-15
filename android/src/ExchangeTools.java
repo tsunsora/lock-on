@@ -36,7 +36,7 @@ final class ExchangeTools {
             "Save registration sheet as HTML", "Sort within card type · " + SORTS[order],
             "Edit current deck as text"
         };
-        new AlertDialog.Builder(a).setTitle("Import & export").setItems(options, (dialog, i) -> {
+        a.alert("Import & export").setItems(options, (dialog, i) -> {
             if (i == 0) paste(a, "");
             if (i == 1) {
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
@@ -56,7 +56,7 @@ final class ExchangeTools {
                 });
             }
             if (i == 7) {
-                new AlertDialog.Builder(a).setTitle("Sort within card type")
+                a.alert("Sort within card type")
                     .setSingleChoiceItems(SORTS, order, (d, chosen) -> {
                         prefs(a).edit().putInt("order", chosen).apply();
                         d.dismiss();
@@ -74,7 +74,7 @@ final class ExchangeTools {
         field.setMaxLines(12);
         field.setGravity(Gravity.TOP | Gravity.START);
         field.setPadding(a.dp(20), a.dp(12), a.dp(20), a.dp(12));
-        AlertDialog editor = new AlertDialog.Builder(a).setTitle("Edit current deck as text")
+        AlertDialog editor = a.alert("Edit current deck as text")
             .setView(field).setNegativeButton("Cancel", null).setPositiveButton("Review", null).create();
         editor.show();
         editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
@@ -82,7 +82,7 @@ final class ExchangeTools {
                 + ",\"text\":" + JSONObject.quote(field.getText().toString()) + "}";
             a.query("exchange", change, 6, result -> {
                 if (!editor.isShowing()) return;
-                new AlertDialog.Builder(a).setTitle("Replace name, tags and card list?")
+                a.alert("Replace name, tags and card list?")
                     .setMessage(result.optString("preview"))
                     .setNegativeButton("Keep editing", null)
                     .setPositiveButton("Save changes", (d, i) -> {
@@ -101,7 +101,7 @@ final class ExchangeTools {
         field.setMaxLines(12);
         field.setGravity(Gravity.TOP | Gravity.START);
         field.setPadding(a.dp(20), a.dp(12), a.dp(20), a.dp(12));
-        new AlertDialog.Builder(a).setTitle("Import a list or code").setView(field)
+        a.alert("Import a list or code").setView(field)
             .setPositiveButton("Review", (d, i) -> preview(a, field.getText().toString()))
             .setNegativeButton("Cancel", null).show();
     }
@@ -109,7 +109,7 @@ final class ExchangeTools {
     private static void preview(MainActivity a, String input) {
         a.query("exchange", input, 5, reply -> {
             String backup = reply.optString("backup");
-            new AlertDialog.Builder(a).setTitle("Add as new decks?")
+            a.alert("Add as new decks?")
                 .setMessage(reply.optString("summary") + "\n\nExisting decks will stay unchanged.")
                 .setNegativeButton("Cancel", null)
                 .setNeutralButton("Edit list", (d, i) -> paste(a, input))
@@ -118,7 +118,7 @@ final class ExchangeTools {
     }
 
     private static void text(MainActivity a, String text) {
-        new AlertDialog.Builder(a).setTitle("Deck list").setMessage(text)
+        a.alert("Deck list").setMessage(text)
             .setNeutralButton("Save", (d, i) -> saveText(a, text, "txt", "text/plain"))
             .setNegativeButton("Copy", (d, i) -> {
                 ClipboardManager manager = (ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE);
@@ -230,7 +230,7 @@ final class ExchangeTools {
                     preview.setContentDescription(qr ? "Deck QR code" : "Deck image");
                     ScrollView scroll = new ScrollView(a);
                     scroll.addView(preview, -1, -2);
-                    new AlertDialog.Builder(a).setTitle(qr ? "QR · Main and resources" : "Image · Main deck")
+                    a.alert(qr ? "QR · Main and resources" : "Image · Main deck")
                         .setView(scroll).setNegativeButton("Close", null)
                         .setNeutralButton("Save", (d, i) -> save(a, file, "image/png"))
                         .setPositiveButton("Share", (d, i) -> {

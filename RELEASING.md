@@ -33,6 +33,10 @@ $msi = "./dist/LockOn-$version-windows.msi"
 
 The [portable packager](packaging/package.ps1) selects artwork by the SHA-256 of each catalog URL. Verify the file list and run the [desktop checks](docs/UI_PLAN.md) on disposable data. Use `msiexec /a` with a new target folder to inspect the MSI. For an unsigned installer, compare all extracted app files with the ZIP by hash. Test installation, shortcuts, upgrade and uninstall in an isolated Windows account.
 
+### App update checks
+
+Run `cargo test --locked --release release::tests::live_github_packages -- --ignored --nocapture` for an online check of both public Windows packages. It downloads and verifies the current MSI and ZIP in a temporary directory without installing them. Run `./android/tests/check-updates.ps1` with a JDK to check Android release selection and download verification. Its desktop JSON test library is hash-checked. Test the real installation flow only on disposable profiles. Include a first upgrade from an older build, a restart with a verified download, cancellation, retry, profile retention and an offline check.
+
 ### Windows signing
 
 The default build is unsigned. To sign the installer and its staged executable, pass `-SigningThumbprint` to [msi.ps1](packaging/msi.ps1) with a trusted code-signing certificate and its private key in the Windows Personal store. The script uses CurrentUser by default and accepts `-SigningStore LocalMachine`. It verifies the signatures and timestamps. The portable ZIP stays unchanged.
@@ -46,6 +50,6 @@ The script reads `keystore.properties` at the repository root. It needs `storeFi
 ## Publish
 
 1. Create a draft GitHub release for the reviewed commit. Attach the Windows MSI, portable ZIP, signed Android APK and the [legacy update manifest](packaging/lock-on-update.json).
-2. The manifest keeps the old Kotlin updater on 26.12.14 with no platform entries. Rust users download updates manually.
+2. The manifest keeps the old Kotlin updater on 26.12.14 with no platform entries. Leave it unchanged. From 26.12.21 the Rust apps read GitHub’s latest stable release directly. Use a tag of the form `v26.12.21` and exact names `LockOn-26.12.21-windows.msi`, `LockOn-26.12.21-windows.zip` and `LockOn-26.12.21-android.apk`, substituting the new version. Each uploaded file needs GitHub’s `sha256:` digest. Publish all three together. If portable paths change, account for the [updater file list](src/update_install.ps1) in the previous version.
 3. Include installation, backup, signing and data attribution information. Compare the uploaded sizes and SHA-256 hashes with the local files.
 4. Publish the approved release as Latest. Verify the tag, download all four assets and compare hashes again. Check the [Latest compatibility feed](https://github.com/tsunsora/lock-on/releases/latest/download/lock-on-update.json) separately.

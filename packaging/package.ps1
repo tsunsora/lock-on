@@ -44,7 +44,8 @@ Extract the entire folder into a writable location and open Lock On.exe.
 Start with an empty library. Use Settings > Data & updates > Restore backups as copies > Import for a Lock On backup. See RUST_MIGRATION.md for private archives.
 Lock On stores edits and pairing credentials inside data/native-profile.
 Keep that folder private. Back up both libraries before syncing. Mirroring can replace an entire library.
-The portable build is unsigned and has no automatic updates.
+Open Settings > Data & updates > App updates to check for new releases. Automatic installation on exit is optional.
+This Windows build is unsigned.
 
 Contains data from gcg-api (https://gcgapi.com), made available under the Open Database License (ODbL) v1.0.
 Not affiliated with Bandai. Gundam, card text and card images are copyright Bandai.

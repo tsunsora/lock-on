@@ -17,6 +17,16 @@ try {
     $dirs=@("$run/classes","$run/dex","$run/res/drawable",$assets)
     New-Item -ItemType Directory -Force -Path $dirs | Out-Null
     Copy-Item ../assets/lock-on.png "$run/res/drawable/lock_on.png"
+    Copy-Item ../assets/quicksand-bold.ttf,../licenses/Quicksand-OFL.txt,../licenses/Lucide-ISC.txt -Destination $assets
+    # Build vector drawables from the same 24-unit stroke icons as the desktop.
+    foreach ($name in 'decks','cards','edit','sync','settings','plus','minus','x','grid','list') {
+        $svg=[xml](Get-Content "../assets/$name.svg" -Raw)
+        $paths=foreach ($path in $svg.svg.g.path) {
+            '<path android:strokeColor="#ff000000" android:strokeWidth="1.9" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="{0}" />' -f $path.d
+        }
+        $vector='<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">' + ($paths -join '') + '</vector>'
+        Set-Content -LiteralPath "$run/res/drawable/ui_$name.xml" -Value $vector -Encoding utf8
+    }
     $catalog=if ($Sample) {'../assets/sample-catalog.json'} else {'../local/catalog.json'}
     Copy-Item $catalog "$assets/catalog.json"
     Copy-Item ../assets/rulesets.json "$assets/rulesets.json"

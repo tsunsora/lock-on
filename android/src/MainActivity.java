@@ -1,6 +1,10 @@
 package app.lockon.rustlab;
 
 import android.app.*;
+import android.animation.ValueAnimator;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.StateListDrawable;
+import android.view.animation.PathInterpolator;
 import android.content.Intent;
 import android.net.Uri;
 import android.util.AtomicFile;
@@ -33,9 +37,11 @@ public final class MainActivity extends Activity {
     GridView list;
     DeckTabs openDecks;
     FrameLayout dropZone;
-    TextView filterButton, viewButton;
+    TextView filterButton;
+    private PressButton viewButton;
     boolean grid;
     final CatalogTools tools=new CatalogTools(this);
+    AppUpdates updates;
     private volatile JSONObject preferences=new JSONObject();
     private volatile JSONObject cardFile;
     private String catalogPath="";
@@ -76,7 +82,63 @@ public final class MainActivity extends Activity {
         getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
         if(light)getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     }
+    private Typeface headings;
+    private View tabMarker;
+    private final PathInterpolator ease=new PathInterpolator(.2f,0,0,1);
     float fontScale=1;
+    boolean motion(){
+        return ValueAnimator.areAnimatorsEnabled()&&!"REDUCED".equals(pref("settings.motion","SYSTEM"));
+    }
+    Drawable icon(String name,int tint){
+        Drawable icon=getDrawable(getResources().getIdentifier("ui_"+name,"drawable",getPackageName())).mutate();
+        icon.setTint(tint);
+        return icon;
+    }
+    // Touch feedback transforms the drawing, never the layout or its touch targets.
+    void interactive(View view,int radius){
+        StateListDrawable wash=new StateListDrawable();
+        wash.addState(new int[]{android.R.attr.state_pressed},pill((INK&0xffffff)|0x15000000,radius));
+        GradientDrawable focus=pill(Color.TRANSPARENT,radius);focus.setStroke(dp(2),MINT);
+        wash.addState(new int[]{android.R.attr.state_focused},focus);
+        wash.addState(new int[]{android.R.attr.state_hovered},pill((INK&0xffffff)|0x0a000000,radius));
+        wash.addState(new int[0],pill(Color.TRANSPARENT,radius));
+        view.setForeground(wash);
+    }
+    void press(View v,boolean pressed){
+        boolean animate=motion()&&v.isAttachedToWindow();
+        float end=pressed&&animate ? .97f : 1;
+        if(!animate){
+            v.setScaleX(end);v.setScaleY(end);return;
+        }
+        v.animate().scaleX(end).scaleY(end).setDuration(pressed?80:120).setInterpolator(ease);
+    }
+    void arrive(View v,int dx){
+        if(!motion())return;
+        v.animate().cancel();
+        v.setTranslationX(dp(dx));v.setAlpha(.45f);
+        v.animate().translationX(0).alpha(1).setDuration(200).setInterpolator(ease);
+    }
+    void roll(TextView v,int direction){
+        if(!motion())return;
+        v.setTranslationY(dp(direction>0?5:-5));
+        v.setAlpha(.45f);
+        v.animate().translationY(0).alpha(1).setDuration(180).setInterpolator(ease);
+    }
+    final class PressButton extends TextView {
+        private Drawable symbol;
+        PressButton(){super(MainActivity.this);}
+        void symbol(Drawable icon){symbol=icon;invalidate();}
+        @Override protected void onDraw(Canvas canvas){
+            if(symbol==null){super.onDraw(canvas);return;}
+            int size=dp(24),l=(getWidth()-size)/2,t=(getHeight()-size)/2;
+            symbol.setBounds(l,t,l+size,t+size);symbol.draw(canvas);
+        }
+        @Override public void setPressed(boolean down){
+            boolean changed=isPressed()!=down;
+            super.setPressed(down);
+            if(changed)press(this,down);
+        }
+    }
     TextView count, label, empty, catalog, deck;
     EditText search;
     JSONArray cards=new JSONArray(), issues=new JSONArray();
@@ -95,6 +157,7 @@ public final class MainActivity extends Activity {
         LinearLayout l=new LinearLayout(this);
         l.setOrientation(vertical?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
         l.setGravity(Gravity.CENTER_VERTICAL);
+        l.setBaselineAligned(false);
         return l;
     }
     GradientDrawable pill(int color,int radius) {
@@ -104,21 +167,89 @@ public final class MainActivity extends Activity {
     TextView text(String value,int size,int color,boolean bold) {
         TextView t=new TextView(this);
         t.setText(value); t.setTextSize(size*fontScale); t.setTextColor(color);
+        t.setIncludeFontPadding(false);
+        t.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
         if(bold)t.setTypeface(Typeface.DEFAULT_BOLD);
         return t;
     }
-    TextView button(String title,View.OnClickListener action) {
-        TextView b=text(title,15,MINT,true);
+    // Leave native dialog actions and list semantics intact, including keyboard handling.
+    AlertDialog.Builder alert(String title){
+        TextView heading=text(title,19,INK,true);
+        heading.setGravity(Gravity.CENTER);
+        heading.setMinHeight(dp(56));
+        heading.setMaxLines(3);
+        heading.setEllipsize(TextUtils.TruncateAt.END);
+        heading.setPadding(dp(18),dp(14),dp(18),dp(10));
+        if(Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
+        return new AlertDialog.Builder(this){
+            @Override public AlertDialog create(){
+                AlertDialog dialog=super.create();
+                Window window=dialog.getWindow();
+                window.setBackgroundDrawable(new android.graphics.drawable.InsetDrawable(pill(PANEL,22),dp(12)));
+                if(!motion())window.setWindowAnimations(0);
+                dialog.setOnShowListener(ignored->{
+                    for(int which:new int[]{AlertDialog.BUTTON_POSITIVE,AlertDialog.BUTTON_NEGATIVE,AlertDialog.BUTTON_NEUTRAL}){
+                        Button b=dialog.getButton(which);
+                        if(b!=null){
+                            b.setAllCaps(false);
+                            b.setTextColor(MINT);
+                            b.setGravity(Gravity.CENTER);
+                        }
+                    }
+                });
+                return dialog;
+            }
+        }.setCustomTitle(heading);
+    }
+    PressButton button(String title,View.OnClickListener action) {
+        PressButton b=new PressButton();
+        b.setText(title);b.setTextSize(15*fontScale);b.setTextColor(MINT);
+        b.setIncludeFontPadding(false);b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setGravity(Gravity.CENTER); b.setMinHeight(dp(48)); b.setMinWidth(dp(48));
         b.setPadding(dp(8),0,dp(8),0);
         b.setOnClickListener(action); b.setBackground(pill(PANEL,14));
-        b.setForeground(getDrawable(android.R.drawable.list_selector_background));
+        interactive(b,14);
+        return b;
+    }
+    TextView stepButton(boolean add,View.OnClickListener action){
+        PressButton b=button("",v->{
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            action.onClick(v);
+        });
+        b.setContentDescription(add?"Add":"Remove");
+        b.setBackground(pill(add?MINT:BLUE,14));
+        b.setPadding(0,0,0,0);
+        b.symbol(icon(add?"plus":"minus",add?BG:MINT));
         return b;
     }
     LinearLayout.LayoutParams flex(){return new LinearLayout.LayoutParams(0,W,1);}
+    // Android 12+ already provides the splash. Animate that surface rather than drawing
+    // a second logo over the first rendered screen. Keep the new APIs out of older builds.
+    @android.annotation.TargetApi(31)
+    private static final class Launch {
+        static void install(MainActivity owner,View content,View navigation){
+            owner.getSplashScreen().setOnExitAnimationListener(splash->{
+                boolean move=owner.motion()&&!owner.getPreferences(0).getBoolean("reduced",false);
+                View icon=splash.getIconView();
+                if(move){
+                    if(icon!=null)icon.animate().scaleX(.4f).scaleY(.4f).rotation(90).alpha(0)
+                        .setDuration(360).setInterpolator(owner.ease);
+                    content.setTranslationY(owner.dp(14));
+                    content.animate().translationY(0).setDuration(520).setInterpolator(owner.ease);
+                    navigation.setTranslationY(owner.dp(18));
+                    navigation.animate().translationY(0).setDuration(420).setStartDelay(260).setInterpolator(owner.ease);
+                }
+                splash.setClickable(false);
+                splash.animate().alpha(0).setStartDelay(move?180:0).setDuration(move?260:150)
+                    .setInterpolator(owner.ease).withEndAction(splash::remove);
+            });
+        }
+    }
     public void onCreate(Bundle state) {
         palette();
+        headings=Typeface.createFromAsset(getAssets(),"quicksand-bold.ttf");
         super.onCreate(state);
+        updates=AppUpdates.get(this);
         grid=getPreferences(0).getBoolean("grid",true);
         fontScale=getPreferences(0).getFloat("scale",1f);
         if(state!=null)selectedArchive=state.getString("selectedArchive");
@@ -132,6 +263,7 @@ public final class MainActivity extends Activity {
         });
         LinearLayout header=box(false);
         title=text("Lock On",20,INK,true);
+        title.setTypeface(headings);
         title.setSingleLine(); title.setEllipsize(TextUtils.TruncateAt.END);
         header.addView(title,flex());
         title.setOnClickListener(v->{if(ready)DeckTools.browse(this);});
@@ -145,9 +277,17 @@ public final class MainActivity extends Activity {
         root.addView(header,F,W);
         openDecks=new DeckTabs(this,root);
         search=new EditText(this);search.setEnabled(false);
-        search.setHint("Search by name, number or text");
+        search.setContentDescription("Search by name, number or text");
+        search.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{
+            int room=r-l-search.getPaddingLeft()-search.getPaddingRight();
+            String full="Search by name, number or text";
+            String hint=search.getPaint().measureText(full)<=room?full:"Search cards";
+            if(!TextUtils.equals(search.getHint(),hint))search.setHint(hint);
+        });
         search.setHintTextColor(SUB); search.setTextColor(INK); search.setSingleLine();
-        search.setTextSize(16); search.setPadding(dp(16),0,dp(12),0);
+        search.setTextSize(16*fontScale);search.setIncludeFontPadding(false);
+        search.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        search.setPadding(dp(16),0,dp(12),0);
         search.setBackground(pill(PANEL,16));
         LinearLayout.LayoutParams input=new LinearLayout.LayoutParams(F,dp(50));
         input.topMargin=dp(8);
@@ -165,47 +305,79 @@ public final class MainActivity extends Activity {
         });
         LinearLayout tools=box(false);
         label=text("Opening catalog…",14,SUB,true);
+        label.setMaxLines(2);label.setEllipsize(TextUtils.TruncateAt.END);
         tools.addView(label,flex());
         viewButton=button(grid?"List":"Grid",v->{
             grid=!grid;getPreferences(0).edit().putBoolean("grid",grid).apply();
             layoutCards();
         });
-        viewButton.setBackground(null);tools.addView(viewButton);
+        viewButton.setBackground(null);
+        tools.addView(viewButton);
         TextView analysis=button("Analysis",v->{if(ready)DeckTools.analysis(this);});
         analysis.setBackground(null);tools.addView(analysis);
         TextView practice=button("Practice",v->{if(ready)Practice.open(this);});
         practice.setBackground(null);tools.addView(practice);root.addView(tools,F,W);
         list=new GridView(this);list.setVerticalSpacing(dp(9)); list.setHorizontalSpacing(dp(9));
-        list.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);layoutCards();
+        list.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
+        list.setSelector(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        layoutCards();
         empty=text("",17,SUB,false); empty.setGravity(Gravity.CENTER);
         root.addView(list,new LinearLayout.LayoutParams(F,0,1));
         root.addView(empty,new LinearLayout.LayoutParams(F,0,1)); list.setEmptyView(empty);
         dropZone=new FrameLayout(this);dropZone.setVisibility(View.GONE);root.addView(dropZone,F,W);
+        FrameLayout bar=new FrameLayout(this);
+        tabMarker=new View(this);tabMarker.setBackground(pill(MINT,16));
+        bar.addView(tabMarker,0,dp(56));
         LinearLayout nav=box(false);
         catalog=button("Cards",v->select(false));
         deck=button("Editor",v->select(true));
+        String[] navIcons={"decks","cards","edit","sync","settings"};
         for(TextView item:new TextView[]{button("Decks",v->{if(ready)DeckTools.browse(this);}),catalog,deck,
                 button("Sync",v->{if(ready)SyncTools.menu(this);}),
                 button("Settings",v->{if(ready)this.tools.settings();})}){
-            item.setPadding(0,0,0,0);item.setSingleLine();item.setMinHeight(dp(48));item.setTextSize(13);
+            String iconName=navIcons[nav.getChildCount()];
+            item.setPadding(0,dp(5),0,dp(5));item.setMaxLines(1);item.setMinHeight(dp(56));
+            item.setTextColor(SUB);
+            item.setCompoundDrawablesWithIntrinsicBounds(null,icon(iconName,SUB),null,null);
+            item.setCompoundDrawablePadding(dp(2));
+            item.setAutoSizeTextTypeUniformWithConfiguration(10,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             item.setBackground(null);nav.addView(item,flex());
         }
-        nav.setPadding(0,dp(6),0,0);root.addView(nav,F,W);
+        nav.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->fitTab(false));
+        bar.addView(nav,F,dp(56));
+        LinearLayout.LayoutParams navParams=new LinearLayout.LayoutParams(F,dp(56));
+        navParams.topMargin=dp(6);root.addView(bar,navParams);
         tabs();setContentView(root);
+        if(state==null&&Build.VERSION.SDK_INT>=31)Launch.install(this,root,bar);
         send("init","",0);
     }
     void layoutCards(){
         int width=getResources().getConfiguration().screenWidthDp-28;
         list.setNumColumns(Math.max(1,(width+9)/(grid?157:348)));
-        viewButton.setText(grid?"List":"Grid");
+        viewButton.setText("");
+        viewButton.setContentDescription(grid?"List":"Grid");
+        viewButton.symbol(icon(grid?"list":"grid",MINT));
         list.setAdapter(adapter);
+        if(ready)arrive(list,grid?-12:12);
+    }
+    void fitTab(boolean animate){
+        TextView selected=inDeck?deck:catalog;
+        if(selected.getWidth()==0)return;
+        ViewGroup.LayoutParams lp=tabMarker.getLayoutParams();
+        if(lp.width!=selected.getWidth()){
+            lp.width=selected.getWidth();tabMarker.setLayoutParams(lp);
+        }
+        tabMarker.animate().cancel();
+        if(animate&&motion())tabMarker.animate().translationX(selected.getLeft()).setDuration(230).setInterpolator(ease);
+        else tabMarker.setTranslationX(selected.getLeft());
     }
     void tabs(){
         for(TextView v:new TextView[]{catalog,deck}){
             boolean active=(v==deck)==inDeck;
-            v.setSelected(active); v.setTextColor(active?BG:SUB);
-            v.setBackground(pill(active?MINT:BG,16));
+            v.setSelected(active);v.setTextColor(active?BG:SUB);
+            v.getCompoundDrawables()[1].setTint(active?BG:SUB);
         }
+        fitTab(true);
     }
     void select(boolean next){
         if(!ready)return;
@@ -225,12 +397,12 @@ public final class MainActivity extends Activity {
     }
     void backups(){
         String[] items={"Import deck backup","Back up all decks","Import private archive","Save library with history","Save an original archive","Current deck details"};
-        new AlertDialog.Builder(this).setTitle("Backups & migration").setItems(items,(dialog,i)->{
+        alert("Backups & migration").setItems(items,(dialog,i)->{
             switch(i){
                 case 0:pick(IMPORT);break;
                 case 1:pick(EXPORT);break;
                 case 2:pick(ARCHIVE);break;
-                case 3:new AlertDialog.Builder(this).setTitle("Save private archive?")
+                case 3:alert("Save private archive?")
                     .setMessage("Includes deleted decks, earlier versions, settings and your card database. Keep the file private.")
                     .setPositiveButton("Choose file",(d,w)->pick(PRIVATE_EXPORT)).setNegativeButton("Cancel",null).show();break;
                 case 4:originals();break;
@@ -256,7 +428,7 @@ public final class MainActivity extends Activity {
         String[] files=getFilesDir().list((dir,name)->name.startsWith("Private-")&&name.endsWith(".json"));
         if(files==null||files.length==0){show("No archives","Import a private archive first.");return;}
         java.util.Arrays.sort(files,java.util.Collections.reverseOrder());
-        new AlertDialog.Builder(this).setTitle("Save a private original").setItems(files,(d,i)->{
+        alert("Save a private original").setItems(files,(d,i)->{
             selectedArchive=files[i];
             pick(ORIGINAL);
         }).setNegativeButton("Cancel",null).show();
@@ -468,7 +640,21 @@ public final class MainActivity extends Activity {
                     if(init||change){ready=true;search.setEnabled(true);}
                     if(id!=generation&&searchOnly)return;
                     String previousDeck=openDecks.key;
-                    if(id==generation)render(page,searchOnly||focus);
+                    if(id==generation){
+                        int previousTotal=snapshot==null?0:total;
+                        boolean legal=snapshot!=null&&issues.length()==0;
+                        render(page,searchOnly||focus);
+                        if(step||op.equals("adjust")||op.equals("side")){
+                            if(total!=previousTotal)roll(count,total-previousTotal);
+                            if(!legal&&issues.length()==0)legalPulse();
+                            if(motion())list.post(()->{
+                                for(int j=0;j<list.getChildCount();j++){
+                                    Row row=(Row)list.getChildAt(j);
+                                    if(arg.equals(row.card.optString("id"))){row.feedback(n);break;}
+                                }
+                            });
+                        }
+                    }
                     if(init){
                         tools.start();
                         SyncTools.ready(this);
@@ -501,6 +687,27 @@ public final class MainActivity extends Activity {
             }
         });
     }
+    int total;
+    void legalPulse(){
+        count.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+        if(!motion())return;
+        count.setRotationX(70);
+        count.animate().rotationX(0).setDuration(280).setInterpolator(ease);
+        GradientDrawable rim=pill(Color.TRANSPARENT,14);
+        rim.setStroke(dp(2),GOLD);
+        flash(count,rim,540);
+    }
+    void flash(View v,GradientDrawable effect,long duration){
+        effect.setBounds(0,0,v.getWidth(),v.getHeight());
+        v.getOverlay().add(effect);
+        ValueAnimator fade=ValueAnimator.ofInt(255,255,0);
+        fade.setDuration(duration);
+        fade.addUpdateListener(anim->effect.setAlpha((int)anim.getAnimatedValue()));
+        fade.addListener(new android.animation.AnimatorListenerAdapter(){
+            @Override public void onAnimationEnd(android.animation.Animator animator){v.getOverlay().remove(effect);}
+        });
+        fade.start();
+    }
     void render(JSONObject reply,boolean top){
         if(reply.has("cards")){
             active=reply.optInt("active");
@@ -515,7 +722,8 @@ public final class MainActivity extends Activity {
         }
         snapshot=reply.optJSONObject("deck");title.setText(snapshot.optString("name"));
         issues=reply.optJSONArray("issues");
-        count.setText(reply.optInt("total")+" / "+reply.optInt("size",50));
+        total=reply.optInt("total");
+        count.setText(total+" / "+reply.optInt("size",50));
         label.setText((editable?"":"Read-only · ")+(inDeck?"Deck":"Cards")+" · "+cards.length());
         empty.setText(!editable?"See deck details for unavailable cards":inDeck&&search.length()==0?"Add cards from Cards or clear the filters":"No matches");
         adapter.notifyDataSetChanged();
@@ -527,7 +735,7 @@ public final class MainActivity extends Activity {
         return out.toString();
     }
     void show(String title,String body){
-        new AlertDialog.Builder(this).setTitle(title).setMessage(body).setPositiveButton("Done",null).show();
+        alert(title).setMessage(body).setPositiveButton("Done",null).show();
     }
     void check(){
         if(ready)show("Deck check",(issues.length()==0?"Deck meets the rules":lines(issues))+
@@ -539,9 +747,15 @@ public final class MainActivity extends Activity {
         return local.isFile()?new FileInputStream(local):getAssets().open(key);
     }
     void load(ImageView view,String key,boolean large){
-        int sample=large?1:grid?2:4;
+        // Choose a source at least as large as the physical pixels on screen.
+        // Bundled cards are 600 px across. A fixed half-sized bitmap blurs dense displays.
+        ViewGroup.LayoutParams lp=view.getLayoutParams();
+        int target=lp!=null&&lp.width>0?lp.width:
+            grid?Math.max(dp(130),list.getColumnWidth()-dp(18)):dp(86);
+        int sample=large||target>300?1:target>150?2:4;
         String tag=enabled("showArtwork",true)&&!key.isEmpty()?sample+key:null;
         Object previous=view.getTag();
+        if(tag!=null&&tag.equals(previous))return;
         if(previous instanceof ArtRequest){
             ArtRequest pending=(ArtRequest)previous;
             if(pending.tag.equals(tag))return;
@@ -550,7 +764,8 @@ public final class MainActivity extends Activity {
         view.setTag(null);
         Bitmap hit=tag==null?null:cache.get(tag);
         view.setImageBitmap(hit);
-        if(tag==null||hit!=null||isDestroyed())return;
+        if(hit!=null){view.setTag(tag);return;}
+        if(tag==null||isDestroyed())return;
         ArtRequest request=new ArtRequest(view,tag,key,sample);
         view.setTag(request);
         images.execute(request);
@@ -568,7 +783,8 @@ public final class MainActivity extends Activity {
             Bitmap hit=cache.get(tag);
             if(hit!=null)return hit;
             try(InputStream in=artStream(key)){
-                BitmapFactory.Options o=new BitmapFactory.Options();o.inSampleSize=sample;
+                BitmapFactory.Options o=new BitmapFactory.Options();
+                o.inScaled=false;o.inSampleSize=sample;
                 Bitmap b=BitmapFactory.decodeStream(in,null,o);
                 if(b!=null)cache.put(tag,b);
                 return b;
@@ -578,38 +794,64 @@ public final class MainActivity extends Activity {
             Bitmap result=decode();
             runOnUiThread(()->{
                 if(view.getTag()!=this||isDestroyed())return;
-                view.setTag(null);
+                view.setTag(result==null?null:tag);
                 view.setImageBitmap(result);
             });
         }
     }
     final class Row extends LinearLayout {
-        ImageView art=new ImageView(MainActivity.this);
+        ImageView art=new ImageView(MainActivity.this){
+            @Override protected void onMeasure(int widthSpec,int heightSpec){
+                if(grid){
+                    int w=MeasureSpec.getSize(widthSpec);
+                    setMeasuredDimension(w,Math.round(w*88f/63));
+                }else super.onMeasure(widthSpec,heightSpec);
+            }
+        };
         TextView name=text("",16,INK,true), meta=text("",12,SUB,false), qty=text("",16,INK,true);
         JSONObject card;
-        TextView minus=button("−",v->change(-1)), plus=button("+",v->change(1));
+        TextView minus=stepButton(false,v->change(-1)), plus=stepButton(true,v->change(1));
         Row(){
             super(MainActivity.this); setOrientation(grid?VERTICAL:HORIZONTAL); setGravity(Gravity.CENTER_VERTICAL);
             setBackground(pill(PANEL,17));setPadding(dp(9),dp(9),dp(9),dp(9));
+            interactive(this,17);
             art.setBackground(pill(BG,7)); art.setClipToOutline(true);
-            if(grid){
-                int w=getResources().getConfiguration().screenWidthDp-28;
-                int cols=Math.max(1,(w+9)/157);
-                addView(art,F,dp(Math.round(((w+9)/cols-27)*1.4f)));
-            }else addView(art,dp(86),dp(120));
+            if(grid)addView(art,F,W);
+            else addView(art,dp(86),dp(120));
             LinearLayout info=box(true);info.setPadding(grid?0:dp(12),grid?dp(6):0,0,0);
-            name.setMaxLines(2);if(grid){name.setLines(2);name.setTextSize(14*fontScale);meta.setSingleLine();meta.setEllipsize(TextUtils.TruncateAt.END);} name.setEllipsize(TextUtils.TruncateAt.END);
-            info.addView(name); meta.setPadding(0,dp(3),0,dp(6)); info.addView(meta);
-            LinearLayout step=box(false);minus.setBackground(pill(BLUE,14));
-            plus.setBackground(pill(MINT,14));plus.setTextColor(BG);
-            plus.setTextSize(22);minus.setTextSize(22);qty.setGravity(Gravity.CENTER);
-            step.addView(minus);step.addView(qty,flex());step.addView(plus);
-            info.addView(step,grid?F:dp(144),W);if(grid)addView(info,F,W);else addView(info,flex());
+            name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);
+            if(grid){
+                name.setLines(2);name.setTextSize(14*fontScale);name.setGravity(Gravity.CENTER);
+                meta.setGravity(Gravity.CENTER);meta.setMaxLines(1);meta.setEllipsize(TextUtils.TruncateAt.END);
+            }
+            info.addView(name,F,W);meta.setPadding(0,dp(3),0,dp(6));info.addView(meta,F,W);
+            LinearLayout step=box(false);
+            qty.setGravity(Gravity.CENTER);qty.setMaxLines(1);
+            qty.setAutoSizeTextTypeUniformWithConfiguration(11,17,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+            step.addView(minus,dp(48),dp(48));
+            step.addView(qty,new LinearLayout.LayoutParams(0,dp(48),1));
+            step.addView(plus,dp(48),dp(48));
+            info.addView(step,F,W);if(grid)addView(info,F,W);else addView(info,flex());
             setOnClickListener(v->DeckTools.detail(MainActivity.this,card));
             setOnLongClickListener(v->{openDecks.drag(v,card);return true;});
         }
+        @Override public void setPressed(boolean down){
+            boolean changed=isPressed()!=down;
+            super.setPressed(down);
+            if(changed)press(this,down);
+        }
+        void feedback(int delta){
+            GradientDrawable rim=pill(Color.TRANSPARENT,17);
+            rim.setStroke(dp(2),delta>0?MINT:0xffef7777);
+            flash(this,rim,330);
+            roll(qty,delta);
+        }
         void change(int delta){if(ready)send("step",card.optString("id"),delta);}
         void bind(JSONObject item){
+            if(card!=null&&!card.optString("id").equals(item.optString("id"))){
+                getOverlay().clear();
+                qty.animate().cancel();qty.setAlpha(1);qty.setTranslationY(0);
+            }
             card=item;String title=item.optString("name");name.setText(title);
             meta.setText(item.optString("id")+(item.optInt("side")>0?" · Side "+item.optInt("side"):grid?"":"   "+item.optString("kind"))+
                 (item.optInt("cost")<0?"":"   Cost "+item.optInt("cost")));
@@ -628,7 +870,8 @@ public final class MainActivity extends Activity {
             Row r=old==null?new Row():(Row)old;r.bind(getItem(i));return r;
         }
     };
-    protected void onResume(){super.onResume();SyncTools.resume(this);}
+    protected void onResume(){super.onResume();SyncTools.resume(this);updates.resume(this);}
+    protected void onPause(){updates.pause(this);super.onPause();}
     protected void onStop(){SyncTools.background(this);super.onStop();}
-    protected void onDestroy(){search.removeCallbacks(filter);SyncTools.close(this);images.shutdownNow();super.onDestroy();}
+    protected void onDestroy(){updates.detach(this);search.removeCallbacks(filter);SyncTools.close(this);images.shutdownNow();super.onDestroy();}
 }

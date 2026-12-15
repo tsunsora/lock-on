@@ -54,7 +54,7 @@ if ($SigningThumbprint) {
     # Only sign the staged copy of the locally built release binary.
     Set-LockOnPublisherSignature $exe
     $readme=Join-Path $files 'Read me.txt'
-    (Get-Content $readme -Raw).Replace('The portable build is unsigned and has no automatic updates.', 'Updates require a manual download.') |
+    (Get-Content $readme -Raw).Replace('This Windows build is unsigned.', 'This installer and its executable are digitally signed.') |
         Set-Content $readme -Encoding utf8
 }
 # Generate an explicit list of artwork files. Never harvest a running app directory.

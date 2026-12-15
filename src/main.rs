@@ -5,6 +5,7 @@ mod cards;
 mod catalog;
 mod exchange;
 mod grid;
+mod inspect;
 mod model;
 mod panels;
 mod rules;
@@ -20,6 +21,9 @@ mod deck_ui;
 mod desktop;
 use model::{Card, Catalog, Deck, Game};
 mod practice;
+mod release;
+mod update;
+mod update_install;
 use practice::Practice;
 use rules::{Analysis, score};
 use serde_json::{Value, json};
@@ -141,6 +145,7 @@ struct State {
     sync: Option<sync::Sync>,
     art_dir: PathBuf,
     panels: panels::Panels,
+    updates: update::Updates,
     catalog: Catalog,
     loaded_catalog: u64,
     lib: Library,
@@ -266,6 +271,7 @@ impl State {
             },
             row: 0,
             tag: tag.into(),
+            in_side: self.side,
             ..c.browser_tile(art)
         }
     }
@@ -470,6 +476,7 @@ impl State {
         if screen == 2 {
             let d = self.deck();
             a.set_current(d.name.as_str().into());
+            a.set_editing_id(self.record().id.as_str().into());
             a.set_main_count(d.count("MAIN"));
             a.set_side_count(d.count("CONSIDERING"));
             let stats = Analysis::new(&self.catalog, d);
@@ -845,6 +852,7 @@ impl State {
             return Err("Install a card database containing this card first.".into());
         }
         self.save(a, d)?;
+        a.invoke_card_edited(id.into(), side, delta);
         if delta > 0 {
             self.pending_prints
                 .remove(&(self.record().id.clone(), id.to_owned(), side));
@@ -864,6 +872,9 @@ impl State {
             a.set_reveal(false)
         } else {
             self.game.play(cmd)
+        }
+        if matches!(cmd, "test" | "mulligan") {
+            a.set_deal_id(a.get_deal_id().wrapping_add(1));
         }
         let g = &self.game;
         let tiles = |ids: &[String]| {
@@ -900,6 +911,9 @@ impl State {
         };
         let input = || a.get_first().trim().to_string();
         match cmd {
+            "app-auto" | "app-daily" | "app-check" | "app-apply" => {
+                return self.updates.action(&self.db, a, &cmd[4..]);
+            }
             "section" => {
                 if i > 4 {
                     return Ok(());
@@ -1338,6 +1352,14 @@ fn wire(a: &App, state: State) -> Rc<RefCell<State>> {
             });
         }};
     }
+    let (shared, weak) = (state.clone(), a.as_weak());
+    a.on_monitor_scale(move |scale| {
+        if let Some(a) = weak.upgrade() {
+            let mut state = shared.borrow_mut();
+            state.panels.scale = scale;
+            state.apply_scale(&a);
+        }
+    });
     wire!(on_navigate, |s, a, screen| {
         s.navigate(a, screen);
         Ok(())
@@ -1785,13 +1807,13 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
         model::benchmark(&Catalog::read(&base.join("catalog.json"))?, base)?;
         return Ok(());
     }
-    // The GPU glyph atlas can offset individual letters on Windows. Use
-    // software text rasterization by default, preserving explicit overrides.
+    // Skia rasterizes type and vectors at the window DPI and implements
+    // rotation and scale. Honor explicit SLINT_BACKEND overrides for testing.
     #[cfg(windows)]
     if std::env::var_os("SLINT_BACKEND").is_none() {
         slint::BackendSelector::new()
             .backend_name("winit".into())
-            .renderer_name("software".into())
+            .renderer_name("skia-software".into())
             .select()?;
     }
     let review = flag("--review");
@@ -1861,6 +1883,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
     let data_ready = start.elapsed();
     let mut state = State {
         views: HashMap::new(),
+        updates: update::Updates::load(&db, base, testing),
         db,
         sync,
         art_dir: base.join("artwork"),
@@ -1899,6 +1922,8 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
     let prefetch = state.warm();
     let a = App::new()?;
     window::bind(&a, probe || tools || scroll);
+    inspect::bind(&a);
+    state.updates.start(&a, testing);
     a.set_show_launch(!testing);
     state.settings(&a)?;
     a.set_editor_width(state.prefs.editor_width);
@@ -1940,6 +1965,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
         }
     }
     let state = wire(&a, state);
+    let on_exit = state.clone();
     if probe || tools {
         let marker = base.join("rust-ready");
         let profile_path = base.join("startup-us.csv");
@@ -1972,9 +1998,13 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
     let weak = a.as_weak();
     if scroll {
         sweep::install(&a, state, &tick, base.join("native-benchmark"));
+    } else if review && flag("--motion-review") {
+        sweep::motion_review(&a, &tick, base.to_owned());
     } else if review {
         let mut step = if flag("--desktop-review") { 31 } else { 0 };
         let mut preview_ticks = 0;
+        let mut browse_ticks = 0;
+        let mut waiting_on_deal = false;
         if step == 31 {
             a.invoke_open_deck("prototype-0".into());
             a.invoke_navigate(1);
@@ -2064,6 +2094,17 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                     "image-reset",
                     "paste-deck",
                 ];
+                if step == 1 && a.get_loading() {
+                    browse_ticks += 1;
+                    assert!(browse_ticks < 40, "Browser artwork timed out");
+                    return;
+                }
+                if matches!(step, 5..=7) {
+                    waiting_on_deal = !waiting_on_deal;
+                    if waiting_on_deal {
+                        return;
+                    }
+                }
                 if step == 65 {
                     state.borrow_mut().poll(&a).unwrap();
                     if a.get_export_busy() || preview_ticks == 0 {
@@ -2192,7 +2233,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                             a.get_show_filters(),
                             "Filter drawer restored from earlier visit"
                         );
-                        click(view_x - 162., 96.);
+                        click(view_x - 164. + a.get_page_drift(), 96.);
                         assert!(!a.get_show_filters(), "Filters closed before scrolling");
                         a.invoke_turn(1);
                         wheel();
@@ -2432,6 +2473,9 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
         );
     }
     a.run()?;
+    if !testing {
+        on_exit.borrow_mut().updates.on_exit();
+    }
     Ok(())
 }
 fn main() {
