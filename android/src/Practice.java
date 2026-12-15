@@ -106,7 +106,7 @@ final class Practice {
             stack.addView(face,a.F,a.F);
             if(card.optString("art").isEmpty())stack.addView(label(card),a.F,a.F);
             addView(stack);
-            if(a.motion())flip(stack,face,slot*30);
+            if(a.motion())flip(stack,face,slot*18);
         }
         @Override protected void onMeasure(int w,int h){
             int width=MeasureSpec.getSize(w);
@@ -132,7 +132,7 @@ final class Practice {
                     card.animate().cancel();
                     card.setTranslationX(card.getX()-x);
                     card.setTranslationY(card.getY()-y);
-                    card.animate().translationX(0).translationY(0).rotation(angle).setDuration(200);
+                    card.animate().translationX(0).translationY(0).rotation(angle).setDuration(140).setInterpolator(a.ease);
                 }else card.setRotation(angle);
                 card.layout(x,y,x+w,y+h);
             }
@@ -189,7 +189,7 @@ final class Practice {
                 stack.removeAllViews();
                 stack.setRotationY(0);
                 stack.addView(showing,a.F,a.F);
-                if(a.motion())turn(stack,showing,previous,i*30);
+                if(a.motion())turn(stack,showing,previous,i*18);
             }
         });
     }
@@ -210,7 +210,7 @@ final class Practice {
         face.setVisibility(View.INVISIBLE);
         stack.setCameraDistance(a.dp(800));
         ValueAnimator turn=ValueAnimator.ofFloat(0,180);
-        turn.setStartDelay(delay);turn.setDuration(280);
+        turn.setStartDelay(delay);turn.setDuration(190);
         turn.addUpdateListener(anim->{
             float angle=(float)anim.getAnimatedValue();
             if(angle>=90&&back.getParent()!=null){

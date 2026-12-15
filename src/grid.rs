@@ -7,6 +7,7 @@ pub(super) struct Grid {
     layout: Layout,
     window: std::ops::Range<usize>,
     pending: Option<art::Pending>,
+    preview: Option<(String, art::Pending)>,
     requested: usize,
     // Keep absolute result positions here. A scrolled-out slot may already
     // contain another card when the background decoder finishes.
@@ -21,6 +22,7 @@ impl Grid {
         self.missing.clear();
         self.requested = 0;
         self.pending = None;
+        self.preview = None;
         a.set_loading(false);
         self.layout = Layout::default();
         a.set_scroll_y(0.);
@@ -64,7 +66,7 @@ impl Grid {
                 ),
             );
         }
-        a.set_loading(self.pending.is_some());
+        a.set_loading(self.pending.is_some() || self.preview.is_some());
     }
 }
 
@@ -198,12 +200,52 @@ impl State {
         grid.request(self, a);
     }
 
+    pub(super) fn preview_card(&self, a: &App, id: &str) {
+        let Some(card) = self.catalog.card(id) else {
+            return;
+        };
+        let key = if a.get_screen() == 2 {
+            self.art_key(card, self.deck())
+        } else {
+            card.art.as_ref()
+        };
+        let mut grid = self.grid.borrow_mut();
+        let mut cache = self.images.borrow_mut();
+        grid.preview = None;
+        // Show the existing thumbnail immediately. Replacing the receiver drops
+        // any late result from a previous hover, even for another printing.
+        let image = key.filter(|_| self.catalog.art).and_then(|key| {
+            if let Some(full) = cache.cached(key, true) {
+                return Some(full);
+            }
+            let pending = cache.request(&self.art_dir, std::iter::once((key, true)));
+            grid.preview = Some((key.clone(), pending));
+            cache.cached(key, false)
+        });
+        a.set_preview_item(card.browser_tile(image.unwrap_or_default()));
+        a.set_loading(grid.pending.is_some() || grid.preview.is_some());
+    }
+
     pub(super) fn drain_art(&self, a: &App) {
         let mut grid = self.grid.borrow_mut();
+        let mut cache = self.images.borrow_mut();
+        if let Some((key, pending)) = &grid.preview
+            && cache.drain(pending)
+        {
+            if a.get_preview_slot() >= 0
+                && let Some(image) = cache.cached(key, true)
+            {
+                let mut tile = a.get_preview_item();
+                tile.art = image;
+                tile.filled = true;
+                a.set_preview_item(tile);
+            }
+            grid.preview = None;
+            a.set_loading(grid.pending.is_some());
+        }
         let Some(batch) = grid.pending.as_ref() else {
             return;
         };
-        let mut cache = self.images.borrow_mut();
         let done = cache.drain(batch);
         let cards = a.get_cards();
         let capacity = cards.row_count();

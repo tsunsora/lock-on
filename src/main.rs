@@ -1377,14 +1377,7 @@ fn wire(a: &App, state: State) -> Rc<RefCell<State>> {
         a.on_move_grid(move |top| shared.borrow().move_grid(&weak.unwrap(), top));
     }
     wire!(on_request_preview, |s, a, id| {
-        if let Some(c) = s.catalog.card(&id) {
-            let key = if a.get_screen() == 2 {
-                s.art_key(c, s.deck())
-            } else {
-                c.art.as_ref()
-            };
-            a.set_preview_item(c.browser_tile(s.art(key, true)));
-        }
+        s.preview_card(a, &id);
         Ok(())
     });
     wire!(on_pick_stat, |s, a, field, anchor, to| {
@@ -1817,6 +1810,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
             .select()?;
     }
     let review = flag("--review");
+    let frame_review = review && flag("--frame-review");
     let small = flag("--small");
     let scroll = flag("--scroll");
     let tools = flag("--tools");
@@ -1921,7 +1915,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
     }
     let prefetch = state.warm();
     let a = App::new()?;
-    window::bind(&a, probe || tools || scroll);
+    window::bind(&a, probe || tools || scroll || frame_review);
     inspect::bind(&a);
     state.updates.start(&a, testing);
     a.set_show_launch(!testing);
@@ -1998,6 +1992,8 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
     let weak = a.as_weak();
     if scroll {
         sweep::install(&a, state, &tick, base.join("native-benchmark"));
+    } else if frame_review {
+        sweep::frames(&a, &tick, base.to_owned());
     } else if review && flag("--motion-review") {
         sweep::motion_review(&a, &tick, base.to_owned());
     } else if review {

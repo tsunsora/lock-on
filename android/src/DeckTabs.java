@@ -40,7 +40,8 @@ final class DeckTabs {
         boolean switched=a.inDeck!=deck;
         a.inDeck=deck;a.tabs();
         a.getPreferences(0).edit().putBoolean("editor",deck).apply();
-        a.search.setText(query);a.search.setSelection(query.length());a.search.removeCallbacks(a.filter);
+        if(!android.text.TextUtils.equals(a.search.getText(),query))a.search.setText(query);
+        a.search.setSelection(query.length());a.search.removeCallbacks(a.filter);
         JSONObject f=p==null?a.tools.defaults():p.filters;
         a.tools.setFilters(f);
         JSONObject view=CatalogTools.put(CatalogTools.put(new JSONObject(),"query",query),"filters",f);

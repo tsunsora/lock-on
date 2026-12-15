@@ -15,17 +15,17 @@ struct Turn {
 }
 
 impl Turn {
-    // Closed form of the critically damped spring in CardInspect, stiffness 180.
+    // Match the Android viewer. Reach 90% of a step in about 150 ms.
     // Following a new target preserves the current velocity even on a slow frame.
     fn step(&mut self, dt: f32) -> bool {
-        let speed = 180.0f32.sqrt();
+        let speed = 26.0;
         let decay = (-dt * speed).exp();
         for i in 0..2 {
             let distance = self.angle[i] - self.target[i];
             let impulse = (self.velocity[i] + speed * distance) * dt;
             self.angle[i] = self.target[i] + (distance + impulse) * decay;
             self.velocity[i] = (self.velocity[i] - speed * impulse) * decay;
-            if (self.angle[i] - self.target[i]).abs() < 0.001 && self.velocity[i].abs() < 0.015 {
+            if (self.angle[i] - self.target[i]).abs() < 0.001 && self.velocity[i].abs() < 0.025 {
                 self.angle[i] = self.target[i];
                 self.velocity[i] = 0.0;
             }
@@ -74,7 +74,10 @@ fn sample(src: &Pixels, x: f32, y: f32) -> Rgba8Pixel {
     let x = x.clamp(0.0, (w - 1) as f32);
     let y = y.clamp(0.0, (h - 1) as f32);
     let (i, j) = (x as usize, y as usize);
-    let (u, v) = (x - i as f32, y - j as f32);
+    // 8-bit subpixel weights keep bilinear sampling to one rounded
+    // accumulator per channel, within one code value of the float result.
+    let u = ((x - i as f32) * 256.0 + 0.5) as u32;
+    let v = ((y - j as f32) * 256.0 + 0.5) as u32;
     let px = src.as_slice();
     let right = (i + 1).min(w - 1);
     let bottom = (j + 1).min(h - 1) * w;
@@ -83,9 +86,9 @@ fn sample(src: &Pixels, x: f32, y: f32) -> Rgba8Pixel {
     let c = px[bottom + i];
     let d = px[bottom + right];
     let blend = |a: u8, b: u8, c: u8, d: u8| {
-        let top = a as f32 * (1.0 - u) + b as f32 * u;
-        let bottom = c as f32 * (1.0 - u) + d as f32 * u;
-        (top * (1.0 - v) + bottom * v + 0.5) as u8
+        let top = a as u32 * (256 - u) + b as u32 * u;
+        let bottom = c as u32 * (256 - u) + d as u32 * u;
+        ((top * (256 - v) + bottom * v + 32768) >> 16) as u8
     };
     Rgba8Pixel::new(
         blend(a.r, b.r, c.r, d.r),
@@ -109,6 +112,7 @@ fn project(src: &Pixels, tilt: [f32; 2], size: f32, density: f32, rim: Color) ->
     let mut out = Pixels::new(width, height);
     out.make_mut_slice()
         .par_chunks_mut(width as usize)
+        .with_min_len(16)
         .enumerate()
         .for_each(|(j, row)| {
             let y = j as f32 + 0.5 - height as f32 * 0.5;
@@ -141,6 +145,14 @@ fn project(src: &Pixels, tilt: [f32; 2], size: f32, density: f32, rim: Color) ->
                         );
                     }
                 }
+                // Convert the few translucent edge pixels here so the compositor
+                // can use the premultiplied fast path for the entire frame.
+                if pixel.a != 255 {
+                    let scale = |c: u8| ((c as u16 * pixel.a as u16 + 127) / 255) as u8;
+                    pixel.r = scale(pixel.r);
+                    pixel.g = scale(pixel.g);
+                    pixel.b = scale(pixel.b);
+                }
             }
         });
     out
@@ -158,8 +170,11 @@ pub(super) fn bind(app: &App) {
         let target = [x.clamp(-1.0, 1.0), y.clamp(-1.0, 1.0)];
         if target != state.target {
             state.target = target;
-            state.last.get_or_insert_with(Instant::now);
-            app.set_moving_card(true);
+            if state.last.is_none() {
+                state.last = Some(Instant::now());
+                app.set_moving_card(true);
+                app.window().request_redraw();
+            }
         }
     });
     let (weak, state) = (app.as_weak(), turn.clone());
@@ -195,7 +210,7 @@ pub(super) fn bind(app: &App) {
             .filter(|p| !p.as_slice().is_empty())
         {
             let frame = project(&src, tilt, size, app.window().scale_factor(), rim);
-            app.set_projected_card(Image::from_rgba8(frame));
+            app.set_projected_card(Image::from_rgba8_premultiplied(frame));
         }
         app.set_tilt_x(tilt[0]);
         app.set_tilt_y(tilt[1]);
@@ -205,6 +220,25 @@ pub(super) fn bind(app: &App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spring_responds_in_real_time_at_different_refresh_rates() {
+        for hz in [30, 60, 120] {
+            let mut turn = Turn {
+                target: [1., 0.],
+                ..Turn::default()
+            };
+            for _ in 0..hz / 6 {
+                turn.step(1. / hz as f32);
+            }
+            assert!(turn.angle[0] > 0.9);
+            turn.target = [0., 0.];
+            for _ in 0..(hz * 2 / 5) {
+                turn.step(1. / hz as f32);
+            }
+            assert_eq!(turn.angle, [0., 0.]);
+        }
+    }
 
     #[test]
     fn spring_settles_at_pointer_and_returns_without_overshoot() {
@@ -236,6 +270,19 @@ mod tests {
     }
 
     #[test]
+    fn bilinear_sample_blends_four_pixels_and_clamps_the_edges() {
+        let mut src = Pixels::new(2, 2);
+        src.make_mut_slice().copy_from_slice(&[
+            Rgba8Pixel::new(255, 0, 0, 255),
+            Rgba8Pixel::new(0, 255, 0, 255),
+            Rgba8Pixel::new(0, 0, 255, 255),
+            Rgba8Pixel::new(255, 255, 255, 255),
+        ]);
+        assert_eq!(sample(&src, 0.5, 0.5), Rgba8Pixel::new(128, 128, 128, 255));
+        assert_eq!(sample(&src, -0.2, 1.1), src.as_slice()[2]);
+    }
+
+    #[test]
     fn fully_tilted_face_stays_inside_its_frame() {
         let mut src = Pixels::new(63, 88);
         let face = Rgba8Pixel::new(4, 5, 6, 255);
@@ -246,6 +293,7 @@ mod tests {
             let height = frame.height() as usize;
             assert_eq!(frame.as_slice()[(height / 2) * width + width / 2], face);
             for (j, row) in frame.as_slice().chunks_exact(width).enumerate() {
+                assert!(row.iter().all(|p| p.r.max(p.g).max(p.b) <= p.a));
                 assert_eq!(row[0].a, 0);
                 assert_eq!(row[width - 1].a, 0);
                 if j == 0 || j == height - 1 {

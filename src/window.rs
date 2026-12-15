@@ -66,6 +66,7 @@ pub(super) fn bind(app: &super::App, trace_frames: bool) {
         },
     };
 
+    app.set_sync_card_redraw(true);
     // The Skia CPU surface accepts a rendering notifier but has no graphics
     // API to pass to it. Sample once after winit finishes each redraw instead.
     let app_weak = app.as_weak();
@@ -122,6 +123,19 @@ pub(super) fn bind(app: &super::App, trace_frames: bool) {
         if matches!(event, WindowEvent::RedrawRequested)
             && let Some(app) = app_weak.upgrade()
         {
+            // Consume the latest pointer position once per actual draw. Winit
+            // clears the pending redraw during draw(), so queue the next one
+            // only after this frame and only while the spring is still active.
+            if app.get_moving_card() {
+                app.invoke_draw_card();
+                if app.get_moving_card() {
+                    let _ = app_weak.upgrade_in_event_loop(|a| {
+                        if a.get_moving_card() {
+                            a.window().request_redraw();
+                        }
+                    });
+                }
+            }
             if trace_frames {
                 let _ = app_weak.upgrade_in_event_loop(|a| a.invoke_frame_presented());
             }

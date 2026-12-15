@@ -103,7 +103,6 @@ pub(super) fn install(a: &App, state: Rc<RefCell<State>>, tick: &Timer, dir: Pat
 // Drive real hit testing, including the path from the editor dialog to the
 // enlarged artwork. This check is opt-in and uses the isolated review profile.
 pub(super) fn motion_review(app: &App, timer: &Timer, dir: PathBuf) {
-    use slint::platform::{PointerEventButton, WindowEvent};
     let weak = app.as_weak();
     let mut step = 0;
     let mut moving = false;
@@ -112,15 +111,7 @@ pub(super) fn motion_review(app: &App, timer: &Timer, dir: PathBuf) {
         let a = weak.unwrap();
         let size = a.window().size().to_logical(a.window().scale_factor());
         let (x, y) = (size.width / 2., size.height / 2.);
-        let point = |x, y, click| {
-            let position = slint::LogicalPosition::new(x,y);
-            let button = PointerEventButton::Left;
-            a.window().dispatch_event(WindowEvent::PointerMoved{position});
-            if click {
-                a.window().dispatch_event(WindowEvent::PointerPressed{position,button});
-                a.window().dispatch_event(WindowEvent::PointerReleased{position,button});
-            }
-        };
+        let point = |x,y,click| pointer(&a,x,y,click);
         let capture = |name: &str| {
             let pixels = a.window().take_snapshot().unwrap();
             image::save_buffer(dir.join(format!("motion-{name}.png")), pixels.as_bytes(), pixels.width(),pixels.height(), image::ColorType::Rgba8).unwrap();
@@ -173,9 +164,20 @@ pub(super) fn motion_review(app: &App, timer: &Timer, dir: PathBuf) {
             }
             23 => {
                 assert_eq!(a.get_page_drift(),0.);
+                // A late full-size preview must never replace a newer hover.
+                let cards = a.get_cards();
+                a.invoke_request_preview(cards.row_data(0).unwrap().id);
+                a.invoke_request_preview(cards.row_data(1).unwrap().id);
+                a.set_preview_slot(1);
+            }
+            25 => {
+                let preview = a.get_preview_item();
+                assert_eq!(preview.id, a.get_cards().row_data(1).unwrap().id);
+                assert!(preview.art.size().width > 256, "Hover art did not finish loading");
+                a.set_preview_slot(-1);
                 a.invoke_inspect("ST01-001".into());
             }
-            26 => {
+            28 => {
                 assert!(a.get_show_detail());
                 point(size.width - 215.,218.,true);
                 assert_eq!(a.get_card_menu(),5,"Browser inspection");
@@ -184,11 +186,106 @@ pub(super) fn motion_review(app: &App, timer: &Timer, dir: PathBuf) {
                 a.invoke_monitor_scale(1.5);
                 assert!((a.window().scale_factor()-1.5).abs()<0.01);
                 a.invoke_monitor_scale(initial);
-                fs::write(dir.join("motion-checks.txt"),format!("Page drift sampled: {moving}. Editor and browser enlarged views, pointer tilt, return, reduced motion, dismissal and DPI change passed.")).unwrap();
+                fs::write(dir.join("motion-checks.txt"),format!("Page drift sampled: {moving}. Editor and browser enlarged views, pointer tilt, return, reduced motion, hover replacement, dismissal and DPI change passed.")).unwrap();
                 slint::quit_event_loop().unwrap();
             }
             _ => {}
         }
         step+=1;
     });
+}
+
+fn pointer(a: &App, x: f32, y: f32, click: bool) {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let position = slint::LogicalPosition::new(x, y);
+    let button = PointerEventButton::Left;
+    a.window()
+        .dispatch_event(WindowEvent::PointerMoved { position });
+    if click {
+        a.window()
+            .dispatch_event(WindowEvent::PointerPressed { position, button });
+        a.window()
+            .dispatch_event(WindowEvent::PointerReleased { position, button });
+    }
+}
+
+// Measure completed redraws without taking screenshots or writing during motion.
+// Each phase has its own clock so idle gaps don't inflate the frame intervals.
+pub(super) fn frames(app: &App, timer: &Timer, dir: PathBuf) {
+    use std::cell::Cell;
+    use std::fmt::Write;
+    let stage = Rc::new(Cell::new((0, Instant::now())));
+    let samples = Rc::new(RefCell::new(Vec::with_capacity(1200)));
+    let (weak, clock, log) = (app.as_weak(), stage.clone(), samples.clone());
+    app.on_frame_presented(move || {
+        let (phase, start) = clock.get();
+        let a = weak.unwrap();
+        log.borrow_mut().push((
+            phase,
+            start.elapsed().as_micros(),
+            a.get_page_drift(),
+            a.get_tilt_x(),
+            a.get_tilt_y(),
+        ));
+    });
+    app.set_reduce_motion(false);
+    let weak = app.as_weak();
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(6),
+        move || {
+            let (phase, start) = stage.get();
+            let elapsed = start.elapsed().as_millis();
+            let a = weak.unwrap();
+            let size = a.window().size().to_logical(a.window().scale_factor());
+            let (x, y) = (size.width / 2., size.height / 2.);
+            if phase == 9 && elapsed < 3000 {
+                let (s, c) = (start.elapsed().as_secs_f32() * 5.).sin_cos();
+                pointer(
+                    &a,
+                    x + 0.22 * (size.height - 112.) * c,
+                    y - 22. + 0.32 * (size.height - 112.) * s,
+                    false,
+                );
+                return;
+            }
+            if phase == 10 {
+                // Include the last, flat redraw even if the spring went idle
+                // before winit delivered its frame-presented callback.
+                let flat = samples
+                    .borrow()
+                    .last()
+                    .is_some_and(|&(p, _, _, x, y)| p == 10 && x == 0. && y == 0.);
+                if a.get_moving_card() || !flat {
+                    assert!(elapsed < 3000, "The card did not return to rest");
+                    return;
+                }
+            } else if elapsed < 550 {
+                return;
+            }
+            stage.set((phase + 1, Instant::now()));
+            match phase {
+                0..=5 => a.invoke_navigate(1 - phase % 2),
+                6 => a.invoke_open_deck("prototype-0".into()),
+                7 => a.invoke_inspect(a.get_rows().row_data(0).unwrap().id),
+                8 => {
+                    pointer(&a, x - 200., y, true);
+                    assert_eq!(a.get_card_menu(), 5);
+                    pointer(&a, x + 100., y, false);
+                }
+                9 => {
+                    assert!(a.get_projected_card().size().width > 0);
+                    pointer(&a, 32., y, false);
+                }
+                _ => {
+                    let mut text = String::from("Phase,ElapsedUs,Drift,TiltX,TiltY\n");
+                    for (p, us, d, x, y) in samples.borrow().iter() {
+                        writeln!(text, "{p},{us},{d},{x},{y}").unwrap();
+                    }
+                    fs::write(dir.join("frames.csv"), text).unwrap();
+                    slint::quit_event_loop().unwrap();
+                }
+            }
+        },
+    );
 }

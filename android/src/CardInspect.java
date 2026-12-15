@@ -13,7 +13,7 @@ import org.json.JSONObject;
 /** The hit target stays flat while the image and its rim turn together. */
 final class CardInspect extends FrameLayout {
     private static final float MAX_TILT=14f, CAMERA_DISTANCE=14f;
-    private static final float OMEGA=(float)Math.sqrt(180);
+    private static final float OMEGA=26f;
     private final MainActivity owner;
     private final ImageView face;
     private final Axis xAxis=new Axis(), yAxis=new Axis();
@@ -66,9 +66,9 @@ final class CardInspect extends FrameLayout {
         dialog.show();
         window.setLayout(a.F,a.F);
         if(a.motion()){
-            stage.setAlpha(0);stage.animate().alpha(1).setDuration(280);
+            stage.setAlpha(0);stage.animate().alpha(1).setDuration(190).setInterpolator(a.ease);
             cardView.face.setScaleX(.94f);cardView.face.setScaleY(.94f);
-            cardView.face.animate().scaleX(1).scaleY(1).setDuration(280);
+            cardView.face.animate().scaleX(1).scaleY(1).setDuration(190).setInterpolator(a.ease);
         }
     }
 
@@ -130,7 +130,7 @@ final class CardInspect extends FrameLayout {
             2*(e.getY()-face.getTop())/face.getHeight()-1);
     }
     private void aim(float x,float y){
-        if(!owner.motion())return;
+        if(!ticking&&!owner.motion())return;
         xAxis.goal=Math.max(-1,Math.min(1,x));
         yAxis.goal=Math.max(-1,Math.min(1,y));
         if(!ticking){
@@ -138,14 +138,14 @@ final class CardInspect extends FrameLayout {
             postOnAnimation(frame);
         }
     }
-    // Closed form of the reference's critically damped spring. No idle frame loop.
+    // Same critically damped response as desktop. Stop at subpixel movement.
     private static final class Axis {
         float position,velocity,goal;
         boolean advance(float dt,float decay){
             float d=position-goal, v=velocity+OMEGA*d;
             position=goal+(d+v*dt)*decay;
             velocity=(velocity-OMEGA*v*dt)*decay;
-            if(Math.abs(position-goal)<.0003f&&Math.abs(velocity)<.004f){
+            if(Math.abs(position-goal)<.001f&&Math.abs(velocity)<.025f){
                 position=goal;velocity=0;return false;
             }
             return true;

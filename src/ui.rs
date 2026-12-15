@@ -54,10 +54,10 @@ global Motion {
     public pure function snap(v: length) -> length { return round(v / pixel) * pixel; }
     in-out property <bool> reduced;
     in-out property <bool> modal;
-    out property <duration> short: reduced ? 0ms : 120ms;
-    out property <duration> medium: reduced ? 0ms : 200ms;
-    out property <duration> long: reduced ? 0ms : 280ms;
-    out property <duration> expand: reduced ? 0ms : 360ms;
+    out property <duration> short: reduced ? 0ms : 90ms;
+    out property <duration> medium: reduced ? 0ms : 140ms;
+    out property <duration> long: reduced ? 0ms : 190ms;
+    out property <duration> expand: reduced ? 0ms : 230ms;
 }
 
 // A zero-width focus scope participates in Tab traversal without taking pointer
@@ -99,19 +99,20 @@ component Launch inherits Rectangle {
     in property <bool> reduce;
     callback done();
     property <bool> leaving;
-    property <duration> run-time: reduce ? 150ms : 760ms;
+    property <duration> run-time: reduce ? 90ms : 430ms;
+    property <float> visibility: leaving ? 0 : 1;
+    animate visibility { duration: root.run-time; easing: cubic-bezier(0.45, 0, 0, 1); }
     Timer { interval: 1ms; running: !root.leaving; triggered => { root.leaving = true; } }
     Timer { interval: root.run-time; running: root.leaving; triggered => { root.done(); } }
-    background: Palette.surface;
-    opacity: leaving ? 0 : 1;
-    animate opacity { duration: root.run-time; easing: cubic-bezier(0.45, 0, 0, 1); }
+    background: Palette.surface.with-alpha(root.visibility);
     Image {
+        opacity: root.visibility;
         source: @image-url("../assets/lock-on-window.png");
         width: 96px; height: self.width;
         transform-rotation: root.leaving && !root.reduce ? 90deg : 0deg;
         transform-scale-x: root.leaving && !root.reduce ? 40% : 100%;
         transform-scale-y: self.transform-scale-x;
-        animate transform-scale-x, transform-rotation { duration: root.reduce ? 0ms : 480ms; easing: cubic-bezier(0.45, 0, 0, 1); }
+        animate transform-scale-x, transform-rotation { duration: root.reduce ? 0ms : 280ms; easing: cubic-bezier(0.45, 0, 0, 1); }
     }
 }
 
@@ -320,10 +321,10 @@ component Distribution inherits Rectangle {
     height: bars.length > 0 ? 60px + ceil(bars.length/2)*20px : 0px;
     visible: bars.length > 0;
     Label {x:0px;y:0px;height:24px;text:root.title;font-weight:600;}
-    reveal := DeckCue { length: 280ms; on-entry: true; }
+    reveal := DeckCue { length: 190ms; on-entry: true; }
     Rectangle {
         x:0px; y:32px; height:12px; clip:true;
-        width:root.width * (1 - pow(1 - reveal.elapsed/280ms, 3));
+        width:root.width * (1 - pow(1 - reveal.elapsed/reveal.length, 3));
         for b[i] in root.bars: Rectangle {
             x: b.offset * root.width; width: max(1px,b.fraction * root.width - 2px);
             border-radius:3px; background:b.tint;
@@ -340,8 +341,8 @@ component Distribution inherits Rectangle {
 component RecordBars inherits Rectangle {
     in property <[Bar]> entries;
     height:entries.length*28px;
-    reveal := DeckCue { length: 280ms; on-entry: true; }
-    property <float> progress: 1 - pow(1 - reveal.elapsed/280ms, 3);
+    reveal := DeckCue { length: 190ms; on-entry: true; }
+    property <float> progress: 1 - pow(1 - reveal.elapsed/reveal.length, 3);
     for b[i] in root.entries: Rectangle {
         y:i*28px;height:28px;
         Label {x:0px;width:116px;text:b.label;font-size:13px;}
@@ -450,6 +451,9 @@ component Art inherits Rectangle {
     in property <Tile> item;
     in property <bool> cover;
     in property <bool> thumbnail;
+    // Reuse the device-sized, clipped thumbnail as its row scrolls. Artwork
+    // and size changes invalidate this layer. Full-size views stay live.
+    cache-rendering-hint: root.thumbnail && root.item.filled;
     border-radius: self.width < 60px ? 4px : 8px; clip: true;
     background: item.filled ? transparent : item.tint;
     property <color> foreground: item.tint == #d9dde6 ? #172942 : white;
@@ -631,7 +635,7 @@ global EditFeedback {
     in-out property <int> delta;
     in-out property <duration> began;
     out property <duration> elapsed: card != "" && !Motion.reduced
-        ? clamp(animation-tick() - began, 0ms, 340ms) : 340ms;
+        ? clamp(animation-tick() - began, 0ms, 230ms) : 230ms;
 }
 
 component EditRim inherits Rectangle {
@@ -640,7 +644,7 @@ component EditRim inherits Rectangle {
         && root.item.in-side == EditFeedback.side;
     border-width: 2px;
     border-color: EditFeedback.delta > 0 ? (Palette.light ? #007969 : #76d3c5) : (Palette.light ? #b32644 : #ff939e);
-    opacity: min(1, (340ms - EditFeedback.elapsed) / 120ms);
+    opacity: min(1, (230ms - EditFeedback.elapsed) / 90ms);
 }
 
 component RollingCount inherits Rectangle {
@@ -648,7 +652,7 @@ component RollingCount inherits Rectangle {
     in property <bool> changing;
     in property <bool> trailing;
     in property <color> ink: Palette.accent;
-    property <float> progress: changing ? min(1, EditFeedback.elapsed / 200ms) : 1;
+    property <float> progress: changing ? min(1, EditFeedback.elapsed / 140ms) : 1;
     property <length> offset: EditFeedback.delta > 0 ? 10px : -10px;
     clip: true;
     if root.progress < 1: Label {
@@ -741,22 +745,17 @@ component Stepper inherits Rectangle {
 component CardViewer inherits Rectangle {
     in property <Tile> card;
     in property <image> projection;
-    in property <bool> moving;
+    in property <length> size;
+    in property <color> rim;
     in property <float> tilt-x;
     in property <float> tilt-y;
     callback aim(float, float);
-    callback frame(float, color);
     callback close();
     property <bool> ready;
-    property <length> size: min(root.height - 112px, root.width * 0.9 * 88 / 63);
-    property <color> rim: root.card.tint.mix(#fff, 55%);
     property <float> appear: root.ready || Motion.reduced ? 1 : 0;
     animate appear { duration: Motion.long; easing: cubic-bezier(0.2, 0, 0, 1); }
     Timer { running: !root.ready; interval: 1ms; triggered => { root.ready = true; } }
-    Timer { running: root.moving; interval: 16ms; triggered => { root.frame(root.size / 1px, root.rim); } }
-    changed size => { if (root.projection.width > 0) { root.frame(root.size / 1px, root.rim); } }
-    opacity: root.appear;
-    background: #000.with-alpha(62%);
+    background: #000.with-alpha(62% * root.appear);
     TouchArea {
         mouse-cursor: pointer;
         clicked => { root.close(); }
@@ -769,22 +768,30 @@ component CardViewer inherits Rectangle {
         y: Motion.snap((root.height - self.height - 44px) / 2);
         property <float> scale: 0.94 + 0.06 * root.appear;
         Rectangle {
-            width: face.width * face.scale * 0.9;
-            height: face.height * face.scale * 0.93;
+            // Reuse one shadow throughout the entrance.
+            opacity: root.appear;
+            width: face.width * 0.9;
+            height: face.height * 0.93;
             border-radius: self.width * 0.05;
             background: #00000012;
             drop-shadow-color: #00000066;
             drop-shadow-blur: 32px;
         }
         if root.projection.width > 0: Image {
-            width: Motion.snap(face.width * 1.16 * face.scale);
-            height: Motion.snap(face.height * 1.12 * face.scale);
+            opacity: root.appear;
+            // The projector already interpolates the source. Present its pixels
+            // 1:1 except during entry or when the high-DPI size cap applies.
+            property <bool> native-size: root.appear == 1 && root.size <= 1920 * Motion.pixel;
+            width: self.native-size ? root.projection.width * Motion.pixel : Motion.snap(face.width * 1.16 * face.scale);
+            height: self.native-size ? root.projection.height * Motion.pixel : Motion.snap(face.height * 1.12 * face.scale);
+            image-rendering: self.native-size ? ImageRendering.pixelated : ImageRendering.smooth;
             x: Motion.snap((face.width - self.width) / 2);
             y: Motion.snap((face.height - self.height) / 2);
             image-fit: fill;
             source: root.projection;
         }
         if root.projection.width == 0: Rectangle {
+            opacity: root.appear;
             // Keep the live text and vector symbols for artwork-free cards.
             width: face.width * face.scale;
             height: face.height * face.scale;
@@ -812,10 +819,12 @@ component CardViewer inherits Rectangle {
         }
     }
     Label {
+        opacity: root.appear;
         x: 24px; width: root.width - 48px; y: face.y + face.height + 20px; height: 24px;
         horizontal-alignment: center; font-size: 16px; font-weight: 600; color: #ffffffe6; text: root.card.title;
     }
     Action {
+        opacity: root.appear;
         x: root.width - 56px; y: 12px; width: 44px; height: 44px; border-radius: 22px;
         label: "Close"; icon-only: true; icon-size: 22px; glyph: @image-url("../assets/x.svg");
         ink: white; background: #00000094; fire => { root.close(); }
@@ -894,7 +903,10 @@ export component App inherits Window {
         Widgets.color-scheme = Palette.light ? ColorScheme.light : ColorScheme.dark;
         Motion.pixel = root.physical-pixel;
     }
-    changed physical-pixel => { Motion.pixel = root.physical-pixel; }
+    changed physical-pixel => {
+        Motion.pixel = root.physical-pixel;
+        if (root.projected-card.width > 0 && !root.moving-card) { root.draw-card(); }
+    }
     title: "Lock On";
     icon: @image-url("../assets/lock-on-window.png");
     preferred-width: 1180px; preferred-height: 760px; min-width: 990px; min-height: 680px;
@@ -918,11 +930,10 @@ export component App inherits Window {
     property <float> travel: root.entering && !Motion.reduced ? 1 : 0;
     animate travel { duration: root.entering ? 0ms : Motion.long; easing: cubic-bezier(0.2, 0, 0, 1); }
     out property <length> page-drift: Motion.snap(root.direction * root.travel * 22px);
-    property <float> page-ink: 1 - root.travel * 0.58;
     property <bool> launching: root.show-launch && !root.reduce-motion;
     property <length> bar-lift: root.launching && !root.launch-settled ? -12px : 0px;
     property <bool> launch-settled;
-    Timer { running:root.launching && !root.launch-settled; interval:300ms; triggered=>{root.launch-settled = true;} }
+    Timer { running:root.launching && !root.launch-settled; interval:150ms; triggered=>{root.launch-settled = true;} }
     animate bar-lift {duration: root.launch-settled ? Motion.expand : 0ms; easing:cubic-bezier(0.2,0,0,1);}
     in property <int> page;
     in property <int> pages;
@@ -954,6 +965,13 @@ export component App inherits Window {
     in-out property <int> card-menu;
     in property <image> projected-card;
     in property <bool> moving-card;
+    in property <bool> sync-card-redraw;
+    property <length> viewer-size: min(root.height - 112px, root.width * 0.9 * 88 / 63);
+    property <color> viewer-rim: root.detail.tint.mix(#fff, 55%);
+    public function draw-card() { root.frame-card(root.viewer-size / 1px, root.viewer-rim); }
+    changed viewer-size => { if (root.projected-card.width > 0 && !root.moving-card) { root.draw-card(); } }
+    // Backends without the Windows pre-draw hook still need a clock.
+    Timer { running: root.moving-card && !root.sync-card-redraw; interval: 16ms; triggered => { root.draw-card(); } }
     in property <float> tilt-x;
     in property <float> tilt-y;
     callback aim-card(float, float);
@@ -1107,7 +1125,7 @@ export component App inherits Window {
         }
     }
     if root.screen == 3: Rectangle {
-        x: root.page-drift; opacity: root.page-ink;
+        x: root.page-drift;
         y: 56px; height: root.height - self.y;
         property <length> rail: self.width >= 840px ? 218px : 0px;
         if root.width >= 840px: Rectangle {
@@ -1465,7 +1483,7 @@ export component App inherits Window {
     property <length> lib-sort-width:root.width >= 1070px ? 150px : 40px;
     property <length> sort-x: root.width - 236px - root.lib-sort-width;
     if root.show-library: Rectangle {
-        width:218px; x:root.page-drift; opacity:root.page-ink; y:56px; height:root.height - 56px; background:Palette.bar;
+        width:218px; x:root.page-drift; y:56px; height:root.height - 56px; background:Palette.bar;
         ScrollView {
             content-height: 56px + 44px * root.library-groups.length + 128px;
             content-y <=> root.rail-offset;
@@ -1492,13 +1510,13 @@ export component App inherits Window {
             Action {x:12px;y:234px + (root.library-groups.length - 3)*44px; width:190px; height:40px; leading:true; plain:true; selected:root.moving>=0 && root.drop-folder==root.library-groups.length; ink:Palette.accent; glyph:@image-url("../assets/plus.svg");label:"New folder";fire=>{root.act("new-folder",0);}}
         }
     }
-    library-heading := Heading {visible:root.show-library; opacity:root.page-ink; x:root.library-left + root.page-drift; y:60px; height:40px; width:root.title-width - 12px; font-size:22px;
+    library-heading := Heading {visible:root.show-library; x:root.library-left + root.page-drift; y:60px; height:40px; width:root.title-width - 12px; font-size:22px;
         text:root.library-groups[root.library-selection].label;}
-    search := Field {visible:root.show-library; opacity:root.page-ink; x:root.library-left + root.title-width + root.page-drift; y:60px; width:max(80px,root.sort-x - root.library-left - root.title-width - 12px);
+    search := Field {visible:root.show-library; x:root.library-left + root.title-width + root.page-drift; y:60px; width:max(80px,root.sort-x - root.library-left - root.title-width - 12px);
         value <=> root.query; hint:root.width >= 1260px ? "Search decks, card names or numbers" : "Search decks or cards"; glyph:@image-url("../assets/search.svg"); shortcut:true;
         change=>{root.library-scroll = 0px;root.refresh();} }
     if root.show-library: Rectangle {
-        x: root.page-drift; opacity:root.page-ink;
+        x: root.page-drift;
         Action {x:root.sort-x; y:60px; width:root.lib-sort-width; height:40px; label:["Last edited","Name","Win rate"][root.library-sort]; glyph:@image-url("../assets/sort.svg"); icon-only:root.lib-sort-width < 100px; trailing:root.lib-sort-width < 100px ? 0px : 20px; fire=>{root.library-menu = !root.library-menu;}}
         if root.lib-sort-width >= 100px: Image {x:root.sort-x + root.lib-sort-width - 24px; y:72px; width:16px; height:16px; source:@image-url("../assets/chevd.svg"); colorize:Palette.ink;}
         ViewChoice { x:root.width - 224px; y:60px; list:root.grid; pick(i)=>{root.act("library-view",i);} }
@@ -1559,7 +1577,7 @@ export component App inherits Window {
         }
     }
     if root.screen == 0 && root.empty-library: Rectangle {
-        x:root.page-drift; opacity:root.page-ink;
+        x:root.page-drift;
         y:56px; height:root.height - 56px;
         Rectangle {
             property <bool> fan: root.cards.length > 0 && root.height >= 590px;
@@ -1711,7 +1729,7 @@ export component App inherits Window {
         }
     }
     if root.catalog-shown: ScrollView {
-        opacity:root.page-ink;
+        cache-rendering-hint: root.travel > 0 || root.card-menu == 5;
         x: root.margin; y: root.results-top; width: root.card-width; height: root.card-viewport;
         content-width: self.visible-width;
         content-height: max(self.visible-height, ceil(root.matches / root.card-columns) * root.pitch + 52px);
@@ -1801,6 +1819,7 @@ export component App inherits Window {
         fire => { root.scroll-y = 0px; }
     }
     if root.screen == 1 && root.show-detail: BrowserDetails {
+        cache-rendering-hint: root.card-menu == 5;
         x: parent.width - self.width - 12px + root.page-drift + self.reveal; y: 64px; width: root.detail-width; height: root.height - 76px;
         card: root.detail; metadata: root.card-metadata; numbers: root.card-numbers;
         effect: root.card-effect; errata: root.card-errata;
@@ -1854,7 +1873,7 @@ export component App inherits Window {
             if clear-edit.running {clear-edit.restart();} else {clear-edit.start();}
         }
     }
-    clear-edit := Timer { interval: 340ms; running:false; triggered => { EditFeedback.card = ""; self.stop(); } }
+    clear-edit := Timer { interval: 230ms; running:false; triggered => { EditFeedback.card = ""; self.stop(); } }
     changed editing-id => { EditFeedback.card = ""; }
     pure callback deck-positions([DeckGroup],int,float) -> [float];
     pure callback current-group([float],float) -> int;
@@ -1881,7 +1900,7 @@ export component App inherits Window {
             fire=>{root.draft-name = root.current;root.dialog=2;}}
         dots := Dots {x:deck-name.x + deck-name.width + 40px;dots:root.deck-marks;}
         // Celebrate only a live transition to legal within this editing tab.
-        signature := DeckCue { length: 920ms; }
+        signature := DeckCue { length: 560ms; }
         stamp := Action {
             x:dots.x + dots.width + 8px; y:5px; height:26px;
             width:root.status=="Needs review" ? 124px : 76px;
@@ -1889,8 +1908,8 @@ export component App inherits Window {
             property <bool> was-draft;
             property <string> state-id:root.editing-id + "/" + root.status;
             property <color> gold:Palette.light ? #935900 : #ffc34d;
-            property <float> heat:min(1,signature.elapsed / 180ms,(920ms - signature.elapsed) / 370ms);
-            property <float> check:1 - pow(1 - clamp((signature.elapsed - 120ms)/280ms,0,1),3);
+            property <float> heat:min(1,signature.elapsed / 110ms,(signature.length - signature.elapsed) / 230ms);
+            property <float> check:1 - pow(1 - clamp((signature.elapsed - 70ms)/190ms,0,1),3);
             init => {self.previous-id = root.editing-id; self.was-draft = root.status == "Draft";}
             changed state-id => {
                 if self.previous-id == root.editing-id && self.was-draft && root.status == "Legal" {
@@ -1915,9 +1934,9 @@ export component App inherits Window {
                 text:root.status; font-size:13px; font-weight:500; color:stamp.ink;
                 transform-scale-y:100% - 18% * sin(180deg * stamp.check);
             }
-            if signature.elapsed < 580ms: Rectangle {
-                x:16px - self.width/2; width:8px + 46px*signature.elapsed/580ms; height:self.width;
-                background:stamp.gold.with-alpha(24% * (1 - signature.elapsed/580ms));
+            if signature.elapsed < 360ms: Rectangle {
+                x:16px - self.width/2; width:8px + 46px*signature.elapsed/360ms; height:self.width;
+                background:stamp.gold.with-alpha(24% * (1 - signature.elapsed/360ms));
                 border-radius:self.width/2;
             }
             fire=>{if(root.status=="Needs review"){root.act("conflict",0);}else{root.act("section",1);}}
@@ -1936,7 +1955,8 @@ export component App inherits Window {
         }
     }
     if root.screen == 2: right-panel := Rectangle {
-        x:root.divider-x + 6px + root.page-drift; opacity:root.page-ink; y:100px; width:root.right-width; height:parent.height - 112px;
+        cache-rendering-hint: root.card-menu == 5;
+        x:root.divider-x + 6px + root.page-drift; y:100px; width:root.right-width; height:parent.height - 112px;
         background:Palette.tile; border-radius:12px; border-color:Palette.line; border-width:1px;
         Label {x:16px;y:12px;width:34px;height:32px;text:"Main";color:Palette.muted;font-size:12px;}
         RollingCount {
@@ -2051,7 +2071,7 @@ export component App inherits Window {
             property <bool> show-links;
             property <bool> by-level:root.cost-bars.length==0 || (self.level-selected && root.level-bars.length>0);
             property <[Bar]> bars:self.by-level ? root.level-bars : root.cost-bars;
-            graph := DeckCue { length: 280ms; on-entry: true; }
+            graph := DeckCue { length: 190ms; on-entry: true; }
             changed by-level => { graph.play(); }
             issues := Rectangle {
                 x:0px;y:0px; width:parent.visible-width - 8px;
@@ -2095,7 +2115,7 @@ export component App inherits Window {
                         property <length> target:134px * b.fraction;
                         animate target {duration:Motion.medium; easing:ease-out;}
                         width:min(52px,parent.width * 0.62);
-                        height:self.target * (1 - pow(1 - graph.elapsed / 280ms,3)); y:230px - self.height;
+                        height:self.target * (1 - pow(1 - graph.elapsed / graph.length,3)); y:230px - self.height;
                         border-radius:6px;background:b.fraction==1 ? (Palette.light ? #42517b : #a4aed2) : (Palette.light ? #7887a9 : #6f7ca7);
                         animate background {duration:Motion.medium;}
                     }
@@ -2207,9 +2227,9 @@ export component App inherits Window {
             if root.main-count >= 11 && root.hand.length>0: Rectangle {
                 Heading {x:0px;y:0px;height:36px;width:parent.width - 108px;text:root.playing ? "Turn " + (root.draws+1) + "  ·  " + root.remaining + " left" : "Opening hand";}
                 Action {x:parent.width - 96px; y:0px;width:96px;height:34px;label:"Restart";fire=>{root.act("section-game",0);}}
-                deal-clock := DeckCue { length:560ms; on-entry:true; }
-                draw-clock := DeckCue { length:400ms; }
-                shield-clock := DeckCue { length:560ms; }
+                deal-clock := DeckCue { length:360ms; on-entry:true; }
+                draw-clock := DeckCue { length:260ms; }
+                shield-clock := DeckCue { length:360ms; }
                 test-area := ScrollView {
                     x:0px;y:42px;width:parent.width;height:parent.height - 96px;
                     property <int> deal:root.deal-id;
@@ -2247,11 +2267,11 @@ export component App inherits Window {
                         z:test-area.raised==i ? 1 : 0;
                         PracticeFace {
                             property <bool> lifted:test-area.raised == i;
-                            property <duration> time:i < 5 ? deal-clock.elapsed - i*30ms
-                                : i==root.hand.length - 1 ? draw-clock.elapsed : 400ms;
+                            property <duration> time:i < 5 ? deal-clock.elapsed - i*18ms
+                                : i==root.hand.length - 1 ? draw-clock.elapsed : draw-clock.length;
                             card:root.hand[i]; drawn:max(0,i - 4);
-                            arrival:clamp(self.time/280ms,0,1);
-                            turn:clamp((self.time - 120ms)/280ms,0,1);
+                            arrival:clamp(self.time/190ms,0,1);
+                            turn:clamp((self.time - 70ms)/190ms,0,1);
                             y:self.lifted && !Motion.reduced ? -parent.height*0.08 : 0px;
                             x:Motion.reduced || test-area.raised < 0 || floor(test-area.raised/10) != floor(i/10)
                                 ? 0px : clamp(i - test-area.raised,-1,1)*10px;
@@ -2290,11 +2310,11 @@ export component App inherits Window {
                             label:root.reveal ? "Hide shields" : "Reveal shields";fire=>{root.reveal=!root.reveal;}}
                     }
                     for i in 6: PracticeFace {
-                        property <float> progress:clamp((shield-clock.elapsed - i*30ms - (root.reveal ? 120ms : 0ms))/280ms,0,1);
+                        property <float> progress:clamp((shield-clock.elapsed - i*18ms - (root.reveal ? 70ms : 0ms))/190ms,0,1);
                         width:test-area.back-width;height:self.width*88/63;
                         x:Motion.snap((test-area.visible-width - 6*self.width - 20px)/2 + i*(self.width + 4px));
                         y:test-area.shield-top + 40px;
-                        arrival:clamp((deal-clock.elapsed - i*30ms)/280ms,0,1);
+                        arrival:clamp((deal-clock.elapsed - i*18ms)/190ms,0,1);
                         card:root.shields[i]; turn: !root.playing ? 0 : root.reveal ? self.progress : 1 - self.progress;
                         if root.playing && root.reveal: TouchArea {
                             mouse-cursor:pointer;clicked=>{root.inspect(root.shields[i].id);}
@@ -2332,7 +2352,7 @@ export component App inherits Window {
     in property <int> address-count;
     property <string> selected-count: root.send-count + (root.send-count==1 ? " deck" : " decks");
     if root.screen==4: sync-page := Rectangle {
-        x: Motion.snap((root.width - self.width) / 2) + root.page-drift; opacity:root.page-ink;
+        x: Motion.snap((root.width - self.width) / 2) + root.page-drift;
         y:56px;height:root.height - 56px;width:min(728px,root.width - 64px);
         Rectangle {
             y:16px; height:80px; border-radius:12px; background:Palette.panel;
@@ -2446,6 +2466,12 @@ export component App inherits Window {
                 label:root.sync-wait[0] ? "Cancel" : "Sync now";glyph:@image-url("../assets/sync.svg");prominent:true;
                 fire=>{root.act(root.sync-wait[0] ? "stop-sync" : "device",0);}}
         }
+    }
+    // A single translucent wash avoids a full-window opacity layer per panel.
+    // Keep the navigation bar, dialogs and pointer targets independent of the fade.
+    if root.travel > 0: Rectangle {
+        x: 0px; y: 56px; width: root.width; height: root.height - self.y;
+        background: Palette.surface.with-alpha(root.travel * 0.58);
     }
     if (root.dialog>=22 && root.dialog<=24) || (root.dialog>=40 && root.dialog<=43): Rectangle {
         background:#00000088;
@@ -2907,6 +2933,7 @@ export component App inherits Window {
         TouchArea {clicked => {if (root.dialog != 31) {root.dialog = 0;}}}
         Arrival {
             y:(parent.height - self.height)/2 + self.rise;
+            cache-rendering-hint: root.card-menu == 5;
             width: root.dialog == 1 ? 520px : root.dialog == 32 ? 440px : root.dialog == 31 ? 560px : root.dialog == 3 ? 775px : root.dialog >= 5 ? 660px : 420px;
             height: root.dialog == 1 ? 334px : root.dialog == 32 ? 210px : root.dialog == 11 ? 310px : root.dialog == 31 ? (root.tour-stop==1 ? 456px : root.tour-stop==5 ? 420px : 360px) : root.dialog == 3 ? 547px : root.dialog >= 5 ? 560px : 205px;
             border-radius: 16px; background:Palette.panel; border-width:1px; border-color:Palette.line;
@@ -3068,10 +3095,9 @@ export component App inherits Window {
         }
     }
     if root.card-menu == 5: CardViewer {
-        card: root.detail; projection: root.projected-card; moving: root.moving-card;
+        card: root.detail; projection: root.projected-card; size: root.viewer-size; rim: root.viewer-rim;
         tilt-x: root.tilt-x; tilt-y: root.tilt-y;
         aim(x, y) => { root.aim-card(x, y); }
-        frame(size, rim) => { root.frame-card(size, rim); }
         close => { root.card-menu = 0; }
     }
     property <bool> notify;

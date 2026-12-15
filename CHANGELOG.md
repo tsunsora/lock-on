@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.12.22 (2026-12-15)
+
+- Card tilt follows the pointer or finger more closely and settles faster on release. Launch, navigation and controls respond sooner on both platforms.
+- Windows reuses thumbnail artwork while scrolling and loads full-size hover previews in the background.
+- Android reuses grid and list rows and updates individual card quantities without rebuilding the catalog view.
+
 ## 26.12.21 (2026-12-15)
 
 Install this release manually once to get in-app updates. Back up your decks first.

@@ -15,7 +15,8 @@ Build with `cargo build --locked --release`. For a full walkthrough, [prepare th
 | `--verify` | Text lists, editor, preferences, tabs, imports, backups, folder Undo, history, match records, export and sync selection. Look for `native-review/checks.txt` and a zero exit code. |
 | `--review` | Capture the 1320 × 828 desktop walkthrough. |
 | `--review --small` | Capture the 990 × 680 compact layout in light mode. Set `SLINT_SCALE_FACTOR=1.5` to test 150% display scaling. |
-| `--review --motion-review` | Open artwork from the editor and browser. Exercise tilt, return, dismissal, Reduced Motion and a scale change. Read `motion-checks.txt` and compare the face, turned, returned and reduced captures. |
+| `--review --motion-review` | Open artwork from the editor and browser. Exercise tilt, return, dismissal, overlapping hover previews, Reduced Motion and a scale change. Read `motion-checks.txt` and compare the face, turned, returned and reduced captures. |
+| `--review --frame-review` | Record completed redraws without screenshot overhead in `frames.csv`. Compare the same machine, window and scale. Phases 1–6 alternate Cards and Decks, 7–8 open the editor and details, 9 moves the pointer for three seconds, and 10 lets the card settle. For steady tilt, compare intervals within phase 9 after the first 350 ms. |
 
 Use the default Skia CPU renderer first. It supports rotation and scale and rasterizes controls at the current display density. The basic Slint software backend omits transforms. Leave `SLINT_BACKEND` unset for normal checks. The [viewer](../src/inspect.rs) projects the original artwork during movement and releases the temporary image at rest. Review long card names, filter wrapping, tabs, quantity controls, alternate artwork, the Settings sidebar, split editor and version comparisons. Check the native caption, system controls and taskbar icon separately. Keep captures private because they may include addresses and pairing codes.
 
