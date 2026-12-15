@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.12.23 (2026-12-15)
+
+- Windows uses GPU acceleration when available for smoother scrolling, navigation and card movement. Software rendering remains available on PCs without compatible graphics support.
+- On Windows, Decks, the editor and card details open while artwork loads in the background. Switching views or printings discards outdated requests.
+- Android keeps the same features as 26.12.22. Its version matches this release for in-app updates.
+
 ## 26.12.22 (2026-12-15)
 
 - Card tilt follows the pointer or finger more closely and settles faster on release. Launch, navigation and controls respond sooner on both platforms.

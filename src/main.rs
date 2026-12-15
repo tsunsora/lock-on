@@ -15,8 +15,10 @@ mod sync;
 mod theme;
 mod transfer;
 mod ui;
+mod view_art;
 mod window;
 use theme::Colors as CatalogColors;
+use view_art::{Batch, Slot};
 mod deck_ui;
 mod desktop;
 use model::{Card, Catalog, Deck, Game};
@@ -154,6 +156,8 @@ struct State {
     profile: PathBuf,
     images: RefCell<art::Cache>,
     grid: RefCell<grid::Grid>,
+    page_images: RefCell<Batch>,
+    detail_images: RefCell<Batch>,
     prefs: Prefs,
     side: bool,
     only: bool,
@@ -211,15 +215,8 @@ impl State {
             .position(|(v, _)| Some(v) == id)
             .unwrap_or(0)
     }
-    fn tile(&self, c: &Card, variant: Option<usize>) -> Tile {
-        let art = self.art(
-            c.variants
-                .get(variant.unwrap_or_else(|| self.preferred(c, self.deck())))
-                .map(|(_, key)| key)
-                .or(c.art.as_ref()),
-            variant.is_some(),
-        );
-        self.tile_with_art(c, variant, art)
+    fn tile(&self, c: &Card) -> Tile {
+        self.tile_with_art(c, None, self.art(self.art_key(c, self.deck()), false))
     }
     fn tile_with_art(&self, c: &Card, variant: Option<usize>, art: Image) -> Tile {
         let i = variant.unwrap_or_else(|| self.preferred(c, self.deck()));
@@ -287,10 +284,8 @@ impl State {
                     .max_by_key(|c| (c.kind == "UNIT", c.level))
             })
     }
-    fn deck_tile(&self, r: &Record, legal: bool, first_color: &str) -> Tile {
+    fn deck_tile(&self, r: &Record, legal: bool, first_color: &str, art: Image) -> Tile {
         let d = &r.deck;
-        let cover = self.cover(d);
-        let art = self.art(cover.and_then(|c| self.art_key(c, d)), false);
         Tile {
             id: r.id.as_str().into(),
             title: d.name.as_str().into(),
@@ -368,6 +363,9 @@ impl State {
             -1
         });
         a.set_open_tabs(items(tabs));
+        if screen != 2 {
+            self.page_art(a, Batch::default());
+        }
         if screen >= 3 {
             self.grid.borrow_mut().reset(a);
             if screen == 3
@@ -503,7 +501,12 @@ impl State {
                     .unwrap_or("")
                     .into(),
             );
-            a.set_deck_cover(self.art(self.cover(d).and_then(|c| self.art_key(c, d)), false));
+            let mut images = Batch::default();
+            a.set_deck_cover(images.image(
+                self,
+                self.cover(d).and_then(|c| self.art_key(c, d)),
+                Slot::Banner,
+            ));
             a.set_status(
                 if self.record().conflict {
                     "Needs review"
@@ -538,17 +541,6 @@ impl State {
                     &e.card_number,
                 )
             });
-            if self.catalog.art {
-                self.images.borrow_mut().prime(
-                    &self.art_dir,
-                    rows.iter().filter_map(|e| {
-                        let c = self.catalog.card(&e.card_number)?;
-                        let print = self.preferred_in(c, d, e.section == "CONSIDERING");
-                        c.variants.get(print).map(|v| &v.1).or(c.art.as_ref())
-                    }),
-                    false,
-                );
-            }
             let mut groups: Vec<ui::DeckGroup> = vec![];
             for (i, entry) in rows.iter().enumerate() {
                 let label = if entry.section == "CONSIDERING" {
@@ -587,14 +579,16 @@ impl State {
             a.set_deck_groups(items(groups));
             a.set_rows(items(
                 rows.into_iter()
-                    .map(|e| {
+                    .enumerate()
+                    .map(|(i, e)| {
                         self.catalog
                             .card(&e.card_number)
                             .map(|c| {
                                 let side = e.section == "CONSIDERING";
                                 let print = self.preferred_in(c, d, side);
                                 let key = c.variants.get(print).map(|v| &v.1).or(c.art.as_ref());
-                                let mut tile = c.browser_tile(self.art(key, false));
+                                let mut tile =
+                                    c.browser_tile(images.image(self, key, Slot::Row(i)));
                                 tile.count = e.quantity;
                                 tile.limit = self.catalog.rules.limit(c, side);
                                 tile.in_side = side;
@@ -610,6 +604,7 @@ impl State {
                     })
                     .collect(),
             ));
+            self.page_art(a, images);
         }
     }
     fn remember(&self) {
@@ -653,6 +648,7 @@ impl State {
         a.set_card_list(false);
         a.set_show_filters(false);
         a.set_show_detail(screen == 1);
+        self.detail_art(a, Batch::default());
         a.set_detail(Tile::default());
         a.set_deck_scroll(0.);
         a.set_library_menu(false);
@@ -799,7 +795,7 @@ impl State {
             self.variant = index.unwrap_or_else(|| self.preferred_in(c, self.deck(), side))
                 % c.variants.len().max(1);
             self.show_browser_card(a, c, self.variant);
-            let mut tile = self.tile(c, Some(self.variant));
+            let mut tile = self.tile_with_art(c, Some(self.variant), a.get_detail().art);
             tile.in_side = side;
             tile.count = self.deck().copies(id, c.section(side));
             a.set_detail(tile);
@@ -881,7 +877,7 @@ impl State {
             items(
                 ids.iter()
                     .filter_map(|id| self.catalog.card(id))
-                    .map(|c| self.tile(c, None))
+                    .map(|c| self.tile(c))
                     .collect(),
             )
         };
@@ -1371,7 +1367,14 @@ fn wire(a: &App, state: State) -> Rc<RefCell<State>> {
     {
         let weak = a.as_weak();
         let shared = state.clone();
-        a.on_drain_art(move || shared.borrow().drain_art(&weak.unwrap()));
+        a.on_drain_art(move || {
+            let a = weak.unwrap();
+            let s = shared.borrow();
+            s.drain_view_art(&a);
+            if a.get_grid_loading() {
+                s.drain_art(&a);
+            }
+        });
         let weak = a.as_weak();
         let shared = state.clone();
         a.on_move_grid(move |top| shared.borrow().move_grid(&weak.unwrap(), top));
@@ -1457,6 +1460,7 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
         exchange::import(&backup, &s.catalog, "Test")?.len(),
         s.lib.decks.len()
     );
+    s.verify_view_art(a);
     s.navigate(a, 1);
     assert!(a.get_show_detail() && !a.get_detail().id.is_empty());
     for (list, detail) in [(false, true), (true, true), (false, false)] {
@@ -1800,13 +1804,14 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
         model::benchmark(&Catalog::read(&base.join("catalog.json"))?, base)?;
         return Ok(());
     }
-    // Skia rasterizes type and vectors at the window DPI and implements
-    // rotation and scale. Honor explicit SLINT_BACKEND overrides for testing.
+    // Keep Skia's DPI-aware text and transforms. Let Skia choose a GPU
+    // surface and fall back to its CPU renderer when acceleration is unavailable.
+    // SLINT_BACKEND=winit-skia-software remains an explicit override.
     #[cfg(windows)]
     if std::env::var_os("SLINT_BACKEND").is_none() {
         slint::BackendSelector::new()
             .backend_name("winit".into())
-            .renderer_name("skia-software".into())
+            .renderer_name("skia".into())
             .select()?;
     }
     let review = flag("--review");
@@ -1905,6 +1910,8 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
         browsing_order: 0,
         images: Default::default(),
         grid: Default::default(),
+        page_images: Default::default(),
+        detail_images: Default::default(),
     };
     state
         .prefs
@@ -1931,7 +1938,9 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
     state.apply_scale(&a);
     let ui_ready = start.elapsed();
     if let Some(pending) = prefetch {
-        state.images.borrow_mut().complete(pending);
+        // Only take covers already decoded during UI initialization. The
+        // page will request any remaining artwork without blocking first paint.
+        state.images.borrow_mut().drain(&pending);
     }
     let art_ready = start.elapsed();
     if (probe || tools) && state.lib.decks.len() != 6 {

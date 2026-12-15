@@ -23,7 +23,7 @@ impl Grid {
         self.requested = 0;
         self.pending = None;
         self.preview = None;
-        a.set_loading(false);
+        a.set_grid_loading(false);
         self.layout = Layout::default();
         a.set_scroll_y(0.);
         a.set_top_row(0);
@@ -66,7 +66,7 @@ impl Grid {
                 ),
             );
         }
-        a.set_loading(self.pending.is_some() || self.preview.is_some());
+        a.set_grid_loading(self.pending.is_some() || self.preview.is_some());
     }
 }
 
@@ -223,7 +223,7 @@ impl State {
             cache.cached(key, false)
         });
         a.set_preview_item(card.browser_tile(image.unwrap_or_default()));
-        a.set_loading(grid.pending.is_some() || grid.preview.is_some());
+        a.set_grid_loading(grid.pending.is_some() || grid.preview.is_some());
     }
 
     pub(super) fn drain_art(&self, a: &App) {
@@ -241,7 +241,7 @@ impl State {
                 a.set_preview_item(tile);
             }
             grid.preview = None;
-            a.set_loading(grid.pending.is_some());
+            a.set_grid_loading(grid.pending.is_some());
         }
         let Some(batch) = grid.pending.as_ref() else {
             return;

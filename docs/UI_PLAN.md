@@ -4,7 +4,7 @@ Use the [screen map](UX_MAP.md) and [UX rules](UX_RULES.md) when changing a work
 
 ## Interface sources
 
-The [Slint components](../src/ui.rs) define the desktop layout. [Window integration](../src/window.rs) handles the Windows title bar, icon and native events. [Grid](../src/grid.rs) reuses card rows while [artwork](../src/art.rs) caches previews. The [assets](../assets) directory holds the app icons, outline icons, Quicksand font, sample cards and rulesets. Android uses [platform views](../android/src) backed by the [Rust core](../android/core/src).
+The [Slint components](../src/ui.rs) define the desktop layout. [Window integration](../src/window.rs) handles the Windows title bar, icon and native events. [Grid](../src/grid.rs) reuses card rows while [artwork](../src/art.rs) caches previews. [Background artwork loading](../src/view_art.rs) tracks the current page and card selection separately. The [assets](../assets) directory holds the app icons, outline icons, Quicksand font, sample cards and rulesets. Android uses [platform views](../android/src) backed by the [Rust core](../android/core/src).
 
 ## Windows walkthroughs
 
@@ -12,13 +12,15 @@ Build with `cargo build --locked --release`. For a full walkthrough, [prepare th
 
 | Arguments to `target/release/lock-on.exe` | Checks |
 | --- | --- |
-| `--verify` | Text lists, editor, preferences, tabs, imports, backups, folder Undo, history, match records, export and sync selection. Look for `native-review/checks.txt` and a zero exit code. |
+| `--verify` | Text lists, editor, artwork after rapid navigation and printing changes, preferences, tabs, imports, backups, folder Undo, history, match records, export and sync selection. Look for `native-review/checks.txt` and a zero exit code. |
 | `--review` | Capture the 1320 × 828 desktop walkthrough. |
 | `--review --small` | Capture the 990 × 680 compact layout in light mode. Set `SLINT_SCALE_FACTOR=1.5` to test 150% display scaling. |
 | `--review --motion-review` | Open artwork from the editor and browser. Exercise tilt, return, dismissal, overlapping hover previews, Reduced Motion and a scale change. Read `motion-checks.txt` and compare the face, turned, returned and reduced captures. |
-| `--review --frame-review` | Record completed redraws without screenshot overhead in `frames.csv`. Compare the same machine, window and scale. Phases 1–6 alternate Cards and Decks, 7–8 open the editor and details, 9 moves the pointer for three seconds, and 10 lets the card settle. For steady tilt, compare intervals within phase 9 after the first 350 ms. |
+| `--review --frame-review` | Record completed redraws without screenshot overhead in `frames.csv`. Compare the same machine, window and scale. Phases 1–6 alternate Cards and Decks, 7–8 open the editor and details, 9 moves the pointer for three seconds, and 10 lets the card settle. Compare the first redraw in each phase for response time and subsequent intervals for smoothness. For steady tilt, skip the first 350 ms of phase 9. These timings measure app redraws and exclude display latency. |
 
-Use the default Skia CPU renderer first. It supports rotation and scale and rasterizes controls at the current display density. The basic Slint software backend omits transforms. Leave `SLINT_BACKEND` unset for normal checks. The [viewer](../src/inspect.rs) projects the original artwork during movement and releases the temporary image at rest. Review long card names, filter wrapping, tabs, quantity controls, alternate artwork, the Settings sidebar, split editor and version comparisons. Check the native caption, system controls and taskbar icon separately. Keep captures private because they may include addresses and pairing codes.
+Leave `SLINT_BACKEND` unset for normal checks. Windows uses Skia with GPU acceleration where available and falls back to Skia on the CPU. To check the fallback separately, set `$env:SLINT_BACKEND = 'winit-skia-software'` in a separate PowerShell session and repeat the motion walkthrough. Both paths support rotation, scale and rendering at the display density.
+
+The [viewer](../src/inspect.rs) projects the original artwork during movement and releases the temporary image at rest. Review long card names, filter wrapping, tabs, quantity controls, alternate artwork, the Settings sidebar, split editor and version comparisons. Check the native caption, system controls and taskbar icon separately. Keep captures private because they may include addresses and pairing codes.
 
 ## Android walkthroughs
 

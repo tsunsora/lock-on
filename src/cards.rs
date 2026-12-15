@@ -107,7 +107,8 @@ impl State {
     pub(super) fn show_browser_card(&self, a: &App, c: &Card, index: usize) {
         let index = index % c.variants.len().max(1);
         let key = c.variants.get(index).map(|variant| &variant.1);
-        a.set_detail(c.browser_tile(self.art(key, true)));
+        let mut images = Batch::default();
+        a.set_detail(c.browser_tile(images.image(self, key, Slot::Face)));
         a.set_print_index(index as i32);
         a.set_print_count(c.variants.len() as i32);
         a.set_card_effect(c.display().into());
@@ -148,8 +149,9 @@ impl State {
             c.variants
                 .iter()
                 .filter(|_| c.variants.len() > 1)
-                .map(|(id, key)| {
-                    let mut tile = c.browser_tile(self.art(Some(key), false));
+                .enumerate()
+                .map(|(i, (id, key))| {
+                    let mut tile = c.browser_tile(images.image(self, Some(key), Slot::Printing(i)));
                     tile.caption = self
                         .catalog
                         .printing_labels
@@ -162,6 +164,7 @@ impl State {
                 })
                 .collect(),
         ));
+        self.detail_art(a, images);
     }
 
     pub(super) fn card_controls(&self, a: &App, deck_colors: &BTreeSet<&str>) {
@@ -186,6 +189,7 @@ impl State {
             if let Some(c) = self.catalog.cards.iter().min_by_key(|c| &c.card_number) {
                 self.show_browser_card(a, c, 0);
             } else {
+                self.detail_art(a, Batch::default());
                 a.set_detail(Tile::default());
             }
         }

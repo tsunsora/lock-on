@@ -1,0 +1,184 @@
+//! Artwork for the current page and the independently changeable card details.
+//! Keep images and models on the UI thread. Only pixel decoding runs on workers.
+use super::*;
+use std::collections::VecDeque;
+
+pub(super) enum Slot {
+    Cover(usize),
+    Left(usize),
+    Right(usize),
+    Banner,
+    Row(usize),
+    Face,
+    Printing(usize),
+}
+
+impl Slot {
+    fn apply(self, a: &App, image: Image) {
+        let (model, index) = match self {
+            Self::Cover(i) | Self::Left(i) | Self::Right(i) => (a.get_cards(), i),
+            Self::Row(i) => (a.get_rows(), i),
+            Self::Printing(i) => (a.get_card_prints(), i),
+            Self::Banner => return a.set_deck_cover(image),
+            Self::Face => {
+                let mut tile = a.get_detail();
+                tile.art = image;
+                tile.filled = true;
+                a.set_detail(tile);
+                // A card may already be held still at an angle when the full
+                // image replaces its thumbnail. Moving cards redraw naturally.
+                if a.get_card_menu() == 5 && !a.get_moving_card() {
+                    a.invoke_draw_card();
+                }
+                return;
+            }
+        };
+        if let Some(mut tile) = model.row_data(index) {
+            match self {
+                Self::Left(_) => tile.left = image,
+                Self::Right(_) => tile.right = image,
+                _ => {
+                    tile.art = image;
+                    tile.filled = true;
+                }
+            }
+            model.set_row_data(index, tile);
+        }
+    }
+}
+
+// Limit each request to a few rows so a large library can paint progressively
+// and cancelling a search doesn't leave a backlog of stale decodes.
+const CHUNK: usize = 24;
+
+#[derive(Default)]
+pub(super) struct Batch {
+    jobs: VecDeque<(String, Slot)>,
+    pending: Option<art::Pending>,
+}
+
+impl Batch {
+    pub fn image(&mut self, state: &State, key: Option<&String>, slot: Slot) -> Image {
+        let Some(key) = key.filter(|_| state.catalog.art) else {
+            return Image::default();
+        };
+        let mut cache = state.images.borrow_mut();
+        let full = matches!(slot, Slot::Face);
+        if let Some(image) = cache.cached(key, full) {
+            return image;
+        }
+        self.jobs.push_back((key.clone(), slot));
+        if full {
+            cache.cached(key, false).unwrap_or_default()
+        } else {
+            Image::default()
+        }
+    }
+
+    fn start(&mut self, state: &State) -> bool {
+        if self.jobs.is_empty() {
+            return false;
+        }
+        // A selected face is queued before the strip of printings. The full
+        // request therefore also supplies the selected printing's thumbnail.
+        let keys = self
+            .jobs
+            .iter()
+            .take(CHUNK)
+            .map(|(k, s)| (k, matches!(s, Slot::Face)));
+        self.pending = Some(state.images.borrow_mut().request(&state.art_dir, keys));
+        true
+    }
+
+    fn drain(&mut self, state: &State, a: &App) -> bool {
+        let Some(pending) = &self.pending else {
+            return false;
+        };
+        let mut cache = state.images.borrow_mut();
+        if !cache.drain(pending) {
+            return true;
+        }
+        self.pending = None;
+        // Missing files retain the placeholder. Each job is consumed once.
+        for (key, slot) in self.jobs.drain(..CHUNK.min(self.jobs.len())) {
+            if let Some(image) = cache.cached(&key, matches!(slot, Slot::Face)) {
+                slot.apply(a, image);
+            }
+        }
+        drop(cache);
+        self.start(state)
+    }
+}
+
+impl State {
+    // Replacing a model replaces its receiver, so a late result cannot be
+    // delivered to a reused index after navigation or a printing change.
+    pub(super) fn page_art(&self, a: &App, mut batch: Batch) {
+        a.set_page_loading(batch.start(self));
+        self.page_images.replace(batch);
+    }
+
+    pub(super) fn detail_art(&self, a: &App, mut batch: Batch) {
+        a.set_detail_loading(batch.start(self));
+        self.detail_images.replace(batch);
+    }
+
+    pub(super) fn drain_view_art(&self, a: &App) {
+        if a.get_detail_loading() {
+            a.set_detail_loading(self.detail_images.borrow_mut().drain(self, a));
+        }
+        if a.get_page_loading() {
+            a.set_page_loading(self.page_images.borrow_mut().drain(self, a));
+        }
+    }
+
+    // --verify runs without the UI timer. Exercise real worker completions
+    // after replacing both the page and the selected printing in flight.
+    pub(super) fn verify_view_art(&mut self, a: &App) {
+        let finish = |state: &State| {
+            let started = std::time::Instant::now();
+            while a.get_page_loading() || a.get_detail_loading() {
+                assert!(
+                    started.elapsed() < Duration::from_secs(15),
+                    "View artwork timed out"
+                );
+                state.drain_view_art(a);
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        };
+        self.navigate(a, 0);
+        self.open(a, "prototype-0");
+        self.navigate(a, 0);
+        finish(self);
+        for tile in a.get_cards().iter() {
+            let deck = &self
+                .lib
+                .decks
+                .iter()
+                .find(|r| r.id == tile.id.as_str())
+                .unwrap()
+                .deck;
+            let key = self.cover(deck).and_then(|c| self.art_key(c, deck));
+            if self.catalog.art && key.is_some_and(|k| self.art_dir.join(k).is_file()) {
+                assert!(tile.filled && tile.art.size().width > 0);
+            }
+        }
+        self.navigate(a, 1);
+        if let Some(card) = self.catalog.cards.iter().find(|c| c.variants.len() >= 2) {
+            self.show_browser_card(a, card, 0);
+            self.show_browser_card(a, card, 1);
+            finish(self);
+            let detail = a.get_detail();
+            assert_eq!(detail.id, card.card_number);
+            assert_eq!(a.get_print_index(), 1);
+            let expected = self.art(Some(&card.variants[1].1), true);
+            assert_eq!(detail.art.size(), expected.size());
+            if detail.filled {
+                assert_eq!(
+                    detail.art.to_rgba8().unwrap().as_bytes(),
+                    expected.to_rgba8().unwrap().as_bytes()
+                );
+            }
+        }
+    }
+}

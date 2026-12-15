@@ -125,6 +125,7 @@ impl State {
             self.images.borrow_mut().clear();
             self.grid.borrow_mut().reset(a);
             self.pending_prints.clear();
+            self.detail_art(a, Batch::default());
             a.set_detail(Tile::default());
         } else {
             catalog::apply_preferences(&mut self.catalog, &catalog::prefs(&self.db)?)?;
@@ -554,7 +555,7 @@ impl State {
                                 .cycle()
                                 .skip(start)
                                 .take(3)
-                                .map(|c| self.tile(c, None))
+                                .map(|c| self.tile(c))
                                 .collect(),
                         ));
                     }

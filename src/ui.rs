@@ -958,7 +958,10 @@ export component App inherits Window {
     callback turn(int);
     in-out property <length> scroll-y;
     in property <int> top-row;
-    in property <bool> loading;
+    in property <bool> grid-loading;
+    in property <bool> page-loading;
+    in property <bool> detail-loading;
+    out property <bool> loading: grid-loading || page-loading || detail-loading;
     in-out property <bool> card-list;
     in-out property <bool> show-filters;
     in-out property <bool> show-detail;

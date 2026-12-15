@@ -177,14 +177,11 @@ impl Cache {
         }
         rx
     }
-    pub fn complete(&mut self, pending: Pending) {
+    #[cfg(test)]
+    fn complete(&mut self, pending: Pending) {
         for (key, full, pixels) in pending {
             self.accept(&key, full, pixels);
         }
-    }
-    pub fn prime<'a>(&mut self, dir: &Path, keys: impl Iterator<Item = &'a String>, full: bool) {
-        let pending = self.request(dir, keys.map(|k| (k, full)));
-        self.complete(pending);
     }
 }
 
@@ -212,7 +209,8 @@ mod tests {
             .save(dir.join(&key))
             .unwrap();
         let mut cache = Cache::default();
-        cache.prime(&dir, [&key, &key].into_iter(), false);
+        let work = cache.request(&dir, [(&key, false), (&key, false)].into_iter());
+        cache.complete(work);
         assert_eq!(cache.entries.len(), 1);
         assert_eq!(cache.get(&dir, &key, false).size().height, 358);
         assert_eq!(cache.get(&dir, &key, true).size().height, 838);

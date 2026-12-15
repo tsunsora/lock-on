@@ -335,18 +335,30 @@ impl State {
             a.set_cards(items(
                 picks
                     .into_iter()
-                    .map(|c| self.tile(c, None))
+                    .map(|c| self.tile(c))
                     .filter(|c| c.filled)
                     .collect(),
             ));
         } else {
+            let mut images = Batch::default();
             a.set_cards(items(
                 list.into_iter()
-                    .map(|(r, legal)| {
+                    .enumerate()
+                    .map(|(i, (r, legal))| {
                         let d = &r.deck;
                         let colors = rules::colors(d, &self.catalog);
-                        let mut tile =
-                            self.deck_tile(r, legal, colors.iter().next().copied().unwrap_or(""));
+                        let cover = self.cover(d);
+                        let art = images.image(
+                            self,
+                            cover.and_then(|c| self.art_key(c, d)),
+                            Slot::Cover(i),
+                        );
+                        let mut tile = self.deck_tile(
+                            r,
+                            legal,
+                            colors.iter().next().copied().unwrap_or(""),
+                            art,
+                        );
                         tile.tag = age(r.updated).into();
                         tile.colors = colors
                             .iter()
@@ -380,7 +392,7 @@ impl State {
                         );
                         if !self.prefs.grid && self.catalog.art {
                             let mut seen = BTreeSet::new();
-                            if let Some(c) = self.cover(d) {
+                            if let Some(c) = cover {
                                 seen.insert(&c.card_number);
                             }
                             let mut fan = d
@@ -389,14 +401,15 @@ impl State {
                                 .filter(|e| e.section == "MAIN")
                                 .filter_map(|e| self.catalog.card(&e.card_number))
                                 .filter(|c| seen.insert(&c.card_number))
-                                .map(|c| self.art(self.art_key(c, d), false));
-                            tile.left = fan.next().unwrap_or_default();
-                            tile.right = fan.next().unwrap_or_default();
+                                .map(|c| self.art_key(c, d));
+                            tile.left = images.image(self, fan.next().flatten(), Slot::Left(i));
+                            tile.right = images.image(self, fan.next().flatten(), Slot::Right(i));
                         }
                         tile
                     })
                     .collect(),
             ));
+            self.page_art(a, images);
         }
     }
     pub(super) fn library_action(&mut self, a: &App, cmd: &str, i: usize) -> Result<()> {
