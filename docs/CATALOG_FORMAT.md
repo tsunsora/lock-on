@@ -1,15 +1,8 @@
 # Lock On catalog format
 
-A catalog is one UTF-8 JSON file holding every card, its printings and, optionally, the deck rules. Each device installs its own copy. Catalogs never sync between devices; only decks do.
+A catalog is one UTF-8 JSON file holding cards, printings and optional deck rules. Merging decks leaves each device's catalog alone. Mirroring can replace it.
 
-Most people won't need this file format. **Download card database** (**Settings → Card database → Manage card database**) fetches the official card list from gcg-api and converts it on the device. The format below is for other sources.
-
-There are two ways to install a catalog file, both from **Settings → Card database → Manage card database**:
-
-- **Import file:** pick a `.json` file.
-- **Update from a link:** paste an `https://` link. Lock On remembers it, so **Check for update** downloads it again later.
-
-Every install shows a preview first. It gives the version, the card count, any problems, and which cards used in your decks the new catalog lacks. Decks are never changed. Cards a catalog doesn't have stay in decks and show as unknown.
+On Windows, open **Settings → Data & updates → Card database**. On Android, use **Settings → Card database**. Download the official gcg-api catalog or import a compatible JSON file. Review the proposed catalog before installing it. Existing decks retain unknown card numbers if a card is missing from the new catalog.
 
 > Check that you're allowed to use and share the card text and artwork you put in a catalog. Bandai doesn't publish an official data feed.
 
@@ -63,7 +56,7 @@ Every install shows a preview first. It gives the version, the card count, any p
 | `source` | no | Credit and terms, shown in the Catalog sheet. |
 | `cards` | yes | At least one card. Card numbers must be unique. |
 | `printings` | no | Artwork, rarity and language variants. Printings for card numbers not in `cards` are skipped, with a warning. A printing's `artworkUrl` (an `https://` image link) is shown in the app. The standard printing is used unless a deck picks another, and images are cached on each device. Card images are best around 630×880 (the card's 63:88 shape). |
-| `rulesets` | no | If present and not empty, these replace the deck rules. Otherwise the current rules are kept. Same fields as [rulesets.json](../shared/src/commonMain/composeResources/files/rulesets/rulesets.json). |
+| `rulesets` | no | If present and not empty, these replace the deck rules. Otherwise the current rules are kept. Same fields as [rulesets.json](../assets/rulesets.json). |
 
 ## Card fields
 

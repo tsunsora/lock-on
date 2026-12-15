@@ -1,24 +1,44 @@
-.gradle/
-.kotlin/
-**/build/
+# Cargo, SDK, packaging and local app data
+target/
+build/
+dist/
+/local/
+/android/out/
+*.apk
+*.aab
+*.msi
+*.exe
+*.sqlite*
+*.db
+native-profile/
+native-review/
+native-benchmark/
 local.properties
-.idea/
-*.iml
-.DS_Store
 
-# Signing material and local secrets.
+# Signing credentials and keys
 *.jks
 *.keystore
 *.p12
+*.pfx
 *.pem
+*.key
+*.lineage
+keystore.properties
 .env
 .env.*
 
-# Release signing secrets and gathered release files.
-keystore.properties
-dist/
-
-# Local AI tool settings.
+# Private development and migration files
+/rust-prototype/
+/docs/project/
+/scratch/
+/.worktrees/
+/.codex-attachments/
+.gradle/
+.kotlin/
+.idea/
+*.iml
+.DS_Store
+__pycache__/
 .openai/
 CLAUDE.md
 AGENTS.md

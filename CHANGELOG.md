@@ -1,5 +1,21 @@
 # Changelog
 
+## 26.12.19 (2026-12-15)
+
+Lock On returns to its original name on Windows and Android. The desktop app has named tabs, a resizable editor, grid and list browsing, a matching title bar and grouped Settings. Android can accept invitations from Windows while Sync is open.
+
+- Keep recent notes, folder assignments and match results when restoring a saved card list on Android.
+- Review updated versions if a conflict changes while you compare it. Deck copies exclude folders and match history.
+- Search corrected card text, preserve selected artwork through text edits and reuse catalog data when changing preferences.
+
+## 26.12.16 (2026-12-14)
+
+Lock On Native includes the Windows text rendering fixes, a per-user MSI, a portable ZIP and a matching signed Android build.
+
+## 26.12.15 (2026-12-14)
+
+Rust became the official implementation for Windows and Android. Existing Kotlin libraries can move through [backup and import](docs/RUST_MIGRATION.md).
+
 ## 26.12.14 (2026-12-13)
 
 Test now explains the one-time mulligan and deals cards with new Lock On backs. Card grids put the controls directly under the artwork, and Export opens in plain text.

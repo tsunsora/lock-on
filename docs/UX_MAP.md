@@ -1,6 +1,6 @@
 # Lock On UX map
 
-How screens connect, what each one is for, and what you can do there. The rules every screen follows are in [UX_RULES.md](UX_RULES.md).
+This map records the design targets from the [legacy app](https://github.com/tsunsora/lock-on/tree/legacy-kotlin). The Rust apps share the deck workflows, with different platform controls. See the [current Windows guide](../README.md#using-lock-on), [Android guide](../android/README.md#using-lock-on) and [UX rules](UX_RULES.md).
 
 ## Map
 
@@ -142,7 +142,7 @@ Two pages: **Sync devices** (first) and **Send decks**.
 - **Appearance:** **Theme** (System · Sky · Twilight), **Material You colors** (on by default: a full Material 3 scheme from the wallpaper or the system accent, UX rule V3a), **Theme color** (Lock On's own Sky and Twilight, ready-made colours or a hex colour, while Material You colors aren't in use; Material's baseline purple by default), **Color style** (Tonal spot · Neutral · Vibrant · Expressive, while Material You colors are in use), **Pure black** (the dark theme's ground in black; hidden while the theme is Sky), **Interface size** (Small · Default · Large · Larger, scaling everything together), **Animations** (System · Reduced · Full), **Show card artwork**.
 - **Deck editor** offers **Bar order**, **Analysis and Test on the bar** and **Visible editor sections** on phones and narrow windows. Keep at least one section enabled. More disappears when all enabled sections are pinned. **Deck colors only** is always available. Wide windows can reset the divider between cards and deck.
 - **Data:** **Card database** with **Manage**, the weekly card list check, **Back up all decks**.
-- **About:** the version and app updates, last.
+- **About** shows the installed version. App upgrades use [GitHub Releases](https://github.com/tsunsora/lock-on/releases/latest).
 
 ## Primary journeys
 

@@ -1,0 +1,22 @@
+[package]
+name = "lockon_mobile"
+version = "26.12.19"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+jni = "0.21"
+memchr = "2"
+rand = "0.9"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+sha2 = "0.10"
+base64 = "0.22"
+qrcode = { version = "0.15", default-features = false }
+regex = "1"
+
+[profile.release]
+strip = true

@@ -1,0 +1,82 @@
+{
+    "format": "lock-on-backup",
+    "formatVersion": 1,
+    "exportedAt": 1797296000611,
+    "decks": [
+        {
+            "deckId": "second",
+            "snapshot": {
+                "name": "Second",
+                "notes": "",
+                "format": "standard",
+                "tags": [],
+                "entries": [],
+                "folder": null,
+                "coverCard": null,
+                "matches": [],
+                "deleted": false
+            }
+        },
+        {
+            "deckId": "main",
+            "snapshot": {
+                "name": "Trial",
+                "notes": "日本語\nsecond line",
+                "format": "alternate",
+                "tags": [
+                    "A",
+                    "B"
+                ],
+                "entries": [
+                    {
+                        "cardNumber": "SMP-001",
+                        "quantity": 5,
+                        "section": "MAIN",
+                        "printingId": "alt-1"
+                    },
+                    {
+                        "cardNumber": "SMP-001",
+                        "quantity": 2,
+                        "section": "CONSIDERING",
+                        "printingId": null
+                    },
+                    {
+                        "cardNumber": "UNKNOWN",
+                        "quantity": 10,
+                        "section": "RESOURCE",
+                        "printingId": null
+                    }
+                ],
+                "folder": "League",
+                "coverCard": "SMP-001",
+                "matches": [
+                    {
+                        "id": "m0",
+                        "playedAt": 1700000000000,
+                        "result": "WIN",
+                        "opponent": "Opponent",
+                        "wentFirst": true,
+                        "notes": "Game 0"
+                    },
+                    {
+                        "id": "m1",
+                        "playedAt": 1700000000001,
+                        "result": "LOSS",
+                        "opponent": "Opponent",
+                        "wentFirst": false,
+                        "notes": "Game 1"
+                    },
+                    {
+                        "id": "m2",
+                        "playedAt": 1700000000002,
+                        "result": "DRAW",
+                        "opponent": "Opponent",
+                        "wentFirst": null,
+                        "notes": "Game 2"
+                    }
+                ],
+                "deleted": false
+            }
+        }
+    ]
+}

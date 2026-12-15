@@ -1,2 +1,0 @@
-HSPLapp/lockon/**;->**(**)**
-Lapp/lockon/**;

@@ -1,0 +1,188 @@
+//! Use the same surface and ink for the Windows caption as the Kotlin title bar.
+//! Keep the system frame so Snap, keyboard commands and resize handles stay native.
+
+// The caption can be forced light or dark by the user's app preference. In that
+// case winit stops sending theme events. Read the app preference directly on
+// the existing housekeeping tick, and only rebuild a palette if its seed changes.
+pub(super) fn poll(state: &mut super::State, app: &super::App) -> super::Result<()> {
+    use super::{catalog, panels, theme};
+    if app.get_motion() == 0 {
+        let reduce = panels::system_reduces_motion();
+        if app.get_reduce_motion() != reduce {
+            app.set_reduce_motion(reduce);
+        }
+    }
+    let c = &mut state.catalog;
+    let mut changed = false;
+    #[cfg(windows)]
+    if c.theme == "SYSTEM"
+        && let Ok(light) = windows_registry::CURRENT_USER
+            .open(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+            .and_then(|key| key.get_u32("AppsUseLightTheme"))
+        && c.system_light != (light != 0)
+    {
+        c.system_light = light != 0;
+        changed = true;
+    }
+    if app.get_system_colors() {
+        let accent = catalog::system_accent();
+        if (accent.is_some() && accent != c.colors.seed())
+            || app.get_usable_accent() != accent.is_some()
+        {
+            // Ignore an incomplete edit in the color field. Reuse the committed theme.
+            let v = catalog::prefs(&state.db)?;
+            let seed = accent.or_else(|| {
+                u32::from_str_radix(v["settings.themeColor"].as_str().unwrap_or("6750A4"), 16).ok()
+            });
+            c.colors = theme::Colors::new(seed, v["settings.colorStyle"].as_str().unwrap_or(""));
+            changed = true;
+        }
+    }
+    if changed {
+        c.colors.apply(
+            app,
+            c.theme == "LIGHT" || c.theme == "SYSTEM" && c.system_light,
+            c.black,
+        );
+        state.settings(app)?;
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+pub(super) fn bind(app: &super::App, trace_frames: bool) {
+    use super::Palette;
+    use slint::ComponentHandle;
+    use slint::winit_030::{
+        EventResult, WinitWindowAccessor,
+        winit::{
+            event::{ElementState, WindowEvent},
+            keyboard::{Key, ModifiersState, NamedKey},
+            platform::{
+                modifier_supplement::KeyEventExtModifierSupplement,
+                windows::{Color, IconExtWindows, WindowExtWindows},
+            },
+            window::{Icon, Theme},
+        },
+    };
+
+    // The software renderer has no rendering notifier. Queue the benchmark
+    // callback after winit finishes dispatching RedrawRequested in that case.
+    // Keep the direct AfterRendering sample on backends that support it.
+    let use_redraw = trace_frames && {
+        let weak = app.as_weak();
+        app.window()
+            .set_rendering_notifier(move |event, _| {
+                if matches!(event, slint::RenderingState::AfterRendering)
+                    && let Some(a) = weak.upgrade()
+                {
+                    a.invoke_frame_presented();
+                }
+            })
+            .is_err()
+    };
+    let app_weak = app.as_weak();
+    let mut previous = None;
+    let mut modifiers = ModifiersState::empty();
+    // The HWND doesn't necessarily exist at App::new(). Apply on the first
+    // paint and when preferences change, without disturbing the frame notifier.
+    app.window().on_winit_window_event(move |window, event| {
+        // Like Compose's preview key handler, shortcuts work while a text field
+        // owns focus. Do not intercept editing keys, AltGr or system shortcuts.
+        match event {
+            WindowEvent::ModifiersChanged(m) => modifiers = m.state(),
+            WindowEvent::Focused(false) => modifiers = ModifiersState::empty(),
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } if event.state == ElementState::Pressed
+                && !modifiers.alt_key()
+                && !modifiers.super_key()
+                && let Some(app) = app_weak.upgrade() =>
+            {
+                let key = event.key_without_modifiers();
+                let ctrl = modifiers.control_key() && app.get_dialog() == 0;
+                match key.as_ref() {
+                    Key::Named(NamedKey::Escape) => {
+                        if !event.repeat {
+                            app.invoke_dismiss();
+                        }
+                    }
+                    Key::Character("f") if ctrl => app.invoke_focus_search(),
+                    Key::Character("w") if ctrl && app.get_screen() == 2 => {
+                        if !event.repeat {
+                            app.invoke_act("closeTab".into(), 0);
+                        }
+                    }
+                    Key::Named(NamedKey::Tab) if ctrl => {
+                        app.invoke_act("cycle".into(), if modifiers.shift_key() { -1 } else { 1 })
+                    }
+                    _ => return EventResult::Propagate,
+                }
+                return EventResult::PreventDefault;
+            }
+            _ => (),
+        }
+        if matches!(event, WindowEvent::RedrawRequested)
+            && let Some(app) = app_weak.upgrade()
+        {
+            if use_redraw {
+                let _ = app_weak.upgrade_in_event_loop(|a| a.invoke_frame_presented());
+            }
+            let palette = app.global::<Palette>();
+            let colors = (
+                palette.get_surface(),
+                palette.get_ink(),
+                palette.get_light(),
+            );
+            if previous != Some(colors) {
+                window.with_winit_window(|native| {
+                    // Slint sets the small window icon. Load the large taskbar
+                    // icon directly from the multi-resolution EXE resource.
+                    if previous.is_none()
+                        && let Ok(icon) = Icon::from_resource(1, Some((256, 256).into()))
+                    {
+                        native.set_taskbar_icon(Some(icon));
+                    }
+                    let (surface, ink, light) = colors;
+                    let rgb = |c: slint::Color| Color::from_rgb(c.red(), c.green(), c.blue());
+                    // Older Windows versions still honor the light/dark preference
+                    // even where the specific Windows 11 colors aren't supported.
+                    native.set_theme(Some(if light { Theme::Light } else { Theme::Dark }));
+                    native.set_title_background_color(Some(rgb(surface)));
+                    // Match TitleBar's 78% text on the opaque caption.
+                    native.set_title_text_color(rgb(ink.mix(&surface, 0.78)));
+                    native.set_border_color(Some(rgb(ink.mix(&surface, 0.1))));
+                    previous = Some(colors);
+                });
+            }
+        }
+        EventResult::Propagate
+    });
+}
+
+#[cfg(not(windows))]
+pub(super) fn bind(app: &super::App, trace_frames: bool) {
+    use slint::ComponentHandle;
+    if trace_frames {
+        let weak = app.as_weak();
+        let _ = app.window().set_rendering_notifier(move |event, _| {
+            if matches!(event, slint::RenderingState::AfterRendering)
+                && let Some(a) = weak.upgrade()
+            {
+                a.invoke_frame_presented();
+            }
+        });
+    }
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn executable_embeds_windows_icon() {
+    use slint::winit_030::winit::{platform::windows::IconExtWindows, window::Icon};
+
+    for size in [16, 32, 256] {
+        Icon::from_resource(1, Some((size, size).into())).expect("missing Lock On icon");
+    }
+}

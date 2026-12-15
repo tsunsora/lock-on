@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <!-- Separate product family so upgrades never uninstall the legacy Kotlin app. -->
+  <Product Id="*" Name="Lock On" Language="1033" Codepage="1252"
+           Version="$(var.Version)" Manufacturer="Lock On"
+           UpgradeCode="A01B66CC-35BB-4ED5-B8C7-A29930488CDB">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"
+             InstallPrivileges="limited" Platform="x64" />
+    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="A newer version of Lock On is already installed." />
+    <!-- The Compose installer owns its Lock On desktop shortcut. Detect only. -->
+    <Upgrade Id="6B1F3F0E-7F0B-4C55-9D38-3D8F3C2A9E41">
+      <UpgradeVersion Minimum="0.0.0" IncludeMinimum="yes" Property="KOTLIN_INSTALLED" OnlyDetect="yes" />
+    </Upgrade>
+    <MediaTemplate EmbedCab="yes" CompressionLevel="none" />
+    <Icon Id="LockOn.ico" SourceFile="$(var.Icon)" />
+    <Property Id="ARPPRODUCTICON" Value="LockOn.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/tsunsora/lock-on/releases/latest" />
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLDIR" />
+    <UIRef Id="WixUI_InstallDir" />
+    <UI>
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="10">NOT Installed</Publish>
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="10">NOT Installed AND NOT PATCH</Publish>
+    </UI>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="DesktopFolder" />
+      <Directory Id="ProgramMenuFolder" />
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="UserPrograms" Name="Programs">
+          <!-- Keep the existing Rust path. Profiles live beside the EXE. -->
+          <Directory Id="INSTALLDIR" Name="Lock On Native">
+            <Component Id="App" Guid="45FA305A-2F8E-412E-8BB5-2EEC2F4B4871" Win64="yes">
+              <RegistryValue Root="HKCU" Key="Software\Lock On\Native" Name="Version" Type="string" Value="[ProductVersion]" KeyPath="yes" />
+              <File Id="LockOnExe" Source="$(var.Files)\Lock On.exe" />
+              <File Id="TransferGuide" Source="$(var.Files)\RUST_MIGRATION.md" />
+              <File Id="Notices" Source="$(var.Files)\WebP notices.txt" />
+              <File Id="ReadMe" Source="$(var.Files)\Read me.txt" />
+              <RemoveFolder Id="CleanApp" Directory="INSTALLDIR" On="uninstall" />
+              <RemoveFolder Id="CleanPrograms" Directory="UserPrograms" On="uninstall" />
+            </Component>
+            <Component Id="Shortcuts" Guid="32F479D7-F40A-4CF8-B94A-58C0AA9F5ABD" Win64="yes">
+              <Condition>NOT KOTLIN_INSTALLED</Condition>
+              <RegistryValue Root="HKCU" Key="Software\Lock On\Native" Name="Shortcuts" Type="integer" Value="1" KeyPath="yes" />
+              <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Lock On"
+                        Target="[INSTALLDIR]Lock On.exe" WorkingDirectory="INSTALLDIR" Icon="LockOn.ico" />
+              <Shortcut Id="Desktop" Directory="DesktopFolder" Name="Lock On"
+                        Target="[INSTALLDIR]Lock On.exe" WorkingDirectory="INSTALLDIR" Icon="LockOn.ico" />
+            </Component>
+            <Component Id="SideBySideShortcuts" Guid="60C4CA1E-04D6-4E73-980E-BD1809EA93EC" Win64="yes">
+              <Condition>KOTLIN_INSTALLED</Condition>
+              <RegistryValue Root="HKCU" Key="Software\Lock On\Native" Name="SideBySideShortcuts" Type="integer" Value="1" KeyPath="yes" />
+              <Shortcut Id="SideBySideStart" Directory="ProgramMenuFolder" Name="Lock On (Rust)"
+                        Target="[INSTALLDIR]Lock On.exe" WorkingDirectory="INSTALLDIR" Icon="LockOn.ico" />
+              <Shortcut Id="SideBySideDesktop" Directory="DesktopFolder" Name="Lock On (Rust)"
+                        Target="[INSTALLDIR]Lock On.exe" WorkingDirectory="INSTALLDIR" Icon="LockOn.ico" />
+            </Component>
+            <Directory Id="NoticesDir" Name="licenses">
+              <Component Id="ThirdPartyLicenses" Guid="7143A82B-CEC6-49F2-840F-781C79E3DBCB" Win64="yes">
+                <RegistryValue Root="HKCU" Key="Software\Lock On\Native" Name="Notices" Type="integer" Value="1" KeyPath="yes" />
+                <File Id="QuicksandLicense" Source="$(var.Files)\licenses\Quicksand-OFL.txt" />
+                <File Id="LucideLicense" Source="$(var.Files)\licenses\Lucide-ISC.txt" />
+                <File Id="MaterialColorsLicense" Source="$(var.Files)\licenses\material-colors-MIT.txt" />
+                <RemoveFolder Id="CleanNotices" Directory="NoticesDir" On="uninstall" />
+              </Component>
+            </Directory>
+            <Directory Id="DataDir" Name="data">
+              <!-- Only catalog and artwork belong to MSI. Never harvest native-profile. -->
+              <Component Id="Catalog" Guid="5E363080-8B8B-439A-A562-D9CDCE793B4D" Win64="yes">
+                <RegistryValue Root="HKCU" Key="Software\Lock On\Native" Name="Catalog" Type="string" Value="[ProductVersion]" KeyPath="yes" />
+                <File Id="CatalogFile" Source="$(var.Files)\data\catalog.json" />
+                <RemoveFolder Id="CleanData" Directory="DataDir" On="uninstall" />
+              </Component>
+              <Directory Id="ArtDir" Name="artwork">
+                <Component Id="Artwork" Guid="A462AC3C-CB70-41AF-A3CE-7F7A424B69C5" Win64="yes">
+                  <RegistryValue Root="HKCU" Key="Software\Lock On\Native" Name="Artwork" Type="string" Value="[ProductVersion]" KeyPath="yes" />
+                  <?include $(var.ArtList) ?>
+                  <RemoveFolder Id="CleanArt" Directory="ArtDir" On="uninstall" />
+                </Component>
+              </Directory>
+            </Directory>
+          </Directory>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="LockOn" Title="Lock On" Level="1">
+      <ComponentRef Id="App" />
+      <ComponentRef Id="Shortcuts" />
+      <ComponentRef Id="SideBySideShortcuts" />
+      <ComponentRef Id="ThirdPartyLicenses" />
+      <ComponentRef Id="Catalog" />
+      <ComponentRef Id="Artwork" />
+    </Feature>
+  </Product>
+</Wix>

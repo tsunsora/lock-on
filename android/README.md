@@ -1,0 +1,44 @@
+# Lock On for Android
+
+[Download the Android APK](https://github.com/tsunsora/lock-on/releases/latest) for Android 8 and later on ARM64 and x86-64. Install it over Lock On Native to keep your existing Rust library. The older Kotlin app uses a separate profile. See the [Windows build and project overview](../README.md).
+
+## Using Lock On
+
+- **Decks** searches and organizes decks and folders. Switch between recently opened decks with the tabs. Long-press an inactive tab to close it. Search and scroll positions are remembered during the session.
+- **Cards** filters and sorts the catalog. Use + and − for quantities, tap a card for details or long-press and drag to the deck or side. **Editor** shows selected cards. **Edit** manages deck details, match results and revisions. Restoring a saved card list keeps the current name, folder, tags, notes, cover and match results.
+- Tap the gold count to check legality. Use **Analysis** for deck composition and **Practice** for an opening hand, one optional redraw, shields and subsequent draws.
+- **Share** supports text lists, import, QR, images and registration sheets. Android supplies the document picker, sharing targets and print services.
+- **Settings** controls appearance, launch behavior, rules, card databases and artwork. Review downloaded or imported catalogs before installing them. The bundled catalog works offline.
+- **Sync** connects to a Windows host on the local network. Open Sync on the phone and select it on the computer to receive a pairing invitation. You can also use Find nearby computers, a manual address or a compatible external QR scanner. Compare the six digits on both devices before approving. Lock On pins the host certificate and protects pairing credentials using Android Keystore. Open Sync manually to merge or check incoming requests. Sending a copy omits the folder and match history. The copy still includes notes and tags. Mirroring can replace data on the receiving device. Use disposable profiles for testing.
+
+## Backups and upgrades
+
+Read the [migration guide](../docs/RUST_MIGRATION.md). From **Settings → Backups & migration**, use a regular JSON backup for active decks or a private archive for history. Import once. Repeated imports add copies. **Save library with history** includes subsequent edits. **Save an original archive** retrieves the unchanged imported file. Private archives contain deleted data and are unencrypted. Keep an independent copy outside the app.
+
+The [Rust core](core/src/lib.rs) shares Windows models, rules, list and backup formats, catalog parsing and practice logic. The [Android activity](src/MainActivity.java) uses a serial JNI queue and private atomic storage. Upgrading reads the earlier single deck or v1 library and leaves the old data in place. Import files and combined active deck backups are limited to 32 MiB. The local history file has a 64 MiB limit. Unknown cards or incompatible decks may open read-only.
+
+## Build on Windows
+
+The Android app uses a [Rust library](core/Cargo.toml) and Java views. The [build script](build.ps1) compiles the library for each selected CPU architecture and assembles the APK with the Android SDK.
+
+Install PowerShell 7.3 or later, Rust stable, JDK 21, Android SDK platform 36, build tools 36.0.0 and NDK 28.2.13676358. Set `JAVA_HOME` to your JDK directory and `ANDROID_HOME` to the SDK directory. You can also pass `-Sdk` or set `sdk.dir` in an untracked `local.properties` at the repository root.
+
+### Try the bundled sample
+
+Run these commands in PowerShell 7 from the repository root. The test app has its own package ID, `app.lockon.rustlab.qa`, so it can run alongside the official release. This build uses the [sample catalog](../assets/sample-catalog.json) and a debug key.
+
+```powershell
+rustup target add aarch64-linux-android x86_64-linux-android
+cargo test --manifest-path android/core/Cargo.toml --locked
+./android/build.ps1 -Sample -TestProfile -Emulator
+```
+
+The script verifies the APK signature and prints the output path. The first build writes `android/out/Lock-On-QA.apk`. Later builds preserve that file and write a new APK under a unique subdirectory in `android/out/`. Use the path printed by the current build. Omit `-Emulator` for an ARM64-only APK.
+
+### Full catalog and releases
+
+For the full offline build, supply `local/catalog.json` and the `local/artwork/` cache at the repository root, then omit `-Sample`. Use a fresh test profile when switching catalogs because decks reference specific card IDs. The additional catalog test expects the 1,300-card release catalog and runs with `cargo test --manifest-path android/core/Cargo.toml --locked -- --include-ignored`.
+
+Official APKs use `app.lockon.rustlab` and the existing signing lineage. See the [release guide](../RELEASING.md) for release builds. Keep signing files and build outputs outside version control.
+
+Contains data from gcg-api (https://gcgapi.com), made available under the Open Database License (ODbL) v1.0. Unaffiliated with Bandai. Card images and text are copyright Bandai.

@@ -1,0 +1,330 @@
+use super::*;
+use serde_json::Value;
+
+fn request(s: &mut Session, op: &str, arg: &str, n: i32) -> Value {
+    let text = s
+        .request(op, arg, n)
+        .unwrap_or_else(|e| panic!("{op} failed: {e}"));
+    serde_json::from_str(&text).unwrap()
+}
+fn start() -> Session {
+    let mut s = Session::default();
+    request(&mut s, "init", catalog::SAMPLE, 0);
+    s
+}
+#[test]
+fn only_unpublished_taps_are_grouped() {
+    let mut s = start();
+    request(&mut s, "step", "SMP-001", 1);
+    request(&mut s, "step", "SMP-001", 1);
+    assert_eq!(s.history.revisions.len(), 1);
+    let shared = state(&mut s);
+    request(&mut s, "step", "SMP-001", 1);
+    assert_eq!(s.history.revisions.len(), 2);
+    assert_eq!(json!(s.history.revisions[0]), shared["revisions"][0]);
+    request(&mut s, "keepVersion", "", 0);
+    request(&mut s, "step", "SMP-001", 1);
+    assert_eq!(s.history.revisions.len(), 3);
+    s = restart(&mut s);
+    request(&mut s, "step", "SMP-001", -1);
+    assert_eq!(s.history.revisions.len(), 4);
+    let info = request(&mut s, "library", "", 0);
+    assert!(
+        info["rows"][0]["cards"]
+            .as_str()
+            .unwrap()
+            .contains("Lancer Frame")
+    );
+    assert_eq!(info["rows"][0]["legal"], false);
+    assert_eq!(info["rows"][0]["games"], 0);
+}
+fn restart(s: &mut Session) -> Session {
+    let data = request(s, "persist", "", 0);
+    let mut fresh = start();
+    request(
+        &mut fresh,
+        "load",
+        data["backup"].as_str().unwrap(),
+        data["active"].as_u64().unwrap() as i32,
+    );
+    fresh
+}
+fn state(s: &mut Session) -> Value {
+    request(s, "syncState", "", 0)
+}
+fn merge(s: &mut Session, v: &Value) {
+    request(s, "merge", &v.to_string(), 0);
+}
+#[test]
+fn profile_upgrade_and_undo_survive_restart() {
+    let mut s = start();
+    let device = state(&mut s)["deviceId"].clone();
+    s = restart(&mut s);
+    assert_eq!(state(&mut s)["deviceId"], device);
+    assert!(state(&mut s)["decks"].as_array().unwrap().is_empty());
+    let b = include_str!("../../../fixtures/kotlin-backup.json");
+    request(&mut s, "load", b, 1);
+    assert_eq!(s.active, 1);
+    let expected = json!(s.library);
+    request(&mut s, "deleteDeck", "", 0);
+    s = restart(&mut s);
+    assert_eq!(s.library.len(), 1);
+    request(&mut s, "undoDelete", "", 0);
+    assert_eq!(json!(s.library), expected);
+    assert_eq!(s.active, 1);
+    request(&mut s, "duplicate", "New copy", 0);
+    assert_eq!(s.library.len(), 3);
+    assert_eq!(s.library[2].1.entries, s.library[1].1.entries);
+    assert_ne!(s.library[2].0, s.library[1].0);
+}
+#[test]
+fn metadata_folders_and_versions() {
+    let mut s = start();
+    request(&mut s, "new", "Old", 0);
+    request(
+        &mut s,
+        "metadata",
+        r#"{"name":"New","tags":["blue","red"],"notes":"a\nb","folder":"Testing"}"#,
+        0,
+    );
+    request(
+        &mut s,
+        "folder",
+        r#"{"old":"Testing","name":"Favorites"}"#,
+        0,
+    );
+    request(&mut s, "folder", r#"{"name":"Empty"}"#, 0);
+    request(&mut s, "cover", "SMP-001", 0);
+    s = restart(&mut s);
+    assert_eq!(s.library[0].1.cover_card.as_deref(), Some("SMP-001"));
+    assert_eq!(s.library[0].1.folder.as_deref(), Some("Favorites"));
+    assert_eq!(state(&mut s)["keptFolders"], json!(["Empty", "Favorites"]));
+    request(&mut s, "match", r#"{"result":"DRAW","opponent":"Blue"}"#, 0);
+    request(&mut s, "step", "SMP-001", 1);
+    let v = request(&mut s, "versions", "", 0);
+    let original = v["versions"].as_array().unwrap().last().unwrap();
+    let arg = json!({"id":original["id"],"heads":v["heads"]}).to_string();
+    request(&mut s, "restoreVersion", &arg, 0);
+    let restored = &s.library[0].1;
+    assert!(restored.entries.is_empty());
+    assert_eq!(restored.name, "New");
+    assert_eq!(restored.notes, "a\nb");
+    assert_eq!(restored.tags, ["blue", "red"]);
+    assert_eq!(restored.folder.as_deref(), Some("Favorites"));
+    assert_eq!(restored.matches[0].opponent, "Blue");
+    assert_eq!(restored.cover_card.as_deref(), Some("SMP-001"));
+    assert!(s.request("restoreVersion", &arg, 0).is_err());
+}
+#[test]
+fn card_actions_keep_variants_and_limits() {
+    let mut s = start();
+    let cat = s.catalog.as_mut().unwrap();
+    let i = cat.by_id["SMP-001"];
+    cat.cards[i]
+        .variants
+        .push(("SMP-001-ALT".into(), "asset".into()));
+    request(&mut s, "side", "SMP-001", 1);
+    request(
+        &mut s,
+        "printing",
+        r#"{"id":"SMP-001","printing":"SMP-001-ALT"}"#,
+        1,
+    );
+    let hit = request(&mut s, "search", "SMP-001", 1);
+    assert_eq!(hit["cards"][0]["side"], 1);
+    assert_eq!(hit["cards"][0]["art"], "asset");
+    request(&mut s, "move", "SMP-001", -1);
+    assert_eq!(
+        s.library[0].1.entries[0].printing_id.as_deref(),
+        Some("SMP-001-ALT")
+    );
+    for _ in 0..3 {
+        request(&mut s, "step", "SMP-001", 1);
+    }
+    request(&mut s, "side", "SMP-001", 1);
+    assert!(s.request("move", "SMP-001", -1).is_err());
+    assert_eq!(s.library[0].1.count("MAIN"), 4);
+    assert_eq!(s.library[0].1.count("CONSIDERING"), 1);
+    request(&mut s, "move", "SMP-001", 1);
+    let info = request(&mut s, "analysis", "", 0);
+    assert_eq!(info["side"], 2);
+    assert!(info["lines"].as_array().unwrap().len() > 1);
+}
+#[test]
+fn merge_is_idempotent_and_conflicting_games_are_combined() {
+    let mut a = start();
+    let mut b = start();
+    request(&mut a, "new", "Team", 0);
+    merge(&mut b, &state(&mut a));
+    request(
+        &mut a,
+        "match",
+        r#"{"result":"WIN","opponent":"A","wentFirst":true}"#,
+        0,
+    );
+    request(&mut b, "match", r#"{"result":"DRAW","opponent":"B"}"#, 0);
+    let other = state(&mut b);
+    merge(&mut a, &other);
+    merge(&mut a, &other);
+    assert_eq!(a.history.revisions.len(), 3);
+    assert!(a.request("step", "SMP-001", 1).is_err());
+    let conflict = request(&mut a, "versions", "", 0);
+    let choice = json!({"id":conflict["heads"][0],"heads":conflict["heads"]});
+    request(&mut a, "resolve", &choice.to_string(), 0);
+    assert_eq!(a.library[0].1.matches.len(), 2);
+    merge(&mut b, &state(&mut a));
+    assert_eq!(json!(a.library), json!(b.library));
+    assert_eq!(request(&mut b, "versions", "", 0)["conflict"], false);
+    let before = state(&mut b);
+    let mut broken = before.clone();
+    broken["revisions"][1]["snapshot"]["name"] = json!("collision");
+    assert!(b.request("merge", &broken.to_string(), 0).is_err());
+    assert_eq!(state(&mut b), before);
+}
+#[test]
+fn mirror_preserves_prior_history_and_rejects_stale_request() {
+    let mut a = start();
+    let mut b = start();
+    request(&mut a, "new", "Target", 0);
+    request(&mut b, "new", "Previous", 0);
+    let from = state(&mut a);
+    let mut payload = json!({"revisions":from["revisions"],"state":from,"expectedRevisions":1});
+    let before = state(&mut b);
+    payload["state"]["decks"][0]["heads"] = json!(["nonexistent"]);
+    assert!(b.request("mirror", &payload.to_string(), 0).is_err());
+    assert_eq!(state(&mut b), before);
+    payload["state"] = from;
+    request(&mut b, "mirror", &payload.to_string(), 0);
+    assert_eq!(json!(a.library), json!(b.library));
+    assert_eq!(b.history.revisions.len(), 3);
+    assert!(b.request("mirror", &payload.to_string(), 0).is_err());
+    assert_eq!(b.history.revisions[0].snapshot.name, "Previous");
+}
+#[test]
+fn archive_reimport_isolated_and_all_history_roundtrips() {
+    let mut a = start();
+    let data = include_str!("../../../fixtures/kotlin-archive.json");
+    let original: Value = serde_json::from_str(data).unwrap();
+    request(&mut a, "archive", data, 0);
+    assert_eq!(state(&mut a)["revisions"], original["revisions"]);
+    request(&mut a, "archive", data, 0);
+    a = restart(&mut a);
+    assert_eq!(a.library.len(), 4);
+    assert_eq!(
+        a.history.revisions.len(),
+        original["revisions"].as_array().unwrap().len() * 2
+    );
+    let mut archive = original;
+    archive["revisions"] = state(&mut a)["revisions"].clone();
+    assert_eq!(
+        transfer::active_from_archive(&archive.to_string())
+            .unwrap()
+            .len(),
+        4
+    );
+}
+
+#[test]
+fn prepare_skips_tiles_until_profile_loaded_and_details_are_lazy() {
+    let mut s = Session::default();
+    assert_eq!(request(&mut s, "prepare", catalog::SAMPLE, 0), json!({}));
+    let page = request(&mut s, "restore", r#"{"name":"Saved"}"#, 0);
+    assert_eq!(page["deck"]["name"], "Saved");
+    let tile = &page["cards"][0];
+    assert!(tile.get("text").is_none());
+    let id = tile["id"].as_str().unwrap();
+    let detail = request(&mut s, "cardInfo", id, 0);
+    assert_eq!(
+        detail["text"],
+        s.catalog.as_ref().unwrap().card(id).unwrap().display()
+    );
+}
+
+#[test]
+fn grouped_edits_share_only_unchanged_revisions() {
+    let mut s = start();
+    request(&mut s, "new", "Some deck", 0);
+    request(&mut s, "step", "SMP-001", 1);
+    let prior = s.history.clone();
+    request(&mut s, "step", "SMP-001", 1);
+    assert!(std::sync::Arc::ptr_eq(
+        &prior.revisions[0],
+        &s.history.revisions[0]
+    ));
+    assert_eq!(prior.revisions[1].snapshot.count("MAIN"), 1);
+    assert_eq!(s.history.revisions[1].snapshot.count("MAIN"), 2);
+}
+
+#[test]
+fn resolving_excessive_conflicts_cannot_save_unreadable_history() {
+    let mut s = start();
+    request(&mut s, "new", "Original", 0);
+    let first = &s.history.revisions[0];
+    let mut branches = vec![];
+    for i in 0..512 {
+        let mut branch = json!(first);
+        branch["revisionId"] = json!(format!("branch-{i}"));
+        branches.push(branch);
+    }
+    merge(&mut s, &json!({"revisions": branches}));
+    let versions = request(&mut s, "versions", "", 0);
+    let choice = json!({"id":versions["heads"][0],"heads":versions["heads"]});
+    assert!(s.request("resolve", &choice.to_string(), 0).is_err());
+    assert_eq!(restart(&mut s).history.revisions.len(), 513);
+}
+
+#[test]
+fn copied_decks_keep_cards_and_notes_without_sharing_match_history() {
+    let mut s = start();
+    assert!(s.request("shareCopy", "", 0).is_err());
+    request(
+        &mut s,
+        "metadata",
+        r#"{"name":"Team","folder":"Private","notes":"Playbook","tags":[]}"#,
+        0,
+    );
+    request(
+        &mut s,
+        "match",
+        r#"{"result":"WIN","opponent":"Opponent"}"#,
+        0,
+    );
+    request(&mut s, "step", "SMP-001", 1);
+    let source = json!(s.library[0].1);
+    let copy = request(&mut s, "shareCopy", "", 0);
+    assert!(copy["folder"].is_null());
+    assert_eq!(copy["matches"], json!([]));
+    assert_eq!(copy["notes"], "Playbook");
+    assert_eq!(copy["entries"], source["entries"]);
+    assert_eq!(source, json!(s.library[0].1));
+    let archive = request(&mut s, "export", "", 0)["backup"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut other = start();
+    request(&mut other, "receiveCopies", &archive, 0);
+    assert_eq!(json!(other.library[0].1), copy);
+    request(&mut s, "duplicate", "Team (copy)", 0);
+    assert!(s.library[1].1.matches.is_empty());
+    assert_eq!(s.library[1].1.folder.as_deref(), Some("Private"));
+    assert_eq!(json!(s.library[0].1), source);
+}
+
+#[test]
+fn save_reuses_the_validated_journal_and_preserves_the_selected_deck() {
+    let mut s = start();
+    request(&mut s, "new", "One", 0);
+    request(&mut s, "new", "Two", 0);
+    let reply = request(&mut s, "step", "SMP-001", 1);
+    assert_eq!(reply["active"], 1);
+    assert!(s.pending_history.is_some());
+    assert!(s.request("step", "SMP-002", -1).is_err());
+    let bytes = s.take_history().unwrap();
+    assert!(s.pending_history.is_none());
+    assert_eq!(s.take_history().unwrap(), bytes);
+    let mut fresh = start();
+    let page = request(&mut fresh, "load", std::str::from_utf8(&bytes).unwrap(), 1);
+    assert!(fresh.pending_history.is_none());
+    assert_eq!(page["deck"]["name"], "Two");
+    assert_eq!(page["total"], 1);
+}

@@ -1,0 +1,1061 @@
+use crate::model::Deck;
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeSet, HashMap, HashSet},
+    path::Path,
+    sync::{Arc, Mutex},
+};
+pub type Result<T> = std::result::Result<T, String>;
+pub fn err(e: impl ToString) -> String {
+    e.to_string()
+}
+pub fn id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+pub fn now() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+#[derive(Default)]
+pub struct Library {
+    pub generation: u64,
+    pub catalog_generation: u64,
+    pub folders: Vec<String>,
+    pub decks: Vec<Record>,
+}
+/// Reversible folder changes carry only assignments, never snapshots of the decks.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Folders {
+    pub names: std::collections::BTreeSet<String>,
+    pub assignments: std::collections::BTreeMap<String, Option<String>>,
+}
+impl Library {
+    pub fn folder_layout(&self) -> Folders {
+        Folders {
+            names: self
+                .folders
+                .iter()
+                .cloned()
+                .chain(self.decks.iter().filter_map(|r| r.deck.folder.clone()))
+                .collect(),
+            assignments: self
+                .decks
+                .iter()
+                .map(|r| (r.id.clone(), r.deck.folder.clone()))
+                .collect(),
+        }
+    }
+}
+#[derive(Default, Clone)]
+pub struct Record {
+    pub id: String,
+    pub head: String,
+    pub conflict: bool,
+    pub updated: i64,
+    pub deck: Deck,
+}
+pub struct Version {
+    revision_id: String,
+    pub local: bool,
+    pub time: String,
+    pub deck: Deck,
+}
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Revision {
+    revision_id: String,
+    deck_id: String,
+    parents: Vec<String>,
+    origin_device_id: String,
+    created_at: i64,
+    data_format_version: i32,
+    snapshot: Deck,
+}
+#[derive(Clone)]
+pub struct Store(Arc<Mutex<Connection>>);
+pub fn validate(d: &Deck) -> Result<()> {
+    crate::transfer::validate_snapshot(d)
+}
+fn get(c: &Connection, k: &str) -> Result<Option<String>> {
+    c.query_row("select v from config where k=?", [k], |r| r.get(0))
+        .optional()
+        .map_err(err)
+}
+fn set(c: &Connection, k: &str, v: &str) -> Result<()> {
+    c.execute("insert into config(k,v) values(?,?) on conflict(k) do update set v=excluded.v where config.v<>excluded.v", [k, v])
+        .map_err(err)?;
+    Ok(())
+}
+fn folders(c: &Connection) -> Result<BTreeSet<String>> {
+    serde_json::from_str(&get(c, "folders")?.unwrap_or_else(|| "[]".into())).map_err(err)
+}
+fn heads(c: &Connection, id: Option<&str>) -> Result<Vec<Revision>> {
+    // A nullable OR predicate prevents SQLite from using bydeck for a single edit.
+    let query = match id {
+        Some(_) => {
+            "select data from rev r where r.deck=?1 and not exists(select 1 from edges where parent=r.rid) order by r.ts desc,r.rid"
+        }
+        None => {
+            "select data from rev r where not exists(select 1 from edges where parent=r.rid) order by r.ts desc,r.rid"
+        }
+    };
+    let mut st = c.prepare_cached(query).map_err(err)?;
+    st.query_map(rusqlite::params_from_iter(id), |r| r.get::<_, String>(0))
+        .map_err(err)?
+        .map(|r| serde_json::from_str(&r.map_err(err)?).map_err(err))
+        .collect()
+}
+fn insert(c: &Connection, v: &Revision, shared: bool) -> Result<()> {
+    validate(&v.snapshot)?;
+    if v.data_format_version != 3
+        || v.revision_id.trim().is_empty()
+        || v.deck_id.trim().is_empty()
+        || v.origin_device_id.trim().is_empty()
+        || v.parents.len() > 512
+    {
+        return Err("Incompatible revision".into());
+    }
+    for p in &v.parents {
+        if !c
+            .query_row(
+                "select exists(select 1 from rev where rid=? and deck=?)",
+                params![p, v.deck_id],
+                |r| r.get::<_, bool>(0),
+            )
+            .map_err(err)?
+        {
+            return Err("Missing revision parent".into());
+        }
+    }
+    c.execute(
+        "insert into rev(rid,deck,ts,data,shared)values(?,?,?,?,?)",
+        params![
+            v.revision_id,
+            v.deck_id,
+            v.created_at,
+            serde_json::to_string(v).map_err(err)?,
+            shared
+        ],
+    )
+    .map_err(err)?;
+    for p in &v.parents {
+        c.execute("insert into edges values(?,?)", params![v.revision_id, p])
+            .map_err(err)?;
+    }
+    if let Some(f) = &v.snapshot.folder {
+        let mut saved = folders(c)?;
+        saved.insert(f.clone());
+        set(c, "folders", &json!(saved).to_string())?;
+    }
+    Ok(())
+}
+// Replays must never silently treat a different branch with the same ID as delivered.
+fn receive(c: &Connection, revision: &Revision) -> Result<bool> {
+    let prior: Option<(String, bool)> = c
+        .query_row(
+            "select data,shared from rev where rid=?",
+            [&revision.revision_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(err)?;
+    if let Some((text, shared)) = prior {
+        if serde_json::from_str::<Value>(&text).map_err(err)? != json!(revision) {
+            return Err("Conflicting revision ID".into());
+        }
+        // A private archive may have reached a second device before the first
+        // pull. Its echo proves this revision is no longer a local autosave.
+        if !shared {
+            c.execute(
+                "update rev set shared=1 where rid=?",
+                [&revision.revision_id],
+            )
+            .map_err(err)?;
+        }
+        return Ok(false);
+    }
+    insert(c, revision, true)?;
+    Ok(true)
+}
+
+// For a phone-authoritative replacement, stage the complete phone graph in the
+// same transaction as the visible state. Validate against the *source* tips,
+// since the destination can legitimately have extra branches.
+fn mirror_history(c: &Connection, revisions: &[Value], decks: &[Value]) -> Result<()> {
+    let mut seen = HashMap::new();
+    let mut tips = HashMap::new();
+    for value in revisions {
+        let r: Revision = serde_json::from_value(value.clone()).map_err(err)?;
+        if json!(r) != *value || r.origin_device_id.trim().is_empty() {
+            return Err("Unsupported phone revision".into());
+        }
+        for parent in &r.parents {
+            if seen.get(parent) != Some(&r.deck_id) {
+                return Err("Incomplete phone history".into());
+            }
+            tips.remove(parent);
+        }
+        if seen
+            .insert(r.revision_id.clone(), r.deck_id.clone())
+            .is_some()
+        {
+            return Err("Duplicate phone revision".into());
+        }
+        receive(c, &r)?;
+        tips.insert(r.revision_id, value);
+    }
+    let mut active = HashMap::new();
+    let mut unique = HashSet::new();
+    for (id, revision) in tips {
+        let deck = revision["deckId"].as_str().ok_or("Missing deck ID")?;
+        if !unique.insert(deck) {
+            return Err("Resolve phone conflicts before replacing the desktop".into());
+        }
+        if revision["snapshot"]["deleted"] == false {
+            active.insert(deck, (id, &revision["snapshot"]));
+        }
+    }
+    for row in decks {
+        let key = row["deckId"].as_str().ok_or("Missing deck ID")?;
+        let (head, snapshot) = active.remove(key).ok_or("Missing phone revision")?;
+        if row["heads"] != json!([head]) || row["snapshot"] != *snapshot {
+            return Err("Phone deck differs from its history".into());
+        }
+    }
+    if !active.is_empty() {
+        return Err("Incomplete phone deck list".into());
+    }
+    Ok(())
+}
+
+fn write(c: &Connection, deck: &str, d: &Deck, base: Option<&str>, freeze: bool) -> Result<()> {
+    validate(d)?;
+    let parents = heads(c, Some(deck))?;
+    if let Some(b) = base
+        && (parents.len() != 1 || parents[0].revision_id != b)
+    {
+        return Err("This deck changed. Reopen it to review the latest version.".into());
+    }
+    let local = get(c, "id")?.ok_or("No device identity")?;
+    let mut rev = Revision {
+        revision_id: id(),
+        deck_id: deck.into(),
+        parents: parents.iter().map(|v| v.revision_id.clone()).collect(),
+        origin_device_id: local.clone(),
+        created_at: now(),
+        data_format_version: 3,
+        snapshot: d.clone(),
+    };
+    if let [last] = parents.as_slice() {
+        if json!(last.snapshot) == json!(d) {
+            if freeze {
+                c.execute("update rev set shared=1 where rid=?", [&last.revision_id])
+                    .map_err(err)?;
+            }
+            return Ok(());
+        }
+        if last.origin_device_id == local
+            && (0..1_800_000).contains(&now().saturating_sub(last.created_at))
+            && last.snapshot.deleted == d.deleted
+        {
+            rev.revision_id = last.revision_id.clone();
+            rev.parents = last.parents.clone();
+            if c.execute(
+                "update rev set ts=?,data=?,shared=? where rid=? and shared=0",
+                params![
+                    rev.created_at,
+                    json!(rev).to_string(),
+                    freeze,
+                    rev.revision_id
+                ],
+            )
+            .map_err(err)?
+                == 1
+            {
+                if let Some(f) = &d.folder {
+                    let mut saved = folders(c)?;
+                    saved.insert(f.clone());
+                    set(c, "folders", &json!(saved).to_string())?;
+                }
+                return Ok(());
+            }
+            rev.revision_id = id();
+            rev.parents = vec![last.revision_id.clone()];
+        }
+    }
+    insert(c, &rev, freeze)
+}
+fn library(c: &Connection) -> Result<Library> {
+    let mut out = Library {
+        generation: generation(c)?,
+        catalog_generation: catalog_generation(c)?,
+        folders: folders(c)?.into_iter().collect(),
+        decks: vec![],
+    };
+    // A deletion can sort before a competing edit. Remember it as a conflict
+    // even though only the first live head gets a visible row.
+    let mut seen: HashMap<String, Option<usize>> = HashMap::new();
+    for v in heads(c, None)? {
+        let prior = seen.get(&v.deck_id);
+        if let Some(Some(index)) = prior {
+            out.decks[*index].conflict = true;
+            continue;
+        }
+        let conflict = prior.is_some();
+        seen.insert(
+            v.deck_id.clone(),
+            (!v.snapshot.deleted).then_some(out.decks.len()),
+        );
+        if !v.snapshot.deleted {
+            out.decks.push(Record {
+                id: v.deck_id,
+                head: v.revision_id,
+                updated: v.created_at,
+                conflict,
+                deck: v.snapshot,
+            })
+        }
+    }
+    Ok(out)
+}
+// All Store clones use one connection. A connection-local counter rolls back
+// with the writer and avoids reading the catalog on unrelated library changes.
+fn catalog_generation(c: &Connection) -> Result<u64> {
+    c.query_row("select n from temp.catalog_changes", [], |r| {
+        r.get::<_, i64>(0)
+    })
+    .map(|n| n as u64)
+    .map_err(err)
+}
+fn generation(c: &Connection) -> Result<u64> {
+    Ok(c.total_changes())
+}
+impl Store {
+    fn tx<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        let mut lock = self.0.lock().map_err(err)?;
+        let tx = lock.transaction().map_err(err)?;
+        let v = f(&tx)?;
+        tx.commit().map_err(err)?;
+        Ok(v)
+    }
+    pub fn open(profile: &Path, seed: &[Deck], old: Option<&Path>) -> Result<Self> {
+        std::fs::create_dir_all(profile).map_err(err)?;
+        let db = Connection::open(profile.join("native.sqlite")).map_err(err)?;
+        db.execute_batch("PRAGMA journal_mode=WAL;PRAGMA foreign_keys=on;
+        create table if not exists config(k text primary key,v text not null);
+        create table if not exists rev(seq integer primary key autoincrement,rid text unique not null,deck text not null,ts integer not null,data text not null,shared integer not null);
+        create index if not exists bydeck on rev(deck);
+        create table if not exists edges(child text references rev(rid),parent text references rev(rid),primary key(child,parent));
+        create index if not exists children on edges(parent);
+        create table if not exists peers(device text primary key,name text,hash text unique);
+        create temp table catalog_changes(n integer not null);
+        insert into catalog_changes values(0);
+        create temp trigger catalog_insert after insert on main.config when new.k='catalog'
+            begin update catalog_changes set n=n+1; end;
+        create temp trigger catalog_update after update on main.config when new.k='catalog' and old.v<>new.v
+            begin update catalog_changes set n=n+1; end;
+        create temp trigger catalog_delete after delete on main.config when old.k='catalog'
+            begin update catalog_changes set n=n+1; end;").map_err(err)?;
+        let store = Self(Arc::new(Mutex::new(db)));
+        store.tx(|c|{
+            if get(c,"id")?.is_some(){return Ok(())}
+            set(c,"id",&id())?;
+            if let Some(old)=old.filter(|p|p.is_file()){
+                let db=Connection::open_with_flags(old,rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(err)?;
+                let mut st=db.prepare("select revisionId,deckId,originDeviceId,createdAt,snapshotJson from revisions order by seq").map_err(err)?;
+                let mut rows=st.query([]).map_err(err)?;
+                while let Some(r)=rows.next().map_err(err)?{
+                    let rid:String=r.get(0).map_err(err)?;
+                    let parents=db.prepare("select parentId from revision_parents where revisionId=?").map_err(err)?.query_map([&rid],|r|r.get(0)).map_err(err)?.collect::<rusqlite::Result<Vec<_>>>().map_err(err)?;
+                    insert(c,&Revision{revision_id:rid,deck_id:r.get(1).map_err(err)?,parents,origin_device_id:r.get(2).map_err(err)?,created_at:r.get(3).map_err(err)?,snapshot:serde_json::from_str(&r.get::<_,String>(4).map_err(err)?).map_err(err)?,data_format_version:3},true)?;
+                }
+                if let Some(v)=db.query_row("select value from meta where key='decks.keptFolders'",[],|r|r.get::<_,String>(0)).optional().map_err(err)?{let mut f=folders(c)?; f.extend(serde_json::from_str::<Vec<String>>(&v).map_err(err)?);set(c,"folders",&json!(f).to_string())?;}
+            }else{
+                for (i,d) in seed.iter().enumerate(){write(c,&format!("prototype-{i}"),d,None,true)?;}
+            }
+            Ok(())
+        })?;
+        Ok(store)
+    }
+    pub fn has_catalog(&self) -> Result<bool> {
+        self.tx(|c| {
+            c.query_row(
+                "select exists(select 1 from config where k='catalog' and v!='')",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(err)
+        })
+    }
+    pub fn get(&self, k: &str, default: &str) -> Result<String> {
+        self.tx(|c| Ok(get(c, k)?.unwrap_or_else(|| default.into())))
+    }
+    pub fn set(&self, k: &str, v: &str) -> Result<()> {
+        self.tx(|c| set(c, k, v))
+    }
+    pub fn catalog_generation(&self) -> Result<u64> {
+        self.tx(catalog_generation)
+    }
+    pub fn generation(&self) -> Result<u64> {
+        self.tx(generation)
+    }
+    pub fn library(&self) -> Result<Library> {
+        self.tx(library)
+    }
+    pub fn save(&self, r: &Record, d: &Deck, keep: bool) -> Result<Library> {
+        self.tx(|c| {
+            write(c, &r.id, d, Some(&r.head), keep)?;
+            library(c)
+        })
+    }
+    pub fn import(&self, decks: &[Deck]) -> Result<String> {
+        self.tx(|c| {
+            let mut key = String::new();
+            for d in decks {
+                if d.deleted {
+                    return Err("Cannot import a deleted deck as a copy".into());
+                }
+                key = id();
+                write(c, &key, d, None, false)?
+            }
+            if key.is_empty() {
+                return Err("No active decks found".into());
+            }
+            Ok(key)
+        })
+    }
+    pub fn undo(&self, r: &Record) -> Result<Library> {
+        self.tx(|c| {
+            let top = heads(c, Some(&r.id))?;
+            if top.len() != 1 || !top[0].snapshot.deleted || !top[0].parents.contains(&r.head) {
+                return Err("This deletion has already changed".into());
+            }
+            write(c, &r.id, &r.deck, None, true)?;
+            library(c)
+        })
+    }
+    pub fn set_folders(&self, expected: &Folders, next: &Folders) -> Result<Library> {
+        self.tx(|c| {
+            let before = library(c)?;
+            if &before.folder_layout() != expected
+                || !next.assignments.keys().eq(expected.assignments.keys())
+            {
+                return Err(
+                    "Folders changed on another device. Review the library before trying again."
+                        .into(),
+                );
+            }
+            for r in before.decks {
+                let to = &next.assignments[&r.id];
+                if let Some(name) = to
+                    && !next.names.contains(name)
+                {
+                    return Err("Unknown folder".into());
+                }
+                if &r.deck.folder != to {
+                    let mut d = r.deck;
+                    d.folder = to.clone();
+                    write(c, &r.id, &d, Some(&r.head), false)?;
+                }
+            }
+            set(c, "folders", &json!(next.names).to_string())?;
+            library(c)
+        })
+    }
+    pub fn versions(&self, deck: &str, conflicts: bool) -> Result<Vec<Version>> {
+        self.tx(|c| {
+            let local=get(c,"id")?.unwrap_or_default();
+            let revs=if conflicts {heads(c,Some(deck))?} else {
+                let mut stmt=c.prepare("select data from rev r where deck=? and exists(select 1 from edges where parent=r.rid) order by seq desc").map_err(err)?;
+                stmt.query_map([deck],|r|r.get::<_,String>(0)).map_err(err)?
+                    .map(|r|serde_json::from_str::<Revision>(&r.map_err(err)?).map_err(err)).collect::<Result<Vec<_>>>()?
+            };
+            let today=chrono::Local::now().date_naive();
+            Ok(revs.into_iter().filter(|v|conflicts||!v.snapshot.deleted).map(|v|{
+                let at=chrono::DateTime::from_timestamp_millis(v.created_at).unwrap_or_default().with_timezone(&chrono::Local);
+                let fmt=match (today-at.date_naive()).num_days() {
+                    0=>"Today %-I:%M %p",
+                    1=>"Yesterday %-I:%M %p",
+                    _=>"%b %-d, %Y  %-I:%M %p",
+                };
+                Version{
+                    revision_id:v.revision_id,
+                    local:v.origin_device_id==local,
+                    time:at.format(fmt).to_string(),
+                    deck:v.snapshot
+                }
+            }).collect())
+        })
+    }
+    pub fn resolve(&self, deck: &str, selected: &Deck, reviewed: &[Version]) -> Result<Library> {
+        self.tx(|c| {
+            let branches = heads(c, Some(deck))?;
+            // Keep an unseen change from becoming a parent of this resolution.
+            // Both queries return tips in the same deterministic order.
+            if branches.len() < 2
+                || !branches
+                    .iter()
+                    .map(|r| &r.revision_id)
+                    .eq(reviewed.iter().map(|v| &v.revision_id))
+                || !branches
+                    .iter()
+                    .any(|b| json!(b.snapshot) == json!(selected))
+            {
+                return Err("Versions changed. Review again.".into());
+            }
+            let mut pick = selected.clone();
+            let mut seen: HashSet<_> = pick.matches.iter().map(|game| game.id.clone()).collect();
+            for v in branches {
+                for g in v.snapshot.matches {
+                    if seen.insert(g.id.clone()) {
+                        pick.matches.push(g)
+                    }
+                }
+            }
+            pick.matches.sort_by_key(|g| g.played_at);
+            write(c, deck, &pick, None, true)?;
+            library(c)
+        })
+    }
+    pub fn peers(&self) -> Result<Vec<(String, String)>> {
+        self.tx(|c| {
+            c.prepare("select device,name from peers order by name")
+                .map_err(err)?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .map_err(err)?
+                .collect::<rusqlite::Result<_>>()
+                .map_err(err)
+        })
+    }
+    pub fn pair(&self, device: &str, name: &str, hash: &str) -> Result<()> {
+        self.tx(|c| {
+            c.execute(
+                "insert or replace into peers values(?,?,?)",
+                params![device, name, hash],
+            )
+            .map_err(err)?;
+            Ok(())
+        })
+    }
+    pub fn forget(&self, device: &str) -> Result<()> {
+        self.tx(|c| {
+            c.execute("delete from peers where device=?", [device])
+                .map_err(err)?;
+            Ok(())
+        })
+    }
+    pub fn authenticate(&self, hash: &str) -> Result<Option<String>> {
+        self.tx(|c| {
+            c.query_row("select device from peers where hash=?", [hash], |r| {
+                r.get(0)
+            })
+            .optional()
+            .map_err(err)
+        })
+    }
+    pub fn push(&self, req: &Value) -> Result<Value> {
+        let batch: Vec<Revision> = serde_json::from_value(req["revisions"].clone()).map_err(err)?;
+        if batch.len() > 1000 {
+            return Err("Batch too large".into());
+        }
+        self.tx(|c|{
+            let mut received=0;
+            for v in &batch{
+                if receive(c,v)? { received+=1; }
+            }
+            Ok(json!({"batchId":req["batchId"],"received":received,"alreadyKnown":batch.len()-received}))
+        })
+    }
+    pub fn changed(&self, after: i64) -> Result<bool> {
+        self.tx(|c| {
+            c.query_row(
+                "select exists(select 1 from rev where seq>?)",
+                [after],
+                |r| r.get(0),
+            )
+            .map_err(err)
+        })
+    }
+    /// A single read snapshot keeps the catalog, folders and revisions in sync.
+    /// Sync's pull() marks edits shared, which exporting a local file must avoid.
+    pub fn private_archive(&self) -> Result<String> {
+        let text = self.tx(|c| {
+            let catalog = get(c, "catalog")?.ok_or("No card database installed")?;
+            let settings: Value =
+                serde_json::from_str(&get(c, "settings")?.unwrap_or_else(|| "{}".into()))
+                    .map_err(err)?;
+            let prefs = crate::catalog::settings(&settings)?;
+            let mut output = format!(
+                r#"{{"format":"lock-on-archive","formatVersion":1,"catalog":{catalog},"settings":{prefs},"keptFolders":{},"revisions":["#,
+                json!(folders(c)?),
+            );
+            let mut query = c.prepare("select data from rev order by seq").map_err(err)?;
+            let mut rows = query.query([]).map_err(err)?;
+            let mut first = true;
+            while let Some(row) = rows.next().map_err(err)? {
+                if !first {
+                    output.push(',');
+                }
+                first = false;
+                output.push_str(&row.get::<_, String>(0).map_err(err)?);
+                if output.len() > crate::transfer::MAX_BYTES {
+                    return Err("Archive exceeds 32 MiB".into());
+                }
+            }
+            output.push_str("]}");
+            Ok(output)
+        })?;
+        crate::transfer::archive(&text)?;
+        Ok(text)
+    }
+    pub fn pull(&self, after: i64, limit: i64) -> Result<Value> {
+        // Keep ordinary pages small on both ends. An oversized single revision
+        // must still advance the cursor as long as it fits Android's transport.
+        self.pull_page(after, limit, 4 * 1024 * 1024)
+    }
+    fn pull_page(&self, after: i64, limit: i64, byte_budget: usize) -> Result<Value> {
+        self.tx(|c| {
+            let count = limit.clamp(1, 500);
+            let mut st = c
+                .prepare_cached("select seq,data from rev where seq>? order by seq limit ?")
+                .map_err(err)?;
+            let mut rows = st.query([after, count + 1]).map_err(err)?;
+            let mut list = vec![];
+            let mut cursor = after;
+            let mut more = false;
+            let mut bytes = 0;
+            while let Some(r) = rows.next().map_err(err)? {
+                if list.len() as i64 == count {
+                    more = true;
+                    break;
+                }
+                let data: &str = r.get_ref(1).map_err(err)?.as_str().map_err(err)?;
+                if !list.is_empty() && bytes + data.len() > byte_budget {
+                    more = true;
+                    break;
+                }
+                if data.len() > 24 * 1024 * 1024 - 256 {
+                    return Err("A revision exceeds the transfer limit.".into());
+                }
+                bytes += data.len();
+                cursor = r.get(0).map_err(err)?;
+                list.push(serde_json::from_str::<Value>(data).map_err(err)?);
+            }
+            if cursor != after {
+                c.execute(
+                    "update rev set shared=1 where seq>? and seq<=? and shared=0",
+                    [after, cursor],
+                )
+                .map_err(err)?;
+            }
+            // Moving the array avoids cloning every card and game in the page.
+            Ok(Value::Object(
+                [
+                    ("revisions".to_owned(), Value::Array(list)),
+                    ("nextCursor".to_owned(), cursor.into()),
+                    ("hasMore".to_owned(), more.into()),
+                ]
+                .into_iter()
+                .collect(),
+            ))
+        })
+    }
+    pub fn mirror_state(&self, name: &str, key: &str) -> Result<Value> {
+        self.tx(|c|{
+        let lib=library(c)?;
+        let mut decks=vec![];
+        for d in lib.decks{
+            let h = if d.conflict {
+                heads(c, Some(&d.id))?.into_iter().map(|v| v.revision_id).collect()
+            } else {
+                vec![d.head]
+            };
+            decks.push(json!({"deckId":d.id,"heads":h,"snapshot":d.deck}));
+        }
+        let settings:Value=serde_json::from_str(&get(c,"settings")?.unwrap_or("{}".into())).map_err(err)?;
+        Ok(json!({"deviceId":get(c,"id")?,"deviceName":name,"dataFormatVersion":3,"decks":decks,"keptFolders":lib.folders,"settings":settings,"catalog":key,"mirrorGeneration":lib.generation}))
+    })
+    }
+    pub fn mirror(&self, req: &Value) -> Result<Value> {
+        let s = &req["state"];
+        if s["dataFormatVersion"] != 3 {
+            return Err("Incompatible mirror format".into());
+        }
+        let decks = s["decks"].as_array().ok_or("Missing deck list")?;
+        let catalog = if !req["catalog"].is_null() {
+            Some(crate::catalog::check(&req["catalog"]["file"])?)
+        } else {
+            None
+        };
+        self.tx(|c|{
+            let before=library(c)?;
+            if (req.get("revisions").is_some() || req.get("expectedGeneration").is_some())
+                && req["expectedGeneration"].as_u64()!=Some(before.generation) {
+                return Err("Desktop changed. Review the replacement again.".into());
+            }
+            // Legacy snapshot-only senders also displace open autosaves.
+            c.execute("update rev set shared=1 where shared=0",[]).map_err(err)?;
+            if let Some(history)=req.get("revisions") {
+                mirror_history(c,history.as_array().ok_or("Invalid phone history")?,decks)?;
+            }
+            let (mut updated,mut added,mut removed)=(0,0,0);
+            let existing:HashSet<_>=before.decks.iter().map(|r|r.id.as_str()).collect();
+            let mut ids=HashSet::new();
+            for row in decks{
+                let deck=row["deckId"].as_str().ok_or("Missing ID")?;
+                if deck.is_empty()||!ids.insert(deck){return Err("Duplicate deck".into())}
+                let snap:Deck=serde_json::from_value(row["snapshot"].clone()).map_err(err)?;
+                if snap.deleted{return Err("Invalid mirror".into())}
+                if existing.contains(deck){updated+=1}else{added+=1}
+                write(c,deck,&snap,None,true)?;
+            }
+            for mut r in before.decks{if !ids.contains(r.id.as_str()){r.deck.deleted=true;write(c,&r.id,&r.deck,None,true)?;removed+=1}}
+            let f:Vec<String>=serde_json::from_value(s["keptFolders"].clone()).map_err(err)?;
+            set(c,"folders",&json!(f).to_string())?;
+            let settings=crate::catalog::settings(&s["settings"])?;
+            set(c,"settings",&settings.to_string())?;
+            if let Some(cat)=&catalog{set(c,"catalog",cat)?}
+            Ok(json!({"updated":updated,"added":added,"removed":removed,"settings":true,"catalog":catalog.is_some()}))
+        })
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn db() -> Store {
+        Store::open(&std::env::temp_dir().join(id()), &[], None).unwrap()
+    }
+    #[test]
+    fn echoed_private_version_is_immutable_before_first_pull() {
+        let db = db();
+        db.set("catalog", crate::catalog::SAMPLE).unwrap();
+        db.import(&[Deck {
+            name: "One".into(),
+            ..Default::default()
+        }])
+        .unwrap();
+        let archive: Value = serde_json::from_str(&db.private_archive().unwrap()).unwrap();
+        assert_eq!(db.push(&archive).unwrap()["alreadyKnown"], 1);
+        let before = db.library().unwrap().decks.remove(0);
+        let edited = Deck {
+            name: "Two".into(),
+            ..before.deck.clone()
+        };
+        let after = db.save(&before, &edited, false).unwrap();
+        assert_ne!(after.decks[0].head, before.head);
+        assert_eq!(db.push(&archive).unwrap()["alreadyKnown"], 1);
+        assert_eq!(db.versions(&before.id, false).unwrap()[0].deck.name, "One");
+    }
+    #[test]
+    fn catalog_counter_tracks_only_committed_catalog_changes() {
+        let db = db();
+        let before = db.library().unwrap().catalog_generation;
+        db.set("settings", "{}").unwrap();
+        assert_eq!(db.catalog_generation().unwrap(), before);
+        db.set("catalog", "one").unwrap();
+        let version = db.catalog_generation().unwrap();
+        assert_ne!(version, before);
+        let generation = db.generation().unwrap();
+        db.set("catalog", "one").unwrap();
+        assert_eq!(db.generation().unwrap(), generation);
+        let result: Result<()> = db.tx(|c| {
+            set(c, "catalog", "two")?;
+            Err("rollback".into())
+        });
+        assert!(result.is_err());
+        assert_eq!(db.library().unwrap().catalog_generation, version);
+        db.set("catalog", "two").unwrap();
+        assert_ne!(db.catalog_generation().unwrap(), version);
+    }
+    #[test]
+    fn byte_limited_pages_advance_and_only_freeze_delivered_rows() {
+        let db = db();
+        let first = Deck {
+            name: "One".into(),
+            ..Default::default()
+        };
+        let second = Deck {
+            name: "Two".into(),
+            ..Default::default()
+        };
+        let last = db.import(&[first, second]).unwrap();
+        let page = db.pull_page(0, 200, 1).unwrap();
+        assert_eq!(page["hasMore"], true);
+        assert_eq!(page["revisions"].as_array().unwrap().len(), 1);
+        let deck = db
+            .library()
+            .unwrap()
+            .decks
+            .into_iter()
+            .find(|r| r.id == last)
+            .unwrap();
+        db.save(
+            &deck,
+            &Deck {
+                name: "Changed".into(),
+                ..deck.deck.clone()
+            },
+            false,
+        )
+        .unwrap();
+        let next = db.pull(page["nextCursor"].as_i64().unwrap(), 1).unwrap();
+        assert_eq!(next["hasMore"], false);
+        assert_eq!(next["revisions"][0]["snapshot"]["name"], "Changed");
+        assert_eq!(next["revisions"][0]["revisionId"], deck.head);
+    }
+    #[test]
+    fn legacy_snapshot_mirror_keeps_unshared_edits() {
+        let db = db();
+        let id = db
+            .import(&[Deck {
+                name: "Before".into(),
+                ..Default::default()
+            }])
+            .unwrap();
+        let mut state = db.mirror_state("Phone", "test").unwrap();
+        state["decks"][0]["snapshot"]["name"] = json!("After");
+        db.mirror(&json!({"state":state})).unwrap();
+        assert_eq!(db.library().unwrap().decks[0].deck.name, "After");
+        assert_eq!(db.versions(&id, false).unwrap()[0].deck.name, "Before");
+    }
+    #[test]
+    fn undo_folder_keeps_other_edits_and_rejects_a_stale_layout() {
+        let db = db();
+        let key = db
+            .import(&[Deck {
+                name: "One".into(),
+                ..Deck::default()
+            }])
+            .unwrap();
+        let before = db.library().unwrap().folder_layout();
+        let mut after = before.clone();
+        after.names.insert("Keep".into());
+        after.assignments.insert(key, Some("Keep".into()));
+        let deck = db.set_folders(&before, &after).unwrap().decks.remove(0);
+        assert!(db.set_folders(&before, &after).is_err());
+        let mut edited = deck.deck.clone();
+        edited.name = "Two".into();
+        db.save(&deck, &edited, false).unwrap();
+        let reverted = db.set_folders(&after, &before).unwrap();
+        assert_eq!(reverted.folder_layout(), before);
+        assert_eq!(reverted.decks[0].deck.name, "Two");
+        assert!(db.set_folders(&after, &before).is_err());
+    }
+    #[test]
+    fn private_archive_preserves_history_without_sharing_edits_or_secrets() {
+        let db = db();
+        db.set("catalog", crate::catalog::SAMPLE).unwrap();
+        db.set("folders", r#"["Empty"]"#).unwrap();
+        db.set("settings", r#"{"settings.theme":"LIGHT","token":"secret"}"#)
+            .unwrap();
+        db.set("device", "private-device").unwrap();
+        db.import(&[Deck {
+            name: "Test".into(),
+            ..Deck::default()
+        }])
+        .unwrap();
+        let before = db.library().unwrap().decks.remove(0);
+        let mut deleted = before.deck.clone();
+        deleted.deleted = true;
+        db.save(&before, &deleted, true).unwrap();
+        db.import(&[Deck {
+            name: "Live".into(),
+            ..Deck::default()
+        }])
+        .unwrap();
+        let generation = db.generation().unwrap();
+        let text = db.private_archive().unwrap();
+        let archive = crate::transfer::archive(&text).unwrap();
+        assert_eq!(db.generation().unwrap(), generation);
+        assert_eq!(archive.revisions.len(), 3);
+        assert_eq!(archive.revisions[1]["snapshot"]["deleted"], true);
+        assert_eq!(archive.kept_folders, ["Empty"]);
+        assert_eq!(archive.settings["settings.theme"], "LIGHT");
+        assert!(!text.contains("private-device") && !text.contains("secret"));
+    }
+    #[test]
+    fn phone_history_mirror_rolls_back_and_replays_without_forking() {
+        let phone = db();
+        let pc = db();
+        let seed = Deck {
+            name: "Original".into(),
+            ..Deck::default()
+        };
+        phone.import(&[seed.clone()]).unwrap();
+        let original = phone.library().unwrap().decks.remove(0);
+        phone.pull(0, 10).unwrap();
+        phone
+            .save(
+                &original,
+                &Deck {
+                    name: "Changed".into(),
+                    ..seed.clone()
+                },
+                true,
+            )
+            .unwrap();
+        pc.import(&[seed]).unwrap();
+        let history = phone.pull(0, 10).unwrap();
+        let state = phone.mirror_state("Phone", "test").unwrap();
+        let mut request = json!({"state":state,"revisions":history["revisions"],"expectedGeneration":pc.generation().unwrap()});
+        let mut invalid = request.clone();
+        invalid["state"]["decks"][0]["snapshot"]["name"] = json!("Stale");
+        assert!(pc.mirror(&invalid).is_err());
+        assert_eq!(pc.library().unwrap().decks[0].deck.name, "Original");
+        assert_eq!(
+            pc.pull(0, 10).unwrap()["revisions"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(pc.mirror(&request).is_err()); // stale generation
+        request["expectedGeneration"] = json!(pc.generation().unwrap());
+        pc.mirror(&request).unwrap();
+        let library = pc.library().unwrap();
+        assert_eq!(library.decks.len(), 1);
+        assert_eq!(library.decks[0].deck.name, "Changed");
+        assert_eq!(library.decks[0].head, history["revisions"][1]["revisionId"]);
+        assert_eq!(pc.push(&history).unwrap()["alreadyKnown"], 2);
+        let mut collision = history;
+        collision["revisions"][1]["snapshot"]["name"] = json!("Collision");
+        assert!(pc.push(&collision).is_err());
+        assert!(!pc.library().unwrap().decks[0].conflict);
+    }
+    #[test]
+    fn mirror_is_atomic_and_retains_history() {
+        let source = db();
+        let target = db();
+        source
+            .import(&[Deck {
+                name: "From phone".into(),
+                ..Deck::default()
+            }])
+            .unwrap();
+        target
+            .import(&[Deck {
+                name: "Old".into(),
+                ..Deck::default()
+            }])
+            .unwrap();
+        let old = target.library().unwrap().decks.remove(0);
+        let state = source.mirror_state("Source", "test").unwrap();
+        let mut req = json!({"state":state});
+        req["state"]["settings"] = json!({"settings.theme":"LIGHT"});
+        req["state"]["decks"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"deckId":"","snapshot":null}));
+        assert!(target.mirror(&req).is_err());
+        assert_eq!(target.library().unwrap().decks[0].id, old.id);
+        req["state"]["decks"].as_array_mut().unwrap().pop();
+        let summary = target.mirror(&req).unwrap();
+        assert_eq!(summary["removed"], 1);
+        assert_eq!(summary["added"], 1);
+        assert_eq!(target.library().unwrap().decks[0].deck.name, "From phone");
+        assert!(target.save(&old, &old.deck, false).is_err());
+        assert_eq!(
+            crate::catalog::prefs(&target).unwrap()["settings.theme"],
+            "LIGHT"
+        );
+    }
+    #[test]
+    fn rollback() {
+        let db = db();
+        assert!(
+            db.import(&[
+                Deck {
+                    name: "A".into(),
+                    ..Default::default()
+                },
+                Deck::default()
+            ])
+            .is_err()
+        );
+        assert!(db.library().unwrap().decks.is_empty());
+        assert!(
+            db.import(&[
+                Deck {
+                    name: "First".into(),
+                    folder: Some("Rollback".into()),
+                    ..Default::default()
+                },
+                Deck {
+                    name: "Deleted".into(),
+                    deleted: true,
+                    ..Default::default()
+                },
+            ])
+            .is_err()
+        );
+        let lib = db.library().unwrap();
+        assert!(lib.decks.is_empty() && lib.folders.is_empty());
+    }
+    #[test]
+    fn mirror_includes_live_and_deleted_conflict_heads() {
+        let store = db();
+        store
+            .import(&[Deck {
+                name: "Original".into(),
+                ..Deck::default()
+            }])
+            .unwrap();
+        let mut deletion = store.pull(0, 10).unwrap()["revisions"][0].clone();
+        let original = deletion["revisionId"].clone();
+        deletion["revisionId"] = json!("deleted");
+        deletion["createdAt"] = json!(now() + 1000);
+        deletion["snapshot"]["deleted"] = json!(true);
+        store.push(&json!({"revisions":[deletion]})).unwrap();
+        let state = store.mirror_state("PC", "test").unwrap();
+        assert_eq!(state["decks"][0]["heads"], json!(["deleted", original]));
+        assert_eq!(state["decks"][0]["snapshot"]["name"], "Original");
+    }
+    #[test]
+    fn sync_conflict() {
+        let a = db();
+        let b = db();
+        let id = a
+            .import(&[Deck {
+                name: "A".into(),
+                ..Default::default()
+            }])
+            .unwrap();
+        let page = a.pull(0, 10).unwrap();
+        b.push(&page).unwrap();
+        assert_eq!(b.push(&page).unwrap()["received"], 0);
+        for (db, title) in [(&a, "one"), (&b, "two")] {
+            let r = &db.library().unwrap().decks[0];
+            db.save(
+                r,
+                &Deck {
+                    name: title.into(),
+                    ..Default::default()
+                },
+                false,
+            )
+            .unwrap();
+        }
+        a.push(&b.pull(0, 10).unwrap()).unwrap();
+        let lib = a.library().unwrap();
+        assert!(lib.decks[0].conflict);
+        assert!(crate::exchange::backup(&lib).is_err());
+        let reviewed = a.versions(&id, true).unwrap();
+        let mut incoming = page["revisions"][0].clone();
+        incoming["revisionId"] = json!("third");
+        incoming["snapshot"]["name"] = json!("Unseen");
+        let incoming = json!({"revisions":[incoming]});
+        a.push(&incoming).unwrap();
+        assert!(a.resolve(&id, &lib.decks[0].deck, &reviewed).is_err());
+        let fresh = a.versions(&id, true).unwrap();
+        assert_eq!(fresh.len(), 3);
+        a.resolve(&id, &lib.decks[0].deck, &fresh).unwrap();
+        b.push(&a.pull(0, 10).unwrap()).unwrap();
+        assert!(!b.library().unwrap().decks[0].conflict);
+        assert_eq!(
+            a.library().unwrap().decks[0].head,
+            b.library().unwrap().decks[0].head
+        )
+    }
+}

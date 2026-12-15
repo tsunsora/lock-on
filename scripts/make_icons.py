@@ -1,16 +1,9 @@
-"""Draws the Lock On app icon for desktop packaging as a flat tile: the Lock On mark (a bold ring
-with four studs and a center dot) in cobalt blue, on one flat white tile. No gradient, glow or shading
-(UX rule V7), to match the Android launcher icon, the launch screen and the in-app logo tile.
-
-Uses the same 108-unit geometry as LockOnMark in the shared UI and the Android launcher icon.
-Run from the repo root:  python scripts/make_icons.py
-"""
+"""Generate the Windows and Android app icons in assets/ with Pillow."""
 from pathlib import Path
 
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
-# The same white and cobalt blue as ic_launcher_background / ic_launcher_foreground and AppIconTile / AppIconMark.
 TILE = (255, 255, 255)  # white
 MARK = (47, 95, 208, 255)  # #2F5FD0
 ARMS = [((54, 18), (54, 29)), ((54, 79), (54, 90)), ((18, 54), (29, 54)), ((79, 54), (90, 54))]
@@ -54,16 +47,13 @@ def draw(size: int) -> Image.Image:
 
 
 def main():
-    icons = ROOT / "desktopApp" / "icons"
+    icons = ROOT / "assets"
     icons.mkdir(parents=True, exist_ok=True)
     big = draw(1024)
     big.resize((512, 512), Image.LANCZOS).save(icons / "lock-on.png")
     big.save(icons / "lock-on.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
-    big.save(icons / "lock-on.icns")
-    resources = ROOT / "desktopApp" / "src" / "main" / "resources"
-    resources.mkdir(parents=True, exist_ok=True)
-    draw(256).save(resources / "lock-on-window.png")
-    print("Wrote icons to", icons, "and", resources)
+    draw(256).save(icons / "lock-on-window.png")
+    print("Wrote icons to", icons)
 
 
 if __name__ == "__main__":

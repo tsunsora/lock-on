@@ -1,0 +1,1378 @@
+use super::*;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use store::err;
+
+const THEMES: [&str; 3] = ["SYSTEM", "LIGHT", "DARK"];
+const START: [&str; 3] = ["DECKS", "CARDS", "LAST"];
+const SIZES: [&str; 4] = ["SMALL", "DEFAULT", "LARGE", "LARGER"];
+const MOTION: [&str; 3] = ["SYSTEM", "REDUCED", "FULL"];
+const STYLES: [&str; 4] = ["TONAL_SPOT", "NEUTRAL", "VIBRANT", "EXPRESSIVE"];
+// Indices are shared with the browser's comparators, not the menu's visual order.
+const SORT: [&str; 7] = ["NUMBER", "LEVEL", "COST", "NAME", "AP", "HP", "NEWEST"];
+const SWATCHES: [&str; 7] = [
+    "", "6750A4", "0061A4", "386A20", "8C4A60", "9C4146", "765A00",
+];
+
+fn selected(options: &[&str], value: &str, fallback: i32) -> i32 {
+    options
+        .iter()
+        .position(|&v| v == value)
+        .map_or(fallback, |i| i as i32)
+}
+
+fn hex_color(text: &str) -> Option<String> {
+    let raw = text.trim();
+    let code = raw.strip_prefix('#').unwrap_or(raw);
+    (code.len() == 6 && code.bytes().all(|v| v.is_ascii_hexdigit()))
+        .then(|| code.to_ascii_uppercase())
+}
+
+pub(super) fn system_reduces_motion() -> bool {
+    #[cfg(windows)]
+    {
+        const SPI_GETCLIENTAREAANIMATION: u32 = 0x1042;
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn SystemParametersInfoW(action: u32, param: u32, value: *mut i32, flags: u32) -> i32;
+        }
+        let mut enabled = 1;
+        // SAFETY: SPI_GETCLIENTAREAANIMATION only writes a BOOL to the supplied pointer.
+        let ok = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &mut enabled, 0) };
+        ok != 0 && enabled == 0
+    }
+    #[cfg(not(windows))]
+    false
+}
+
+enum Work {
+    Catalog(Value, String),
+    Poster(image::RgbImage),
+    Checked(String),
+    Artwork(String),
+}
+#[derive(Default)]
+pub struct Panels {
+    pub scale: f32,
+    renamed: bool,
+    job: Option<Receiver<Result<Work>>>,
+    download: Option<(Value, String)>,
+    preview: Option<Value>,
+    incoming: Vec<Deck>,
+    catalog_origin: String,
+    poster: Option<image::RgbImage>,
+    order: i32,
+    address: usize,
+    devices: Vec<(String, String, bool)>,
+    sending: BTreeSet<String>,
+    peer: usize,
+    pick_target: bool,
+    request: String,
+    pending: String,
+    link: String,
+    notice: String,
+}
+fn bitmap(a: &App, img: image::RgbImage) {
+    let b = image::DynamicImage::ImageRgb8(img).into_rgba8();
+    a.set_picture(Image::from_rgba8(
+        SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(b.as_raw(), b.width(), b.height()),
+    ));
+}
+fn save(path: &str, bytes: impl AsRef<[u8]>, a: &App) -> Result<()> {
+    if let Some(dest) = rfd::FileDialog::new().set_file_name(path).save_file() {
+        fs::write(dest, bytes).map_err(err)?;
+        a.set_message("Saved to disk".into());
+    }
+    Ok(())
+}
+fn file() -> Result<Option<String>> {
+    rfd::FileDialog::new()
+        .pick_file()
+        .map(|path| {
+            if fs::metadata(&path).map_err(err)?.len() > 32 * 1024 * 1024 {
+                return Err("File exceeds 32 MiB".into());
+            }
+            fs::read_to_string(path)
+                .map(|s| s.trim_start_matches('\u{feff}').to_owned())
+                .map_err(err)
+        })
+        .transpose()
+}
+fn show(a: &App, title: &str, id: i32) {
+    a.set_heading(title.into());
+    a.set_dialog(id)
+}
+impl State {
+    fn work(&mut self, a: &App, job: impl FnOnce() -> Result<Work> + Send + 'static) -> Result<()> {
+        if self.panels.job.is_some() {
+            return Err("Another task is running.".into());
+        }
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(job());
+        });
+        self.panels.job = Some(rx);
+        a.set_message("Working…".into());
+        a.set_dialog(0);
+        Ok(())
+    }
+    fn refresh_data(&mut self, a: &App) -> Result<()> {
+        // Sample the generation before reading the associated data. A change
+        // arriving during this refresh will still be visible on the next poll.
+        let lib = self.db.library()?;
+        if self.loaded_catalog != lib.catalog_generation {
+            self.catalog = catalog::load(&self.db)?;
+            self.loaded_catalog = lib.catalog_generation;
+            self.images.borrow_mut().clear();
+            self.grid.borrow_mut().reset(a);
+            self.pending_prints.clear();
+            a.set_detail(Tile::default());
+        } else {
+            catalog::apply_preferences(&mut self.catalog, &catalog::prefs(&self.db)?)?;
+        }
+        self.apply_scale(a);
+        self.reload(a, lib);
+        if a.get_screen() != 3 {
+            self.settings(a)?;
+        }
+        Ok(())
+    }
+    pub(super) fn poll(&mut self, a: &App) -> Result<()> {
+        if !matches!(a.get_dialog(), 50 | 51) && self.panels.poster.take().is_some() {
+            a.set_export_picture(Image::default());
+        }
+        if let Some(rx) = &self.panels.job {
+            match rx.try_recv() {
+                Err(TryRecvError::Empty) => (),
+                item => {
+                    self.panels.job = None;
+                    a.set_export_busy(false);
+                    if a.get_dialog() == 21 && a.get_hint() == "Checking…" {
+                        a.set_hint("Check failed".into());
+                    }
+                    a.set_message("".into());
+                    match item.map_err(err)?? {
+                        Work::Poster(img) => {
+                            if a.get_dialog() == 51 {
+                                let pixels =
+                                    SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(
+                                        img.as_raw(),
+                                        img.width(),
+                                        img.height(),
+                                    );
+                                a.set_export_picture(Image::from_rgb8(pixels));
+                                self.panels.poster = Some(img);
+                            }
+                        }
+                        Work::Checked(note) => {
+                            a.set_catalog_update(self.db.get("catalogUpdate", "false")? == "true");
+                            if a.get_dialog() == 21 && a.get_catalog_official() {
+                                a.set_hint(
+                                    if a.get_catalog_update() {
+                                        "Update available"
+                                    } else {
+                                        "Up to date"
+                                    }
+                                    .into(),
+                                );
+                            }
+                            a.set_message(note.into())
+                        }
+                        Work::Artwork(note) => {
+                            self.images.borrow_mut().clear();
+                            self.refresh_view(a);
+                            a.set_message(note.into())
+                        }
+                        Work::Catalog(v, origin) => {
+                            catalog::check(&v)?;
+                            self.panels.download = Some((v, origin));
+                            a.set_message("Catalog ready for review".into())
+                        }
+                    }
+                }
+            }
+        }
+        let dialog = a.get_dialog();
+        if dialog == 0
+            && (self.lib.generation != self.db.generation()?
+                || self.loaded_catalog != self.lib.catalog_generation)
+        {
+            self.refresh_data(a)?;
+        }
+        if let Some(sync) = &self.sync {
+            let (_, notice, request, _) = sync.status();
+            if let Some(prompt) = request {
+                if matches!(dialog, 0 | 24 | 40 | 41)
+                    && (dialog != 24 || self.panels.request != prompt.id)
+                {
+                    self.panels.request = prompt.id;
+                    a.set_sync_detail(prompt.detail.into());
+                    a.set_sync_confirm(prompt.accept.into());
+                    a.set_check_number(prompt.number.into());
+                    a.set_sync_inbox(items(prompt.decks.into_iter().map(Into::into).collect()));
+                    show(a, &prompt.title, 24);
+                }
+                return Ok(());
+            } else if dialog == 24 {
+                a.set_dialog(0);
+            }
+            if dialog == 0
+                && let Some(peer) = sync.just_paired()
+            {
+                self.sync_panel(a)?;
+                if let Some(i) = self.panels.devices.iter().position(|p| p.0 == peer && p.2) {
+                    self.panels.peer = i;
+                    let name = &self.panels.devices[i].1;
+                    a.set_sync_name(name.as_str().into());
+                    show(a, &format!("Sync with {name}"), 22);
+                }
+                return Ok(());
+            }
+            if a.get_screen() == 4
+                && matches!(dialog, 0 | 40)
+                && (self.panels.link != sync.uri(self.panels.address)
+                    || self.panels.notice != notice
+                    || self.panels.devices != self.available_devices()?
+                    || self
+                        .panels
+                        .devices
+                        .iter()
+                        .enumerate()
+                        .any(|(i, p)| a.get_sync_wait().row_data(i) != Some(sync.feedback(&p.0).1)))
+            {
+                self.sync_panel(a)?;
+            }
+        }
+        if dialog == 0
+            && let Some((v, origin)) = self.panels.download.take()
+        {
+            self.panels.catalog_origin = origin;
+            self.catalog_preview(a, v)?;
+        }
+        Ok(())
+    }
+    fn catalog_preview(&mut self, a: &App, file: Value) -> Result<()> {
+        catalog::check(&file)?;
+        let ids: BTreeSet<_> = file["cards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v["cardNumber"].as_str())
+            .collect();
+        let missing: BTreeSet<_> = self
+            .lib
+            .decks
+            .iter()
+            .flat_map(|r| &r.deck.entries)
+            .filter(|e| !ids.contains(e.card_number.as_str()))
+            .map(|e| e.card_number.as_str())
+            .collect();
+        let installed = catalog::raw(&self.db)?;
+        let update = file["catalogId"] == installed["catalogId"];
+        let newer = file["version"].as_u64() > installed["version"].as_u64();
+        let printings = file["printings"].as_array().map_or(0, Vec::len);
+        a.set_catalog_is_update(update);
+        let mut rows = vec![
+            row(
+                file["name"]
+                    .as_str()
+                    .or_else(|| file["catalogId"].as_str())
+                    .unwrap_or("Card database"),
+                "",
+            ),
+            row(
+                format!(
+                    "Version {} · {} cards · {printings} printings",
+                    file["version"],
+                    ids.len()
+                ),
+                "",
+            ),
+            row(
+                if !update {
+                    "This replaces the current catalog. Your decks stay exactly as they are."
+                } else if newer {
+                    "This is a newer version of the catalog you have."
+                } else {
+                    "This is the same or an older version than the one installed."
+                },
+                if update && !newer { "warning" } else { "" },
+            ),
+        ];
+        if let Some(source) = file["source"].as_str().filter(|s| !s.is_empty()) {
+            rows.push(row(source, ""));
+        }
+        if !missing.is_empty() {
+            rows.push(row(
+                format!(
+                    "{} cards used by your decks are missing. They will appear as unknown cards.",
+                    missing.len()
+                ),
+                "warning",
+            ));
+            rows.extend(missing.into_iter().map(|id| row(id, "warning")));
+        }
+        lines(a, rows);
+        self.panels.preview = Some(file);
+        show(a, "Review catalog", 25);
+        Ok(())
+    }
+    pub(super) fn apply_scale(&self, a: &App) {
+        let scale = self.panels.scale * self.catalog.scale;
+        if (scale - a.window().scale_factor()).abs() > 0.01 {
+            a.window()
+                .dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged {
+                    scale_factor: scale,
+                });
+        }
+    }
+    fn check_catalog(&mut self, a: &App, current: u64) -> Result<()> {
+        let db = self.db.clone();
+        self.work(a, move || {
+            let changed = catalog::newer(current)?;
+            db.set("catalogChecked", &store::now().to_string())?;
+            db.set("catalogUpdate", if changed { "true" } else { "false" })?;
+            Ok(Work::Checked(
+                if changed {
+                    "New card list in Settings"
+                } else {
+                    "Card list up to date"
+                }
+                .into(),
+            ))
+        })
+    }
+    pub(super) fn weekly_check(&mut self, a: &App) -> Result<()> {
+        let last = self.db.get("catalogChecked", "0")?.parse().unwrap_or(0_i64);
+        if catalog::prefs(&self.db)?["settings.catalogChecks"] != "false"
+            && store::now().saturating_sub(last) >= 604800000
+        {
+            let v = catalog::raw(&self.db)?;
+            if v["catalogId"] == "gcg-api-en" {
+                self.check_catalog(a, v["version"].as_u64().unwrap_or(0))?;
+            }
+        }
+        Ok(())
+    }
+    pub(super) fn settings(&self, a: &App) -> Result<()> {
+        let v = catalog::prefs(&self.db)?;
+        a.set_start_choice(selected(&START, &self.catalog.start, 0));
+        a.set_default_sort(selected(
+            &SORT,
+            v["settings.cardSort"].as_str().unwrap_or(""),
+            0,
+        ));
+        a.set_device_name(self.db.get("device", "Lock On Desktop")?.into());
+        a.set_renamed(self.panels.renamed);
+        a.set_sync_shown(self.db.get("syncShown", "true")? != "false");
+        a.set_theme_choice(selected(&THEMES, &self.catalog.theme, 0));
+        a.set_system_colors(v["settings.systemColors"] != "false");
+        a.set_pure_black(self.catalog.black);
+        a.set_usable_accent(catalog::system_accent().is_some());
+        let color = v["settings.themeColor"]
+            .as_str()
+            .unwrap_or("6750A4")
+            .to_ascii_uppercase();
+        a.set_swatch(selected(&SWATCHES, &color, -1));
+        if hex_color(&a.get_theme_hex()).as_deref() != Some(&color) {
+            a.set_theme_hex(if color.is_empty() {
+                "".into()
+            } else {
+                format!("#{color}").into()
+            });
+        }
+        let style = selected(&STYLES, v["settings.colorStyle"].as_str().unwrap_or(""), 0);
+        a.set_color_style(style);
+        if a.get_screen() == 3 && !(a.get_system_colors() && a.get_usable_accent()) {
+            let light = a.global::<Palette>().get_light();
+            let key = 2 * style + i32::from(light);
+            if a.get_swatch_key() != key {
+                a.set_swatch_colors(items(
+                    SWATCHES
+                        .iter()
+                        .flat_map(|value| {
+                            let seed = u32::from_str_radix(value, 16).ok();
+                            theme::Colors::new(seed, STYLES[style as usize]).swatch(light)
+                        })
+                        .collect(),
+                ));
+                a.set_swatch_key(key);
+            }
+        }
+        a.set_deck_grid(self.prefs.deck_grid);
+        a.set_interface_size(selected(
+            &SIZES,
+            v["settings.size"].as_str().unwrap_or(""),
+            1,
+        ));
+        let motion = selected(&MOTION, v["settings.motion"].as_str().unwrap_or(""), 0);
+        a.set_motion(motion);
+        a.set_reduce_motion(motion == 1 || motion == 0 && system_reduces_motion());
+        a.set_show_artwork(self.catalog.art);
+        a.set_auto_colors(self.catalog.auto_colors);
+        a.set_weekly_checks(v["settings.catalogChecks"] != "false");
+        a.set_catalog_update(self.db.get("catalogUpdate", "false")? == "true");
+        a.set_catalog_count(self.catalog.cards.len() as i32);
+        let rules = self.catalog.rulesets.as_deref().unwrap_or_default();
+        a.set_rule_index(
+            rules
+                .iter()
+                .position(|r| r["id"] == v["ruleset"])
+                .unwrap_or(0) as i32,
+        );
+        a.set_rule_names(items(
+            rules
+                .iter()
+                .map(|r| r["name"].as_str().unwrap_or("Standard").into())
+                .collect(),
+        ));
+        a.set_app_version(concat!("Lock On ", env!("CARGO_PKG_VERSION")).into());
+        Ok(())
+    }
+
+    fn preference(&mut self, a: &App, cmd: &str, i: usize) -> Result<()> {
+        let mut v = catalog::prefs(&self.db)?;
+        let pick = |choices: &[&str]| choices.get(i).map(|s| json!(s)).ok_or("Unknown choice");
+        match cmd {
+            "pref-start" => v["settings.start"] = pick(&START)?,
+            "pref-sort" => v["settings.cardSort"] = pick(&SORT)?,
+            "pref-theme" => v["settings.theme"] = pick(&THEMES)?,
+            "pref-style" => v["settings.colorStyle"] = pick(&STYLES)?,
+            "pref-size" => v["settings.size"] = pick(&SIZES)?,
+            "pref-motion" => v["settings.motion"] = pick(&MOTION)?,
+            "pref-black" => v["settings.pureBlack"] = json!((!self.catalog.black).to_string()),
+            "pref-system-colors" => {
+                v["settings.systemColors"] = json!((!a.get_system_colors()).to_string())
+            }
+            "pref-swatch" => v["settings.themeColor"] = pick(&SWATCHES)?,
+            "pref-hex" => {
+                let Some(code) = hex_color(&a.get_theme_hex()) else {
+                    return if i == 0 {
+                        Ok(())
+                    } else {
+                        Err("Enter a six-digit hex color".into())
+                    };
+                };
+                if v["settings.themeColor"] == code {
+                    return Ok(());
+                }
+                v["settings.themeColor"] = json!(code);
+            }
+            "pref-artwork" => v["showArtwork"] = json!((!self.catalog.art).to_string()),
+            "pref-deck-colors" => {
+                v["settings.autoDeckColors"] = json!((!self.catalog.auto_colors).to_string())
+            }
+            "pref-weekly" => {
+                v["settings.catalogChecks"] = json!((!a.get_weekly_checks()).to_string())
+            }
+            "pref-rules" => {
+                let rule = self
+                    .catalog
+                    .rulesets
+                    .as_ref()
+                    .and_then(|r| r.get(i))
+                    .ok_or("Unknown ruleset")?;
+                v["ruleset"] = rule["id"].clone();
+            }
+            "pref-reset-divider" => {
+                self.prefs.editor_width = 0.;
+                a.set_editor_width(0.);
+                self.remember();
+                return Ok(());
+            }
+            // Navigation visibility and the device name belong to this installation only.
+            "pref-sync" => {
+                self.db
+                    .set("syncShown", &(!a.get_sync_shown()).to_string())?;
+                return self.settings(a);
+            }
+            "pref-rename" => {
+                if i == 0 {
+                    a.set_first(a.get_device_name());
+                    show(a, "Rename this device", 32);
+                } else {
+                    let input = a.get_first();
+                    let name = input.trim();
+                    if name.is_empty() || name.chars().count() > 60 {
+                        return Err("Enter a device name of up to 60 characters.".into());
+                    }
+                    self.db.set("device", name)?;
+                    self.panels.renamed = true;
+                    a.set_dialog(0);
+                    self.settings(a)?;
+                }
+                return Ok(());
+            }
+            "pref-tour" => {
+                let titles = [
+                    "Lock On",
+                    "Get every card",
+                    "Build a deck",
+                    "Find any card",
+                    "Sync your devices",
+                    "Make it yours",
+                ];
+                if let Some(title) = titles.get(i) {
+                    match i {
+                        1 | 3 => self.navigate(a, 1),
+                        2 => self.navigate(a, 0),
+                        4 if a.get_sync_shown() => self.native(a, "sync", 0)?,
+                        5 => self.navigate(a, 3),
+                        _ => (),
+                    }
+                    if i <= 4 {
+                        let mut cards: Vec<_> = self
+                            .catalog
+                            .cards
+                            .iter()
+                            .filter(|c| c.playable() && c.kind != "RESOURCE")
+                            .collect();
+                        cards.sort_by_key(|c| &c.card_number);
+                        let mut colors = BTreeSet::new();
+                        let mut picks: Vec<_> = cards
+                            .iter()
+                            .copied()
+                            .filter(|c| colors.insert(c.colors.first()))
+                            .take(6)
+                            .collect();
+                        for c in cards {
+                            if picks.len() >= 6 {
+                                break;
+                            }
+                            if !picks.iter().any(|p| p.card_number == c.card_number) {
+                                picks.push(c)
+                            }
+                        }
+                        let start = match i {
+                            1 => 3,
+                            3 => 1,
+                            _ => 0,
+                        };
+                        a.set_tour_cards(items(
+                            picks
+                                .iter()
+                                .cycle()
+                                .skip(start)
+                                .take(3)
+                                .map(|c| self.tile(c, None))
+                                .collect(),
+                        ));
+                    }
+                    a.set_tour_stop(i as i32);
+                    show(a, title, 31);
+                } else {
+                    self.navigate(a, 0);
+                }
+                return Ok(());
+            }
+            "pref-backup" | "pref-archive" => {
+                let private = cmd == "pref-archive";
+                let kind = if private { "private-archive" } else { "backup" };
+                if let Some(dest) = rfd::FileDialog::new()
+                    .set_file_name(format!("lock-on-{kind}-{}.json", now()))
+                    .save_file()
+                {
+                    if private {
+                        fs::write(dest, self.db.private_archive()?).map_err(err)?;
+                        a.set_message("Private archive saved".into());
+                    } else {
+                        exchange::save_backup(&dest, &self.db.library()?)?;
+                        a.set_message("Backup saved".into());
+                    }
+                }
+                return Ok(());
+            }
+            _ => return Err("Unknown preference".into()),
+        }
+        self.db.set("settings", &v.to_string())?;
+        if cmd == "pref-sort" {
+            // Kotlin initializes every tab's sort and scroll position on a new default.
+            if a.get_default_sort() as usize != i {
+                for tab in self.views.values_mut() {
+                    tab.order = i;
+                    tab.scroll = 0.;
+                }
+            }
+        }
+        self.refresh_data(a)
+    }
+    fn available_devices(&self) -> Result<Vec<(String, String, bool)>> {
+        let mut peers = self
+            .db
+            .peers()?
+            .into_iter()
+            .map(|(id, name)| (id, name, true))
+            .collect::<Vec<_>>();
+        if let Some(sync) = &self.sync {
+            for (id, name) in sync.status().3 {
+                if !peers.iter().any(|p| p.0 == id) {
+                    peers.push((id, name, false));
+                }
+            }
+        }
+        peers.sort_by(|a, b| {
+            b.2.cmp(&a.2)
+                .then_with(|| a.1.cmp(&b.1))
+                .then_with(|| a.0.cmp(&b.0))
+        });
+        Ok(peers)
+    }
+
+    pub(super) fn deck_choices(&self, a: &App) {
+        let mut folders = std::collections::BTreeMap::<&str, (usize, usize)>::new();
+        let mut picked = vec![];
+        a.set_send_choices(items(
+            self.lib
+                .decks
+                .iter()
+                .enumerate()
+                .map(|(i, r)| {
+                    let chosen = self.panels.sending.contains(&r.id);
+                    if chosen {
+                        picked.push(i as i32);
+                    }
+                    if let Some(folder) = r.deck.folder.as_deref().filter(|s| !s.is_empty()) {
+                        let entry = folders.entry(folder).or_default();
+                        entry.0 += 1;
+                        if chosen {
+                            entry.1 += 1;
+                        }
+                    }
+                    row(&r.deck.name, if chosen { "Selected" } else { "" })
+                })
+                .collect(),
+        ));
+        a.set_send_folders(items(
+            folders
+                .into_iter()
+                .map(|(name, (n, k))| {
+                    row(
+                        name,
+                        &if n == k {
+                            format!("✓  {n}")
+                        } else {
+                            n.to_string()
+                        },
+                    )
+                })
+                .collect(),
+        ));
+        a.set_send_count(picked.len() as i32);
+        a.set_send_picked(items(picked));
+    }
+
+    fn sync_panel(&mut self, a: &App) -> Result<()> {
+        let Some(s) = self.sync.as_ref() else {
+            a.set_sync_notice(
+                "Sync unavailable. Close any other copies of Lock On and try again.".into(),
+            );
+            return Ok(());
+        };
+        let (code, notice, _, _) = s.status();
+        let i = self.panels.address % s.addresses.len();
+        let uri = s.uri(i);
+        if self.panels.link != uri {
+            let qr = exchange::qr(&uri, 600)?;
+            a.set_pair_image(Image::from_rgb8(
+                SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(
+                    qr.as_raw(),
+                    qr.width(),
+                    qr.height(),
+                ),
+            ));
+            self.panels.link = uri;
+            a.set_pair_address(format!("{}:{}", s.addresses[i], s.port).into());
+            a.set_pair_code(code.into());
+            a.set_address_count(s.addresses.len() as i32);
+        }
+        self.panels.notice = notice.clone();
+        a.set_sync_notice(notice.into());
+        let peers = self.available_devices()?;
+        let mut waiting = vec![];
+        a.set_sync_peers(items(
+            peers
+                .iter()
+                .map(|(id, name, paired)| {
+                    let (label, busy) = s.feedback(id);
+                    waiting.push(busy);
+                    row(
+                        name,
+                        if !label.is_empty() {
+                            &label
+                        } else if *paired {
+                            "Paired"
+                        } else {
+                            "Not paired"
+                        },
+                    )
+                })
+                .collect(),
+        ));
+        a.set_sync_wait(items(waiting));
+        a.set_paired_count(peers.iter().filter(|p| p.2).count() as i32);
+        self.panels.devices = peers;
+        self.deck_choices(a);
+        Ok(())
+    }
+    pub(super) fn native(&mut self, a: &App, cmd: &str, i: usize) -> Result<()> {
+        let dialog = a.get_dialog();
+        match cmd {
+            "settings" => self.navigate(a, 3),
+            pref if pref.starts_with("pref-") => return self.preference(a, pref, i),
+            "send-choice" | "send-clear" | "send-all" | "send-folder" => {
+                match cmd {
+                    "send-choice" => {
+                        if let Some(r) = self.lib.decks.get(i)
+                            && !self.panels.sending.remove(&r.id)
+                        {
+                            self.panels.sending.insert(r.id.clone());
+                        }
+                    }
+                    "send-clear" => self.panels.sending.clear(),
+                    "send-all" => {
+                        self.panels.sending = self.lib.decks.iter().map(|r| r.id.clone()).collect()
+                    }
+                    _ => {
+                        let folder = a
+                            .get_send_folders()
+                            .row_data(i)
+                            .ok_or("Folder no longer available.")?
+                            .label;
+                        let ids: Vec<_> = self
+                            .lib
+                            .decks
+                            .iter()
+                            .filter(|r| r.deck.folder.as_deref() == Some(folder.as_str()))
+                            .map(|r| r.id.clone())
+                            .collect();
+                        if ids.iter().all(|id| self.panels.sending.contains(id)) {
+                            for id in ids {
+                                self.panels.sending.remove(&id);
+                            }
+                        } else {
+                            self.panels.sending.extend(ids);
+                        }
+                    }
+                }
+                self.deck_choices(a);
+                if a.get_send_count() > 50 {
+                    self.panels.pick_target = false;
+                    show(a, "Choose decks", 42);
+                }
+            }
+            "select-decks" | "sync-folders" => {
+                self.panels.pick_target = false;
+                if cmd == "sync-folders" {
+                    show(a, "Folders", 43);
+                } else {
+                    show(a, "Choose decks", 42);
+                }
+            }
+            "send-picked" => {
+                if a.get_send_count() > 50 {
+                    return Err("Choose at most 50 decks.".into());
+                }
+                if self.panels.pick_target && a.get_send_count() > 0 {
+                    return self.confirm_offer(a, "share");
+                }
+                a.set_dialog(0);
+            }
+            "sync-help" => show(a, "Can't see a device?", 41),
+            "sync-address" | "address" | "new-code" => {
+                let s = self.sync.as_ref().ok_or("Sync unavailable.")?;
+                if cmd == "new-code" {
+                    s.new_code();
+                }
+                if cmd == "address" {
+                    self.panels.address = (self.panels.address + 1) % s.addresses.len();
+                }
+                self.sync_panel(a)?;
+                show(a, "Pair a phone", 40);
+            }
+            "sync" | "send" => {
+                if cmd == "send" {
+                    self.panels.sending.clear();
+                    self.panels.sending.insert(self.record().id.clone());
+                    a.set_sync_sending(true);
+                }
+                if a.get_screen() != 4 {
+                    self.navigate(a, 4);
+                }
+                a.set_dialog(0);
+                self.sync_panel(a)?;
+            }
+            "stop-sync" => {
+                let (id, _, _) = self
+                    .panels
+                    .devices
+                    .get(i)
+                    .ok_or("Device no longer available.")?;
+                self.sync.as_ref().ok_or("Sync unavailable.")?.cancel(id);
+                self.sync_panel(a)?;
+            }
+            "device" => {
+                let (_, name, paired) = self
+                    .panels
+                    .devices
+                    .get(i)
+                    .ok_or("Device no longer available.")?;
+                self.panels.peer = i;
+                a.set_sync_name(name.as_str().into());
+                if a.get_sync_sending() {
+                    if !(1..=50).contains(&a.get_send_count()) {
+                        self.panels.pick_target = true;
+                        show(a, "Choose decks", 42);
+                    } else {
+                        return self.confirm_offer(a, "share");
+                    }
+                } else if !paired {
+                    return self.confirm_offer(a, "invite");
+                } else {
+                    show(a, &format!("Sync with {name}"), 22);
+                }
+            }
+            "choose" if dialog == 22 => {
+                let kind = ["invite", "MERGE", "TAKE", "GIVE", "forget"]
+                    .get(i)
+                    .ok_or("Invalid action.")?;
+                if *kind == "MERGE" {
+                    self.panels.pending = "MERGE".into();
+                    return self.submit_offer(a);
+                }
+                return self.confirm_offer(a, kind);
+            }
+            "choose" if dialog == 23 => {
+                if i == 1 {
+                    return self.submit_offer(a);
+                }
+                a.set_dialog(0);
+            }
+            "choose" if dialog == 24 => {
+                let s = self.sync.as_ref().ok_or("Sync unavailable.")?;
+                let result = s.answer(&self.panels.request, i == 1);
+                a.set_dialog(0);
+                result?;
+            }
+            "conflict" => {
+                self.dialogs.conflicts = self.db.versions(&self.record().id, true)?;
+                if self.dialogs.conflicts.len() < 2 {
+                    return Err("This deck no longer has conflicting versions.".into());
+                }
+                lines(
+                    a,
+                    self.dialogs
+                        .conflicts
+                        .iter()
+                        .map(|v| {
+                            let device = if v.local {
+                                "This device"
+                            } else {
+                                "Other device"
+                            };
+                            let status = if v.deck.deleted {
+                                "Deleted".into()
+                            } else {
+                                format!(
+                                    "{} main · {} side · {} games",
+                                    v.deck.count("MAIN"),
+                                    v.deck.count("CONSIDERING"),
+                                    v.deck.matches.len()
+                                )
+                            };
+                            row(
+                                format!("{} · {device}", v.deck.name),
+                                &format!("{} · {status}", v.time),
+                            )
+                        })
+                        .collect(),
+                );
+                show(a, "Compare versions", 27)
+            }
+            "choose" if dialog == 27 => {
+                let choice = self
+                    .dialogs
+                    .conflicts
+                    .get(i)
+                    .ok_or("Select a version first.")?;
+                let other = self
+                    .dialogs
+                    .conflicts
+                    .get(if i == 0 { 1 } else { 0 })
+                    .ok_or("Review the versions again.")?;
+                a.set_conflict_deltas(items(self.compare(&other.deck, &choice.deck)));
+                a.set_conflict_deleted(choice.deck.deleted);
+                self.selected = i;
+                show(a, &format!("{} · {}", choice.deck.name, choice.time), 28)
+            }
+            "choose" if dialog == 28 => {
+                let choice = self
+                    .dialogs
+                    .conflicts
+                    .get(self.selected)
+                    .ok_or("Review the versions again.")?;
+                let lib =
+                    self.db
+                        .resolve(&self.record().id, &choice.deck, &self.dialogs.conflicts)?;
+                self.dialogs.conflicts.clear();
+                a.set_dialog(0);
+                self.reload(a, lib);
+                a.set_message("Conflict resolved".into());
+            }
+            "catalog" => {
+                let v = catalog::raw(&self.db)?;
+                let official = v["catalogId"] == "gcg-api-en";
+                a.set_catalog_update(official && self.db.get("catalogUpdate", "false")? == "true");
+                a.set_catalog_official(official);
+                a.set_catalog_title(
+                    if official {
+                        "Official card list"
+                    } else {
+                        v["name"].as_str().unwrap_or("Card database")
+                    }
+                    .into(),
+                );
+                a.set_catalog_version(format!("Version {}", v["version"]).into());
+                let origin = self.db.get("catalogOrigin", "Included with app")?;
+                a.set_catalog_source(origin.into());
+                a.set_first(Default::default());
+                let installed = self
+                    .db
+                    .get("catalogInstalled", "")?
+                    .parse::<i64>()
+                    .ok()
+                    .and_then(chrono::DateTime::from_timestamp_millis)
+                    .map(|v| {
+                        v.with_timezone(&chrono::Local)
+                            .format("%b %d, %Y")
+                            .to_string()
+                    })
+                    .unwrap_or_else(|| "Included with app".into());
+                a.set_catalog_installed(installed.into());
+                let status = if a.get_catalog_update() {
+                    "Update available"
+                } else if self.db.get("catalogChecked", "0")? == "0" {
+                    "Not checked"
+                } else {
+                    "Up to date"
+                };
+                a.set_hint(status.into());
+                a.set_catalog_others(false);
+                show(a, "Card database", 21)
+            }
+            "download" => {
+                if self.panels.job.is_some() {
+                    return Err("Another task is running.".into());
+                }
+                let url = if i == 0 {
+                    String::new()
+                } else {
+                    a.get_first().trim().to_string()
+                };
+                if !url.is_empty() && !url.starts_with("https://") {
+                    return Err("Enter an HTTPS card list link.".into());
+                }
+                if self.panels.download.is_some() {
+                    return Err("Review the pending download first.".into());
+                }
+                if i == 0 && a.get_catalog_official() && !a.get_catalog_update() {
+                    let current = catalog::raw(&self.db)?["version"].as_u64().unwrap_or(0);
+                    self.check_catalog(a, current)?;
+                    a.set_hint("Checking…".into());
+                    a.set_dialog(21);
+                } else {
+                    self.work(a, move || {
+                        let v = catalog::fetch(&url)?;
+                        Ok(Work::Catalog(
+                            v,
+                            if url.is_empty() {
+                                "gcg-api".into()
+                            } else {
+                                "HTTPS link".into()
+                            },
+                        ))
+                    })?
+                }
+            }
+            "local" => {
+                if self.panels.job.is_some() {
+                    return Err("Another task is running.".into());
+                }
+                if let Some(s) = file()? {
+                    self.panels.catalog_origin = "Local file".into();
+                    self.catalog_preview(a, serde_json::from_str(&s).map_err(err)?)?
+                }
+            }
+            "sample-catalog" => {
+                if self.panels.job.is_some() {
+                    return Err("Another task is running.".into());
+                }
+                self.panels.catalog_origin = "Included sample".into();
+                self.catalog_preview(a, serde_json::from_str(catalog::SAMPLE).map_err(err)?)?;
+            }
+            "install-art" => {
+                let v = catalog::raw(&self.db)?;
+                let dir = self.art_dir.clone();
+                self.work(a, move || catalog::art(&v, &dir).map(Work::Artwork))?
+            }
+            "choose" if dialog == 25 => {
+                if let Some(v) = self.panels.preview.take()
+                    && i == 1
+                {
+                    catalog::install(&self.db, &v)?;
+                    self.db.set("catalogInstalled", &store::now().to_string())?;
+                    self.db.set("catalogOrigin", &self.panels.catalog_origin)?;
+                    self.db.set("catalogUpdate", "false")?;
+                    self.db.set("catalogChecked", "0")?;
+                    self.refresh_data(a)?;
+                }
+                self.native(a, "catalog", 0)?
+            }
+            "import" | "paste" => {
+                let pasting = cmd == "paste";
+                if !pasting {
+                    a.set_body(Default::default());
+                }
+                a.set_first(if pasting {
+                    a.get_draft_name()
+                } else {
+                    Default::default()
+                });
+                a.set_pasting_list(pasting);
+                a.set_import_summary("".into());
+                a.set_import_backup(false);
+                show(a, if pasting { "New deck" } else { "Import decks" }, 18);
+                if pasting && !a.get_body().is_empty() {
+                    self.native(a, "read-import", 0)?;
+                }
+            }
+            "file" => {
+                if let Some(s) = file()? {
+                    a.set_body(s.into());
+                    self.native(a, "read-import", 0)?;
+                }
+            }
+            "read-import" | "preview" => {
+                let body = a.get_body();
+                let name = a.get_first();
+                let (mut decks, backup) =
+                    match exchange::import_with_origin(&body, &self.catalog, name.trim()) {
+                        Ok(v) => v,
+                        Err(e) if cmd == "read-import" => {
+                            a.set_import_backup(false);
+                            a.set_import_summary(if body.trim().is_empty() {
+                                Default::default()
+                            } else {
+                                e.into()
+                            });
+                            return Ok(());
+                        }
+                        Err(e) => return Err(e),
+                    };
+                a.set_import_backup(backup);
+                if !backup {
+                    let deck = &mut decks[0];
+                    if !name.trim().is_empty() {
+                        deck.name = name.trim().into();
+                    }
+                    let folder = a.get_new_folder();
+                    let folder = folder.trim();
+                    if a.get_pasting_list() && !folder.is_empty() {
+                        deck.folder = Some(
+                            self.folder_list()
+                                .into_iter()
+                                .find(|f| f.eq_ignore_ascii_case(folder))
+                                .unwrap_or_else(|| folder.to_owned()),
+                        );
+                    }
+                }
+                let n: i32 = decks
+                    .iter()
+                    .flat_map(|d| &d.entries)
+                    .map(|e| e.quantity)
+                    .sum();
+                let unknown = decks
+                    .iter()
+                    .flat_map(|d| &d.entries)
+                    .filter(|e| self.catalog.card(&e.card_number).is_none())
+                    .count();
+                a.set_import_summary(
+                    if backup {
+                        format!("Lock On backup · {} decks", decks.len())
+                    } else if unknown > 0 {
+                        format!("{n} cards · {unknown} unknown")
+                    } else {
+                        format!("{n} cards")
+                    }
+                    .into(),
+                );
+                if cmd == "read-import" {
+                    return Ok(());
+                }
+                if a.get_pasting_list() && !backup {
+                    self.create(a, decks.remove(0))?;
+                    if unknown > 0 {
+                        a.set_message(format!("{unknown} unknown cards").into());
+                    }
+                    return Ok(());
+                }
+                self.panels.incoming = decks;
+                let mut rows = vec![
+                    row(
+                        format!(
+                            "{} {} · Originals will stay unchanged",
+                            self.panels.incoming.len(),
+                            if self.panels.incoming.len() == 1 {
+                                "deck"
+                            } else {
+                                "decks"
+                            }
+                        ),
+                        "Import copies",
+                    ),
+                    row("Return to the import form", "Back"),
+                ];
+                rows.extend(self.panels.incoming.iter().map(|d| {
+                    row(
+                        format!(
+                            "{}  ·  {} main  ·  {} side  ·  {} matches",
+                            d.name,
+                            d.count("MAIN"),
+                            d.count("CONSIDERING"),
+                            d.matches.len()
+                        ),
+                        "",
+                    )
+                }));
+                lines(a, rows);
+                show(a, "Review import", 29)
+            }
+            "choose" if dialog == 29 => {
+                if i == 0 {
+                    let key = self.db.import(&self.panels.incoming)?;
+                    self.panels.incoming.clear();
+                    self.reload(a, self.db.library()?);
+                    if a.get_import_backup() {
+                        a.set_dialog(0);
+                        a.set_message("Backup restored as copies".into());
+                    } else {
+                        self.open(a, &key);
+                    }
+                } else {
+                    show(a, "Import decks", 18)
+                }
+            }
+            "export" | "sort-export" | "list-export" | "text-export" | "image-preview" => {
+                if cmd == "export" {
+                    self.panels.order = 0;
+                    let name: String = self
+                        .deck()
+                        .name
+                        .chars()
+                        .filter(|c| c.is_alphanumeric() || " -_".contains(*c))
+                        .collect();
+                    a.set_export_file(
+                        if name.trim().is_empty() {
+                            "deck"
+                        } else {
+                            name.trim()
+                        }
+                        .into(),
+                    );
+                    a.set_export_title(self.deck().name.as_str().into());
+                }
+                if cmd == "sort-export" {
+                    self.panels.order = (i as i32).clamp(0, 4);
+                }
+                let order = self.panels.order;
+                a.set_order(order);
+                a.set_body(exchange::text(self.deck(), &self.catalog, order, false).into());
+                self.panels.poster = None;
+                a.set_export_picture(Image::default());
+                if cmd == "list-export" || cmd == "sort-export" && dialog == 30 {
+                    let mut rows = vec![];
+                    let mut previous = "";
+                    for e in exchange::sorted(self.deck(), &self.catalog, order) {
+                        let c = self.catalog.card(&e.card_number);
+                        let group = match e.section.as_str() {
+                            "CONSIDERING" => "Side deck",
+                            "RESOURCE" => "Resource deck",
+                            _ => match c.map(|v| v.kind.as_str()) {
+                                Some("UNIT") => "Units",
+                                Some("PILOT") => "Pilots",
+                                Some("COMMAND") => "Commands",
+                                Some("BASE") => "Bases",
+                                _ => "Other",
+                            },
+                        };
+                        let mut tile = if let Some(card) = c {
+                            let key = card
+                                .variants
+                                .iter()
+                                .find(|v| Some(&v.0) == e.printing_id.as_ref())
+                                .map(|v| &v.1)
+                                .or(card.art.as_ref());
+                            card.browser_tile(self.art(key, false))
+                        } else {
+                            Tile {
+                                id: e.card_number.as_str().into(),
+                                title: "Unknown card".into(),
+                                ..Default::default()
+                            }
+                        };
+                        tile.count = e.quantity;
+                        if group != previous {
+                            tile.tag = group.into();
+                            previous = group;
+                        }
+                        rows.push(tile)
+                    }
+                    a.set_export_cards(items(rows));
+                    show(a, "Export deck", 30)
+                } else if cmd == "image-preview" || cmd == "sort-export" && dialog == 51 {
+                    let deck = self.deck().clone();
+                    let db = self.db.clone();
+                    let dir = self.art_dir.clone();
+                    self.work(a, move || {
+                        let catalog = catalog::load(&db)?;
+                        exchange::poster(&deck, &catalog, order, &dir).map(Work::Poster)
+                    })?;
+                    a.set_export_busy(true);
+                    show(a, "Export deck", 51)
+                } else {
+                    show(a, "Export deck", 19)
+                }
+            }
+            "qr" | "save-qr" => {
+                let img = exchange::qr(&exchange::text(self.deck(), &self.catalog, 2, true), 900)?;
+                if cmd == "save-qr" {
+                    if let Some(dest) = rfd::FileDialog::new()
+                        .set_file_name(format!("{} QR.png", a.get_export_file()))
+                        .save_file()
+                    {
+                        img.save(dest).map_err(err)?;
+                    }
+                } else {
+                    bitmap(a, img);
+                    show(a, "QR code   ·   Main and resources", 20)
+                }
+            }
+            "copy-text" => {
+                arboard::Clipboard::new()
+                    .map_err(err)?
+                    .set_text(a.get_body().to_string())
+                    .map_err(err)?;
+                a.set_message("Copied deck".into());
+            }
+            "save-text" => save(
+                &format!("{}.txt", a.get_export_file()),
+                a.get_body().as_bytes(),
+                a,
+            )?,
+            "sheet" => save(
+                "registration.html",
+                exchange::sheet(self.deck(), &self.catalog, self.panels.order),
+                a,
+            )?,
+            "image" => {
+                if let Some(img) = self.panels.poster.as_ref()
+                    && let Some(dest) = rfd::FileDialog::new()
+                        .set_file_name(format!("{}.png", a.get_export_file()))
+                        .save_file()
+                {
+                    img.save_with_format(dest, image::ImageFormat::Png)
+                        .map_err(err)?;
+                    a.set_message("Saved deck image".into());
+                }
+            }
+            _ => return Err(format!("Unknown action {cmd}")),
+        }
+        Ok(())
+    }
+    fn confirm_offer(&mut self, a: &App, kind: &str) -> Result<()> {
+        self.panels.pending = kind.into();
+        let (_, name, _) = self
+            .panels
+            .devices
+            .get(self.panels.peer)
+            .ok_or("Device no longer available.")?;
+        let n = a.get_send_count();
+        let (title, question, confirm) = match kind {
+            "invite" => (
+                format!("Pair with {name}?"),
+                "Confirm the same number on both devices to allow syncing over Wi-Fi.".into(),
+                "Pair",
+            ),
+            "forget" => (
+                format!("Forget {name}?"),
+                "This device will need to pair again. Saved decks will stay on both devices."
+                    .into(),
+                "Forget",
+            ),
+            "share" => (
+                format!(
+                    "Send {} to {name}?",
+                    if n == 1 {
+                        "1 deck".into()
+                    } else {
+                        format!("{n} decks")
+                    }
+                ),
+                "Copies include notes, tags and covers. Folders and match history stay here."
+                    .into(),
+                "Send",
+            ),
+            "TAKE" => (
+                "Replace everything on this computer?".into(),
+                format!(
+                    "Your library, settings and card database will match {name}. Decks only on this computer will be removed."
+                ),
+                "Replace",
+            ),
+            "GIVE" => (
+                format!("Replace everything on {name}?"),
+                format!(
+                    "The library, settings and card database on {name} will match this computer. Decks only on {name} will be removed."
+                ),
+                "Replace",
+            ),
+            _ => return Err("Unknown device action".into()),
+        };
+        a.set_sync_detail(question.into());
+        a.set_sync_confirm(confirm.into());
+        show(a, &title, 23);
+        Ok(())
+    }
+    fn submit_offer(&mut self, a: &App) -> Result<()> {
+        let (id, _, paired) = self
+            .panels
+            .devices
+            .get(self.panels.peer)
+            .ok_or("Device no longer available.")?;
+        let kind = self.panels.pending.as_str();
+        let s = self.sync.as_ref().ok_or("Sync unavailable.")?;
+        if *paired && !self.db.peers()?.iter().any(|p| p.0 == *id) {
+            return Err("This device needs to pair again.".into());
+        }
+        if kind == "forget" {
+            s.cancel(id);
+            self.db.forget(id)?;
+        } else {
+            let decks = if kind == "share" {
+                self.lib
+                    .decks
+                    .iter()
+                    .filter(|r| self.panels.sending.contains(&r.id))
+                    .map(|r| r.deck.clone())
+                    .collect::<Vec<_>>()
+            } else {
+                vec![]
+            };
+            s.offer(id, kind, &decks)?;
+        }
+        a.set_dialog(0);
+        if a.get_screen() != 4 {
+            self.navigate(a, 4);
+        }
+        self.sync_panel(a)?;
+        Ok(())
+    }
+}

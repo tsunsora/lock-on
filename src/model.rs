@@ -1,0 +1,632 @@
+use memchr::memmem::Finder;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeSet, HashMap},
+    fs,
+    path::Path,
+    sync::OnceLock,
+    time::Instant,
+};
+
+#[derive(Deserialize)]
+pub struct Catalog {
+    pub cards: Vec<Card>,
+    #[serde(skip)]
+    pub(super) by_id: HashMap<String, usize>,
+    #[serde(skip)]
+    search_index: OnceLock<SearchIndex>,
+    #[serde(skip)]
+    filter_options: [OnceLock<FilterOptions>; 2],
+    #[serde(skip)]
+    pub by_release: Vec<usize>,
+    #[serde(default)]
+    pub rulesets: Option<Vec<serde_json::Value>>,
+    #[serde(default)]
+    printings: Vec<Printing>,
+    #[serde(skip)]
+    pub printing_labels: HashMap<String, String>,
+    #[serde(default)]
+    pub rules: crate::rules::Rules,
+    #[serde(default)]
+    pub theme: String,
+    #[serde(default)]
+    pub start: String,
+    #[serde(default)]
+    pub black: bool,
+    #[serde(default)]
+    pub art: bool,
+    #[serde(skip)]
+    pub system_light: bool,
+    #[serde(skip)]
+    pub colors: crate::CatalogColors,
+    #[serde(skip)]
+    pub scale: f32,
+    #[serde(skip)]
+    pub auto_colors: bool,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Printing {
+    card_number: String,
+    printing_id: String,
+    #[serde(default)]
+    label: String,
+    artwork_url: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Card {
+    pub card_number: String,
+    pub name: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default)]
+    pub colors: Vec<String>,
+    pub ap: Option<i32>,
+    pub hp: Option<i32>,
+    pub link: Option<String>,
+    pub corrected_text: Option<String>,
+    #[serde(default)]
+    pub set_code: String,
+    #[serde(default)]
+    pub rarity: String,
+    #[serde(skip)]
+    pub variants: Vec<(String, String)>,
+    pub level: Option<i32>,
+    pub cost: Option<i32>,
+    #[serde(default)]
+    pub traits: Vec<String>,
+    #[serde(default)]
+    pub zones: Vec<String>,
+    #[serde(default)]
+    pub text: String,
+    #[serde(skip)]
+    pub art: Option<String>,
+}
+
+// Option lists depend on the catalog and the editor's playable-card restriction,
+// never on the current query, the selected filters or the deck's quantities.
+pub struct FilterOptions {
+    pub kinds: Vec<String>,
+    pub sets: Vec<String>,
+    pub rarities: Vec<String>,
+    pub stats: [Vec<String>; 4],
+}
+
+impl Catalog {
+    pub fn filter_options(&self, editing: bool) -> &FilterOptions {
+        self.filter_options[usize::from(editing)].get_or_init(|| {
+            let mut kinds = BTreeSet::new();
+            let mut sets = BTreeSet::new();
+            let mut rarities = BTreeSet::new();
+            let mut stats: [BTreeSet<i32>; 4] = Default::default();
+            for card in &self.cards {
+                if editing && (!card.playable() || card.kind == "RESOURCE") {
+                    continue;
+                }
+                kinds.insert(card.kind.as_str());
+                if !card.set_code.is_empty() {
+                    sets.insert(card.set_code.as_str());
+                }
+                if !card.rarity.is_empty() {
+                    rarities.insert(card.rarity.as_str());
+                }
+                for (values, stat) in stats
+                    .iter_mut()
+                    .zip([card.level, card.cost, card.ap, card.hp])
+                {
+                    values.extend(stat);
+                }
+            }
+            let mut sets: Vec<_> = sets.into_iter().map(str::to_owned).collect();
+            sets.sort_by_key(|s| crate::release_rank(s, true));
+            let stats = stats.map(|values| match (values.first(), values.last()) {
+                (Some(&first), Some(&last)) if last.saturating_sub(first) < 32 => {
+                    (first..=last).map(|n| n.to_string()).collect()
+                }
+                _ => values.into_iter().map(|n| n.to_string()).collect(),
+            });
+            FilterOptions {
+                kinds: kinds.into_iter().map(str::to_owned).collect(),
+                sets,
+                rarities: rarities.into_iter().map(str::to_owned).collect(),
+                stats,
+            }
+        })
+    }
+    pub fn read(file: &Path) -> Result<Self, Box<dyn std::error::Error>> {
+        let mut catalog: Self = serde_json::from_slice(&fs::read(file)?)?;
+        catalog.prepare();
+        Ok(catalog)
+    }
+    pub fn prepare(&mut self) {
+        self.search_index.take();
+        self.filter_options = Default::default();
+        self.by_id = self
+            .cards
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (c.card_number.clone(), i))
+            .collect();
+        self.by_release = (0..self.cards.len()).collect();
+        self.by_release.sort_by_cached_key(|&i| {
+            let n = &self.cards[i].card_number;
+            (crate::release_rank(n, false), n)
+        });
+        // Rebuilding the search indexes must not discard previously indexed printings.
+        if self.printings.is_empty() {
+            return;
+        }
+        self.printing_labels.clear();
+        let mut urls = HashMap::<String, Vec<(String, String)>>::new();
+        for p in std::mem::take(&mut self.printings) {
+            if let Some(url) = p.artwork_url {
+                self.printing_labels.insert(p.printing_id.clone(), p.label);
+                urls.entry(p.card_number).or_default().push((
+                    p.printing_id,
+                    format!("{:x}", Sha256::digest(url.as_bytes())),
+                ));
+            }
+        }
+        for c in &mut self.cards {
+            c.variants = urls.remove(&c.card_number).unwrap_or_default();
+            c.variants.sort_by(|(left, _), (right, _)| {
+                (left != &c.card_number, left).cmp(&(right != &c.card_number, right))
+            });
+            c.art = c.variants.first().map(|(_, url)| url.clone());
+        }
+    }
+    pub fn card(&self, id: &str) -> Option<&Card> {
+        if self.by_id.is_empty() {
+            return self.cards.iter().find(|c| c.card_number == id);
+        }
+        self.by_id.get(id).map(|&i| &self.cards[i])
+    }
+    pub fn search(&self, text: &str, color: &str, kind: &str) -> Vec<&Card> {
+        let needle = fold(text.trim());
+        let accepts = |card: &Card| {
+            (kind == "*" || card.kind == kind)
+                && (color == "*" || card.colors.iter().any(|c| c == color))
+        };
+        if needle.is_empty() {
+            return self.cards.iter().filter(|card| accepts(card)).collect();
+        }
+        let compact: String = needle.chars().filter(|c| c.is_alphanumeric()).collect();
+        let finder = Finder::new(needle.as_bytes());
+        let use_compact = compact.chars().nth(1).is_some();
+        let index = self
+            .search_index
+            .get_or_init(|| SearchIndex::new(&self.cards));
+        let mut hits = Vec::new();
+        for (block, masks) in index.blocks.iter().enumerate() {
+            // Every real match contains these pairs once punctuation is removed.
+            // Hash collisions can add candidates, never remove valid hits.
+            let mut mask = u64::MAX;
+            for pair in compact.as_bytes().windows(2) {
+                mask &= masks[pair_slot(pair)];
+                if mask == 0 {
+                    break;
+                }
+            }
+            if block + 1 == index.blocks.len() {
+                mask &= u64::MAX >> (index.blocks.len() * 64 - self.cards.len());
+            }
+            while mask != 0 {
+                let pos = block * 64 + mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+                let card = &self.cards[pos];
+                if !accepts(card) {
+                    continue;
+                }
+                let idx = &index.text[pos];
+                if finder.find(idx.all.as_bytes()).is_some()
+                    || (use_compact
+                        && idx
+                            .starts
+                            .iter()
+                            .any(|&i| idx.joined[i..].starts_with(&compact)))
+                {
+                    hits.push(card)
+                }
+            }
+        }
+        hits
+    }
+}
+
+fn pair_slot(pair: &[u8]) -> usize {
+    (pair[0] as usize * 37 + pair[1] as usize) % 1024
+}
+struct SearchIndex {
+    text: Vec<SearchText>,
+    blocks: Vec<[u64; 1024]>,
+}
+impl SearchIndex {
+    fn new(cards: &[Card]) -> Self {
+        let mut blocks = vec![[0; 1024]; cards.len().div_ceil(64)];
+        let text = cards
+            .iter()
+            .enumerate()
+            .map(|(i, card)| {
+                let index = SearchText::new(card);
+                let chars: String = index.all.chars().filter(|c| c.is_alphanumeric()).collect();
+                for pair in chars.as_bytes().windows(2) {
+                    blocks[i / 64][pair_slot(pair)] |= 1u64 << (i % 64);
+                }
+                index
+            })
+            .collect();
+        Self { text, blocks }
+    }
+}
+
+pub(crate) fn fold(s: &str) -> String {
+    if s.is_ascii() {
+        return s.to_ascii_lowercase();
+    }
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars().flat_map(char::to_lowercase) {
+        match c {
+            'ä' | 'á' | 'à' | 'â' | 'ã' | 'å' | 'ā' | 'ă' | 'ą' => out.push('a'),
+            'æ' => out.push_str("ae"),
+            'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => out.push('c'),
+            'ð' | 'ď' | 'đ' => out.push('d'),
+            'ê' | 'ë' | 'é' | 'è' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => out.push('e'),
+            'ĝ' | 'ğ' | 'ġ' | 'ģ' => out.push('g'),
+            'ĥ' | 'ħ' => out.push('h'),
+            'ì' | 'í' | 'î' | 'ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' => out.push('i'),
+            'ĵ' => out.push('j'),
+            'ķ' => out.push('k'),
+            'ĺ' | 'ļ' | 'ľ' | 'ŀ' | 'ł' => out.push('l'),
+            'ñ' | 'ń' | 'ņ' | 'ň' => out.push('n'),
+            'ö' | 'ô' | 'ò' | 'ó' | 'ō' | 'ø' | 'õ' | 'ŏ' | 'ő' => out.push('o'),
+            'œ' => out.push_str("oe"),
+            'ŕ' | 'ŗ' | 'ř' => out.push('r'),
+            'ś' | 'ŝ' | 'ş' | 'š' => out.push('s'),
+            'ß' => out.push_str("ss"),
+            'ţ' | 'ť' | 'ŧ' => out.push('t'),
+            'þ' => out.push_str("th"),
+            'ü' | 'ū' | 'ú' | 'ù' | 'û' | 'ũ' | 'ŭ' | 'ů' | 'ű' | 'ų' => out.push('u'),
+            'ŵ' => out.push('w'),
+            'ý' | 'ÿ' | 'ŷ' => out.push('y'),
+            'ź' | 'ż' | 'ž' => out.push('z'),
+            'ξ' => out.push_str("xi"),
+            'ν' => out.push_str("nu"),
+            '∀' => out.push_str("turn a"),
+            'ⅰ'..='ⅻ' => out.push_str(
+                [
+                    "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii",
+                ][c as usize - 'ⅰ' as usize],
+            ),
+            '’' | '‘' | 'ʼ' => out.push('\''),
+            '“' | '”' => out.push('"'),
+            '‐' | '‑' | '–' | '—' => out.push('-'),
+            '\u{200b}'..='\u{200d}' | '\u{ad}' | '\u{feff}' | '\u{0300}'..='\u{036f}' => (),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+struct SearchText {
+    all: String,
+    joined: String,
+    starts: Vec<usize>,
+}
+impl SearchText {
+    fn new(card: &Card) -> Self {
+        let fields = [
+            fold(&card.name),
+            fold(&card.card_number),
+            fold(&card.traits.join(" ")),
+        ];
+        let all = format!("{}\n{}", fields.join("\n"), fold(card.display()));
+        let mut joined = String::new();
+        let mut starts = Vec::new();
+        for f in fields {
+            let mut boundary = true;
+            for c in f.chars() {
+                if c.is_alphanumeric() {
+                    if boundary {
+                        starts.push(joined.len())
+                    }
+                    joined.push(c);
+                    boundary = false;
+                } else {
+                    boundary = c != '\''
+                }
+            }
+            joined.push('\n');
+        }
+        Self {
+            all,
+            joined,
+            starts,
+        }
+    }
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(default)]
+pub struct Deck {
+    pub deleted: bool,
+    pub name: String,
+    pub notes: String,
+    pub tags: Vec<String>,
+    pub folder: Option<String>,
+    pub matches: Vec<Game>,
+    pub entries: Vec<Entry>,
+    #[serde(flatten)]
+    pub other: HashMap<String, serde_json::Value>,
+    pub cover_card: Option<String>,
+}
+#[derive(Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+#[serde(default)]
+pub struct Game {
+    pub id: String,
+    pub played_at: i64,
+    pub result: String,
+    pub opponent: String,
+    pub went_first: Option<bool>,
+    pub notes: String,
+}
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    pub printing_id: Option<String>,
+    pub card_number: String,
+    pub quantity: i32,
+    #[serde(default = "main_section")]
+    pub section: String,
+}
+fn main_section() -> String {
+    "MAIN".into()
+}
+impl Deck {
+    pub fn count(&self, section: &str) -> i32 {
+        self.entries
+            .iter()
+            .filter(|e| e.section == section)
+            .map(|e| e.quantity)
+            .sum()
+    }
+    pub fn copies(&self, id: &str, section: &str) -> i32 {
+        self.entries
+            .iter()
+            .filter(|e| e.card_number == id && e.section == section)
+            .map(|e| e.quantity)
+            .sum()
+    }
+    pub fn adjust(&mut self, card: &Card, section: &str, delta: i32, limit: i32) {
+        if !card.playable() && delta > 0 {
+            return;
+        }
+        let id = &card.card_number;
+        let old = self.copies(id, section);
+        let next = (old + delta).clamp(0, limit.max(old));
+        if next == old {
+            return;
+        }
+        if next == 0 {
+            self.entries
+                .retain(|e| e.card_number != *id || e.section != section);
+        } else if let Some(e) = self
+            .entries
+            .iter_mut()
+            .find(|e| e.card_number == *id && e.section == section)
+        {
+            e.quantity = next;
+        } else {
+            self.entries.push(Entry {
+                card_number: id.clone(),
+                quantity: next,
+                section: section.into(),
+                printing_id: None,
+            });
+        }
+    }
+}
+impl Card {
+    pub fn playable(&self) -> bool {
+        matches!(
+            self.kind.as_str(),
+            "UNIT" | "PILOT" | "COMMAND" | "BASE" | "RESOURCE"
+        )
+    }
+    pub fn section(&self, side: bool) -> &'static str {
+        if side {
+            "CONSIDERING"
+        } else if self.kind == "RESOURCE" {
+            "RESOURCE"
+        } else {
+            "MAIN"
+        }
+    }
+    pub fn display(&self) -> &str {
+        self.corrected_text.as_deref().unwrap_or(&self.text)
+    }
+}
+
+pub fn benchmark(catalog: &Catalog, base: &Path) -> std::io::Result<()> {
+    let cases: Vec<_> = include_str!("../fixtures/queries.txt").lines().collect();
+    let run = |line: &str| {
+        let mut fields = line.split('|');
+        catalog.search(
+            fields.next().unwrap(),
+            fields.next().unwrap(),
+            fields.next().unwrap(),
+        )
+    };
+    let ids = cases
+        .iter()
+        .map(|line| {
+            run(line)
+                .iter()
+                .map(|c| c.card_number.as_str())
+                .collect::<Vec<_>>()
+                .join(",")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(base.join("rust-matches.txt"), &ids)?;
+    if base.join("kotlin-matches.txt").exists()
+        && ids != fs::read_to_string(base.join("kotlin-matches.txt"))?
+    {
+        return Err(std::io::Error::other("Search results diverged"));
+    }
+    let batch = |rounds: usize| {
+        let mut n = 0;
+        for _ in 0..rounds {
+            for case in &cases {
+                let hits = run(std::hint::black_box(case));
+                n += hits.len() + hits.last().map_or(0, |c| c.card_number.len());
+            }
+        }
+        std::hint::black_box(n)
+    };
+    batch(100);
+    let mut samples = vec![];
+    for _ in 0..31 {
+        let start = Instant::now();
+        batch(20);
+        samples.push((start.elapsed().as_secs_f64() * 1e6 / (20 * cases.len()) as f64).to_string());
+    }
+    fs::write(base.join("rust-us.txt"), samples.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn data() -> Catalog {
+        serde_json::from_str(include_str!("../assets/sample-catalog.json")).unwrap()
+    }
+    #[test]
+    fn folding() {
+        assert_eq!(fold("Üso ∀ Zaku Ⅱ ν"), "uso turn a zaku ii nu");
+        assert_eq!(
+            fold("“Ægir” Straße Łódź Œil Þór"),
+            "\"aegir\" strasse lodz oeil thor"
+        );
+    }
+    #[test]
+    fn search_uses_displayed_effect_and_rebuilds_indexes() {
+        let mut cat = data();
+        cat.cards.truncate(1);
+        cat.cards[0].text = "Superseded effect".into();
+        assert_eq!(cat.search("superseded", "*", "*").len(), 1);
+        cat.cards[0].corrected_text = Some("Deal “finál” damage".into());
+        cat.prepare();
+        assert!(cat.search("superseded", "*", "*").is_empty());
+        assert_eq!(cat.search("deal \"final\" damage", "*", "*").len(), 1);
+    }
+    #[test]
+    fn cached_filter_options_follow_the_catalog_and_editing_mode() {
+        let mut cat = data();
+        cat.cards.truncate(2);
+        cat.cards[0].kind = "UNIT".into();
+        cat.cards[0].cost = Some(1);
+        cat.cards[1].kind = "RESOURCE".into();
+        cat.cards[1].cost = Some(3);
+        assert_eq!(cat.filter_options(false).stats[1], ["1", "2", "3"]);
+        assert_eq!(cat.filter_options(true).stats[1], ["1"]);
+        assert_eq!(cat.filter_options(true).kinds, ["UNIT"]);
+        cat.cards[0].cost = Some(5);
+        cat.prepare();
+        assert_eq!(cat.filter_options(true).stats[1], ["5"]);
+        assert_eq!(cat.filter_options(false).stats[1], ["3", "4", "5"]);
+    }
+    #[test]
+    fn repeated_prepare_retains_printing_ids_and_artwork() {
+        let mut cat = data();
+        cat.printings = vec![Printing {
+            card_number: cat.cards[0].card_number.clone(),
+            printing_id: "alternate".into(),
+            label: "Alt".into(),
+            artwork_url: Some("test-art".into()),
+        }];
+        cat.prepare();
+        let key = cat.cards[0].art.clone().unwrap();
+        cat.prepare();
+        assert_eq!(cat.cards[0].art.as_ref(), Some(&key));
+        assert_eq!(cat.cards[0].variants, [("alternate".to_string(), key)]);
+        assert_eq!(cat.printing_labels["alternate"], "Alt");
+    }
+    #[test]
+    fn search() {
+        let data = data();
+        assert_eq!(
+            data.search("smp001", "BLUE", "UNIT")[0].name,
+            "Lancer Frame"
+        );
+        assert!(data.search("smp001", "RED", "*").is_empty());
+        assert!(!data.search("draw 1", "*", "UNIT").is_empty());
+    }
+    #[test]
+    fn prefilter_matches_linear_scan() {
+        let mut data = data();
+        let first = serde_json::from_str::<Catalog>(crate::catalog::SAMPLE)
+            .unwrap()
+            .cards
+            .remove(0);
+        for i in 0..130 {
+            let mut card = serde_json::from_str::<Catalog>(crate::catalog::SAMPLE)
+                .unwrap()
+                .cards
+                .remove(0);
+            card.name = format!("Üso-ν Mark Ⅱ / ユニコーン {i}");
+            card.card_number = format!("TEST-{i:03}");
+            data.cards.push(card);
+        }
+        data.cards.push(first);
+        for query in [
+            "",
+            "ν",
+            "Usonu",
+            "nu mark ii",
+            "ユニ",
+            "test129",
+            "esT-065",
+            "Lancer",
+            "-",
+            "draw 1",
+            "⭐",
+        ] {
+            let needle = fold(query);
+            let compact: String = needle.chars().filter(|c| c.is_alphanumeric()).collect();
+            let expected: Vec<_> = data
+                .cards
+                .iter()
+                .filter(|c| {
+                    let t = SearchText::new(c);
+                    t.all.contains(&needle)
+                        || (compact.chars().count() > 1
+                            && t.starts
+                                .iter()
+                                .any(|&i| t.joined[i..].starts_with(&compact)))
+                })
+                .map(|c| &c.card_number)
+                .collect();
+            let actual: Vec<_> = data
+                .search(query, "*", "*")
+                .into_iter()
+                .map(|c| &c.card_number)
+                .collect();
+            assert_eq!(actual, expected, "{query}");
+        }
+    }
+    #[test]
+    fn copies() {
+        let data = data();
+        let mut d = Deck::default();
+        let c = &data.cards[0];
+        d.adjust(c, "MAIN", 8, 4);
+        d.adjust(c, "CONSIDERING", 3, 99);
+        assert_eq!(d.copies("SMP-001", "MAIN"), 4);
+        d.adjust(c, "MAIN", -6, 4);
+        assert_eq!(d.count("MAIN"), 0);
+        assert_eq!(d.count("CONSIDERING"), 3);
+    }
+}

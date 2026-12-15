@@ -1,0 +1,20 @@
+g|*|*
+gu|*|*
+gun|*|*
+gundam|*|*
+gd01001|*|*
+zaku ii|*|*
+mk-ii|*|*
+turn a|*|*
+uso|*|*
+ν|*|*
+repair|*|*
+draw 1|*|*
+blocker|*|*
+aerial|*|UNIT
+|BLUE|*
+|GREEN|UNIT
+|*|PILOT
+|RED|COMMAND
+gundam|WHITE|UNIT
+nonsensezz|*|*
