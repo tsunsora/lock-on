@@ -221,26 +221,40 @@ final class SyncTools {
         final LinkedHashSet<String> chosen=new LinkedHashSet<>();
         JSONArray rows;
         String status="Looking for nearby computers…";
-        boolean loading;
+        boolean loading,loadFailed;
+
+        final SettingsPanel.Segments tabs;
 
         Screen() {
-            root.setPadding(a.dp(16),a.dp(8),a.dp(16),0);
-            TextView header=a.heading("Sync",24);
-            header.setMinHeight(a.dp(44));
-            root.addView(header,-1,-2);
-            EditorPages.add(root,EditorPages.tabs(a,new String[]{"Devices","Send decks"},
-                new String[]{"sync","send"},sending?1:0,index->{
-                    sending=index==1;
-                    redraw();
-                    scroll.scrollTo(0,0);
-                    a.arrive(scroll,sending?12:-12);
-                }),8);
-            scroll.setScrollBarSize(a.dp(2));
-            scroll.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_INSET);
-            content.setPadding(0,a.dp(14),a.dp(4),a.dp(20));
-            scroll.addView(content,-1,-2);
-            root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+            int inset=Math.max(0,(a.getResources().getDisplayMetrics().widthPixels-a.dp(760))/2);
+            root.setPadding(inset,0,inset,0);
+            LinearLayout header=a.box(false);
+            header.setPadding(a.dp(16),a.dp(8),a.dp(12),a.dp(4));
+            TextView title=a.heading("Sync",26);
+            title.setMinHeight(a.dp(44));
+            if(Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);
+            header.addView(title,a.flex());
+            header.addView(a.iconButton("info","Troubleshoot",v->a.show("Troubleshoot",
+                "Some guest networks block connections between devices. Check the computer’s private network firewall settings. You can also enter its address from Devices.")),
+                a.dp(44),a.dp(44));
+            root.addView(header,a.F,a.W);
+            tabs=new SettingsPanel.Segments(a,"Sync",new String[]{"Devices","Send decks"},
+                ()->sending?1:0,index->selectTab(index==1),true);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.F,a.W);
+            lp.setMargins(a.dp(16),a.dp(4),a.dp(16),a.dp(4));
+            root.addView(tabs,lp);
+            scroll.setScrollBarSize(a.dp(3));
+            scroll.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_OVERLAY);
+            content.setPadding(a.dp(16),a.dp(10),a.dp(16),a.dp(28));
+            scroll.addView(content,a.F,a.W);
+            root.addView(scroll,new LinearLayout.LayoutParams(a.F,0,1));
             root.addOnAttachStateChangeListener(this);
+        }
+        void selectTab(boolean send){
+            sending=send;
+            redraw();
+            scroll.scrollTo(0,0);
+            a.arrive(scroll,sending?8:-8);
         }
         @Override public void onViewAttachedToWindow(View v) {
             if(current!=null&&current!=this)stopDiscovery();
@@ -261,50 +275,70 @@ final class SyncTools {
             redraw();
             if(nsd!=null)discover(this);
         }
+        ImageView badge(String symbol,int surface){
+            ImageView icon=new ImageView(a);
+            icon.setImageDrawable(a.icon(symbol,a.MINT));
+            icon.setBackground(a.pill(surface,24));
+            int p=a.dp(9);
+            icon.setPadding(p,p,p,p);
+            return icon;
+        }
         LinearLayout deviceRow(String symbol,String name,String detail,String action,Runnable tap){
+            boolean local=symbol.equals("phone");
             LinearLayout row=a.box(false),copy=EditorPages.column(a);
-            row.setPadding(a.dp(12),a.dp(10),a.dp(12),a.dp(10));
-            row.setMinimumHeight(a.dp(64));
-            row.setBackground(a.pill(a.PANEL,12));
-            ImageView icon=new ImageView(a);icon.setImageDrawable(a.icon(symbol,a.MINT));
-            row.addView(icon,a.dp(24),a.dp(24));
+            row.setPadding(a.dp(14),a.dp(13),a.dp(16),a.dp(13));
+            row.setMinimumHeight(a.dp(68));
+            row.setBackground(a.pill(a.PANEL,16));
+            row.addView(badge(symbol,a.BLUE),a.dp(40),a.dp(40));
             copy.setPadding(a.dp(12),0,a.dp(8),0);
-            EditorPages.add(copy,a.text(name,15,a.INK,true),0);
-            if(!detail.isEmpty())EditorPages.add(copy,a.text(detail,13,a.SUB,false),3);
+            if(local)EditorPages.add(copy,a.text(detail,13,a.SUB,false),0);
+            EditorPages.add(copy,a.text(name,15,a.INK,true),3);
+            if(!local&&!detail.isEmpty())EditorPages.add(copy,a.text(detail,13,a.SUB,false),3);
             row.addView(copy,a.flex());
             TextView link=a.text(action,14,a.MINT,true);
-            if(action.isEmpty())link.setCompoundDrawablesRelative(null,null,a.inlineIcon("chev",a.SUB),null);
+            link.setMaxWidth((a.getResources().getDisplayMetrics().widthPixels-a.dp(100))/2);
+            if(action.isEmpty())link.setCompoundDrawablesRelative(null,null,a.inlineIcon(local?"edit":"chev",local?a.MINT:a.SUB),null);
             row.addView(link);
+            row.setContentDescription(name+", "+detail+", "+(local?"Rename":action.isEmpty()?"Manage":action));
             row.setFocusable(true);
-            row.setOnClickListener(v->tap.run());a.interactive(row,12);
+            row.setOnClickListener(v->tap.run());a.interactive(row,16);
             return row;
+        }
+        void section(LinearLayout parent,String text){
+            TextView title=a.heading(text,17);
+            if(Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);
+            EditorPages.add(parent,title,20);
         }
         void redraw() {
             if(current!=this)return;
+            tabs.refresh();
             content.removeAllViews();
             if(device==null||device.isEmpty()){
-                EditorPages.add(content,a.text("Starting Sync…",14,a.SUB,false),0);
+                TextView busy=a.text("Starting Sync…",14,a.SUB,false);
+                busy.setGravity(Gravity.CENTER);busy.setMinHeight(a.dp(72));
+                EditorPages.add(content,busy,0);
                 return;
             }
-            if(sending)sendPanel();
-            else EditorPages.add(content,deviceRow("phone",phone,"This device · Local Wi-Fi","",()->rename(a)),0);
+            if(sending){
+                sendPanel();
+                if(rows==null||rows.length()==0)return;
+            }else EditorPages.add(content,deviceRow("phone",phone,"This device","",()->rename(a)),0);
             List<JSONObject> paired=peers();
             if(!paired.isEmpty()){
-                EditorPages.add(content,EditorPages.title(a,"Paired devices  ·  "+paired.size()),14);
+                section(content,"Paired devices");
                 for(JSONObject p:paired) {
                     EditorPages.add(content,deviceRow("desktop",p.optString("name"),p.optString("host"),
                         sending?"Send":"",()->{
                             if(!sending)paired(p);
                             else if(chosen.isEmpty())chooseDecks(p);
                             else sendChosen(p);
-                        }),6);
+                        }),8);
                 }
             }
-            EditorPages.add(content,nearby,14);
+            EditorPages.add(content,nearby,20);
             updateNearby();
             if(!sending){
-                TextView scan=a.primary("Scan QR code",v->scan());
-                EditorPages.add(content,scan,14);
+                EditorPages.add(content,a.primary("Scan QR code",v->scan()),16);
                 EditorPages.add(content,a.button("Enter address or pairing link",v->manual("")),8);
             }
         }
@@ -314,30 +348,37 @@ final class SyncTools {
         }
         void sendPanel(){
             if(rows==null&&!loading){
-                loading=true;
+                loading=true;loadFailed=false;
                 a.query("library","",0,library->{
                     rows=library.optJSONArray("rows");
                     loading=false;
                     if(current==this&&sending)redraw();
                 },message->{
                     loading=false;
-                    rows=new JSONArray();
+                    rows=new JSONArray();loadFailed=true;
                     if(current==this&&sending){redraw();a.notice(message);}
                 });
             }
-            LinearLayout panel=EditorPages.tile(a);
-            String title=chosen.isEmpty()?"Choose decks":chosen.size()==1?"1 deck selected":chosen.size()+" decks selected";
-            EditorPages.add(panel,a.heading(title,17),0);
-            EditorPages.add(panel,a.text("Share copies with cards, notes and tags. Folders and match logs stay here.",14,a.SUB,false),6);
-            TextView choose=a.button(chosen.isEmpty()?"Choose decks":"Change selection",v->chooseDecks(null));
-            choose.setBackground(a.pill(a.BLUE,10));
-            choose.setEnabled(rows!=null&&rows.length()>0);
-            if(!choose.isEnabled()){
-                choose.setText(rows==null?"Loading decks…":"No saved decks");
-                choose.setTextColor(a.SUB);
+            if(loadFailed){
+                section(content,"Couldn’t load your decks");
+                EditorPages.add(content,a.button("Try again",v->{rows=null;redraw();}),12);
+                return;
             }
-            EditorPages.add(panel,choose,12);
-            EditorPages.add(content,panel,0);
+            boolean empty=rows!=null&&rows.length()==0;
+            String title=empty?"No saved decks":chosen.isEmpty()?"Send a copy":
+                chosen.size()==1?"1 deck selected":chosen.size()+" decks selected";
+            section(content,title);
+            String message=empty?"Create or import a deck in Decks to send it to your computer.":
+                "Copies include cards, notes and tags. Folders and match logs stay on this device.";
+            EditorPages.add(content,a.text(message,14,a.SUB,false),6);
+            if(empty)return;
+            if(rows==null){
+                EditorPages.add(content,a.text("Loading decks…",14,a.SUB,false),12);
+            }else{
+                TextView choose=chosen.isEmpty()?a.primary("Choose decks",v->chooseDecks(null)):
+                    a.button("Change selection",v->chooseDecks(null));
+                EditorPages.add(content,choose,12);
+            }
         }
         void chooseDecks(JSONObject peer){
             if(rows==null||rows.length()==0){a.notice("Create a deck first.");return;}
@@ -452,17 +493,35 @@ final class SyncTools {
                 if(known==null||!known.optString("host").equals(info.getHost().getHostAddress())
                         ||known.optInt("port")!=info.getPort()||!known.optString("pin").equals(attr(info,"fp")))visible.add(info);
             }
-            String label=paired.isEmpty()?"Available to pair":"Nearby";
-            EditorPages.add(nearby,EditorPages.title(a,label+"  ·  "+visible.size()),0);
             if(visible.isEmpty()){
-                LinearLayout empty=EditorPages.tile(a);
-                EditorPages.add(empty,a.text(status,14,a.INK,true),0);
-                EditorPages.add(empty,a.text("Open Lock On on your computer and connect both devices to the same Wi-Fi.",14,a.SUB,false),6);
-                TextView help=a.button("Troubleshoot",v->a.show("Troubleshoot",
-                    "Some guest networks block connections between devices. Check the computer’s private network firewall settings. You can also enter its address from Devices."));
-                help.setBackground(null);EditorPages.add(empty,help,4);
-                EditorPages.add(nearby,empty,6);
-            }else for(NsdServiceInfo info:visible){
+                boolean first=paired.isEmpty();
+                if(first){
+                    LinearLayout illustration=a.box(false);
+                    illustration.setGravity(Gravity.CENTER);
+                    illustration.setPadding(0,a.dp(6),0,a.dp(6));
+                    illustration.addView(badge("phone",a.BLUE),a.dp(46),a.dp(46));
+                    ImageView wifi=new ImageView(a);
+                    wifi.setImageDrawable(a.icon("wifi",a.SUB));
+                    illustration.addView(wifi,a.dp(52),a.dp(20));
+                    illustration.addView(badge("desktop",a.BLUE),a.dp(46),a.dp(46));
+                    EditorPages.add(nearby,illustration,0);
+                    TextView title=a.heading("Connect a computer",18);
+                    title.setGravity(Gravity.CENTER);
+                    EditorPages.add(nearby,title,10);
+                    TextView hint=a.text(sending?"Pair your computer in Devices, then send your selected decks.":
+                        "Open Lock On on your computer and connect both devices to the same Wi-Fi.",14,a.SUB,false);
+                    hint.setGravity(Gravity.CENTER);
+                    hint.setPadding(a.dp(10),0,a.dp(10),0);
+                    EditorPages.add(nearby,hint,6);
+                }
+                TextView state=a.text(status,14,first?a.MINT:a.SUB,false);
+                state.setGravity(Gravity.CENTER);
+                state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+                EditorPages.add(nearby,state,14);
+                return;
+            }
+            section(nearby,paired.isEmpty()?"Available to pair":"Nearby");
+            for(NsdServiceInfo info:visible){
                 JSONObject known=paired.get(attr(info,"id"));
                 boolean reconnect=known!=null&&known.optString("pin").equals(attr(info,"fp"));
                 EditorPages.add(nearby,deviceRow("desktop",attr(info,"name"),info.getHost().getHostAddress(),reconnect?"Reconnect":"Pair",()->{

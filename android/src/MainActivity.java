@@ -60,10 +60,10 @@ public final class MainActivity extends Activity {
         light=theme.equals("LIGHT")||theme.equals("SYSTEM")&&
             (getResources().getConfiguration().uiMode&48)==16;
         if(light)setTheme(android.R.style.Theme_Material_Light_NoActionBar);
-        BG=light?0xfff6f7fb:getPreferences(0).getBoolean("black",false)?Color.BLACK:0xff0c0e11;
-        PANEL=light?0xffffffff:0xff1d2026; INK=light?0xff11213a:0xffe1e5ed;
-        SUB=light?0xff495d78:0xffb1b5bf; GOLD=light?0xff895403:0xffffcf70;
-        BLUE=light?0xffdbe7f9:0xff303c4d;
+        BG=light?0xfff2f5fa:getPreferences(0).getBoolean("black",false)?Color.BLACK:0xff0e1117;
+        PANEL=light?0xffffffff:0xff1b202a; INK=light?0xff15233a:0xfff0f4fc;
+        SUB=light?0xff4c607b:0xffa4b1c6; GOLD=light?0xff895403:0xffffcf70;
+        BLUE=light?0xffdfe9f8:0xff29364b;
         DANGER=light?0xffa62524:0xffffaca5;
         String hex=getPreferences(0).getString("accentHex","");
         boolean system=getPreferences(0).getBoolean("systemColors",false);
@@ -72,7 +72,7 @@ public final class MainActivity extends Activity {
         if(light)getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     }
     int accentColor(String hex,boolean system){
-        int result=light?0xff385b87:0xffb1c7ed;
+        int result=light?0xff245aa0:0xffa3caff;
         if(system||hex.matches("[a-fA-F0-9]{6}")){
             int rgb=result;
             if(system){
@@ -352,7 +352,7 @@ public final class MainActivity extends Activity {
     }
     TextView primary(String title,View.OnClickListener action){
         TextView b=button(title,action);
-        b.setBackground(pill(MINT,12));b.setTextColor(BG);return b;
+        b.setBackground(pill(MINT,15));b.setTextColor(BG);return b;
     }
     PressButton iconButton(String icon,String label,View.OnClickListener action){
         PressButton b=button("",action);
@@ -937,7 +937,7 @@ public final class MainActivity extends Activity {
             super(MainActivity.this);
             tile=asTile;companion=inPane;
             setOrientation(tile?VERTICAL:HORIZONTAL);setGravity(Gravity.CENTER_VERTICAL);
-            if(!tile){setBackground(pill(PANEL,12));setPadding(dp(8),dp(8),dp(8),dp(8));}
+            if(!tile){setBackground(pill(PANEL,16));setPadding(dp(10),dp(10),dp(10),dp(10));}
             interactive(this,8);
             art.setOutlineProvider(cardOutline);art.setClipToOutline(true);
             art.setScaleType(ImageView.ScaleType.FIT_XY);
@@ -974,22 +974,24 @@ public final class MainActivity extends Activity {
             qty=text("",16,INK,true);step=box(false);
             minus=stepButton(false,v->change(-1));plus=stepButton(true,v->change(1));
             add=button("Add",v->change(1));
-            qty.setGravity(Gravity.CENTER);qty.setSingleLine();qty.setTextColor(MINT);
+            qty.setGravity(Gravity.CENTER);qty.setMaxLines(1);qty.setTextColor(MINT);
             qty.setAutoSizeTextTypeUniformWithConfiguration(10,16,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-            step.setBackground(pill(tile?PANEL:BG,9));
+            step.setBackground(pill(tile?PANEL:BG,14));
             // Tapping the count or a disabled + should never open the artwork.
             step.setClickable(true);step.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             minus.setBackground(null);plus.setBackground(null);
             ((PressButton)plus).symbol(icon("plus",MINT));
-            int buttonSize=tile?40:46;
+            int buttonSize=tile?37:48;
             step.addView(minus,dp(buttonSize),dp(44));
             step.addView(qty,new LinearLayout.LayoutParams(0,dp(44),1));
             step.addView(plus,dp(buttonSize),dp(44));
-            add.setBackground(pill(BLUE,9));add.setTextSize(14*fontScale);
-            add.setMinHeight(0);add.setSingleLine();
+            add.setBackground(pill(BLUE,14));
+            add.setAutoSizeTextTypeUniformWithConfiguration(10,15,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+            add.setPadding(dp(4),0,dp(4),0);
+            add.setMinHeight(0);add.setMaxLines(1);
             for(View control:new View[]{step,add}){
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(F,dp(44));
-                if(tile)lp.topMargin=dp(5);
+                if(tile)lp.topMargin=dp(6);
                 info.addView(control,lp);
             }
         }
@@ -1053,7 +1055,8 @@ public final class MainActivity extends Activity {
             plus.setEnabled(canAdd);plus.setAlpha(canAdd?1f:.38f);
             add.setEnabled(canAdd);add.setAlpha(canAdd?1f:.38f);
             boolean outside=!side&&q==0&&phone.browser.offColor(card.optJSONArray("colors"));
-            add.setText(!canAdd?"Limit":outside?"Off-color":"+  Add");
+            String action=!canAdd?"Limit":outside?"Off-color":"Add";
+            if(!action.contentEquals(add.getText()))add.setText(action);
             add.setTextColor(outside?GOLD:MINT);
             add.setContentDescription("Add "+card.optString("name")+(outside?", off-color":side?" to side":" to deck"));
             plus.setContentDescription((canAdd?"Add ":"Max copies of ")+card.optString("name"));

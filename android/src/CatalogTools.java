@@ -263,10 +263,9 @@ final class CatalogTools {
         settingsPanel=panel;
 
         panel.group(0,"General","sliders");
-        // Keep the three original startup destinations and all installed Android choices.
-        panel.segments("Open on",START_LABELS,
-            ()->index(START,a.pref("settings.start","DECKS")),i->change("settings.start",START[i],false),
-            ()->chooseOption("Open on",START_LABELS,index(START,a.pref("settings.start","DECKS")),i->change("settings.start",START[i],false)));
+        java.util.function.IntSupplier start=()->index(START,a.pref("settings.start","DECKS"));
+        panel.item("Open on",()->START_LABELS[start.getAsInt()],()->
+            chooseOption("Open on",START_LABELS,start.getAsInt(),i->change("settings.start",START[i],false)));
         panel.item("Sort cards by",()->SORT[defaultSort()],()->sortMenu(defaultSort(),i->change("settings.cardSort",SORT_ID[i],false)));
         panel.action("Device name",()->SyncTools.name(a),"Rename",()->SyncTools.rename(a));
         panel.action("Welcome tour",null,"Show again",a::showTour);
@@ -279,24 +278,16 @@ final class CatalogTools {
 
         panel.group(1,"Appearance","palette");
         panel.segments("Theme",new String[]{"System","Sky","Twilight"},()->index(THEMES,a.pref("settings.theme","DARK")),
-            i->change("settings.theme",THEMES[i],true),null);
-        toggle(panel,"Material You colors",android.os.Build.VERSION.SDK_INT>=31?"Use your wallpaper accent.":"Use the system accent.",
-            "settings.systemColors",false,true);
-        if(!a.enabled("settings.systemColors",false)){
-            panel.item("Theme color",this::accentLabel,this::chooseAccent);
-            int[] colors=new int[ACCENT.length];
-            for(int i=0;i<colors.length;i++)colors[i]=a.accentColor(ACCENT[i],false);
-            panel.accents(ACCENT_NAMES,colors,Arrays.asList(ACCENT).indexOf(a.pref("settings.themeColor","").toUpperCase(Locale.ROOT)),
-                i->accent(ACCENT[i]));
-        }
+            i->change("settings.theme",THEMES[i],true));
+        panel.item("Theme color",this::accentLabel,this::chooseAccent);
         if(!"LIGHT".equals(a.pref("settings.theme","DARK")))
             toggle(panel,"Pure black","Use a black background in dark mode.","settings.pureBlack",false,true);
 
         panel.group(1,"Display","phone");
         panel.segments("Interface size",new String[]{"Small","Default","Large","Larger"},()->index(SIZES,a.pref("settings.size","DEFAULT")),
-            i->change("settings.size",SIZES[i],true),null);
+            i->change("settings.size",SIZES[i],true));
         panel.segments("Animations",new String[]{"System","Reduced","Full"},()->index(MOTION,a.pref("settings.motion","SYSTEM")),
-            i->change("settings.motion",MOTION[i],false),null);
+            i->change("settings.motion",MOTION[i],false));
         toggle(panel,"Card artwork",null,"showArtwork",true,false);
 
         panel.group(2,"Deck editor","decks");
@@ -392,7 +383,7 @@ final class CatalogTools {
         int index=current.optInt("sort",defaultSort());
         return SORT[index>=0&&index<SORT.length?index:defaultSort()];
     }
-    private JSONObject copyFilters(){
+    JSONObject copyFilters(){
         try{return new JSONObject(filterText());}
         catch(JSONException unexpected){throw new IllegalStateException(unexpected);}
     }
@@ -459,7 +450,7 @@ final class CatalogTools {
     void resultsChanged(){
         if(resultsButton==null)return;
         int count=a.cards.length();
-        String label=count==1?"Show 1 card":"Show "+count+" cards";
+        String label=count==1?"Show 1 card":"Show "+java.text.NumberFormat.getIntegerInstance().format(count)+" cards";
         if(!label.contentEquals(resultsButton.getText()))resultsButton.setText(label);
     }
     void filters(){
@@ -484,30 +475,16 @@ final class CatalogTools {
             drawer.setCanceledOnTouchOutside(true);
             LinearLayout sheet=a.box(true);
             sheet.setPadding(a.dp(16),a.dp(8),a.dp(16),a.dp(16));
-            LinearLayout header=a.box(false);
-            header.addView(a.heading("Filters",19),a.flex());
-            header.addView(a.closeButton(drawer,false),a.dp(48),a.dp(48));
-            sheet.addView(header,a.F,a.W);
-
-            body.setPadding(0,0,0,a.dp(8));
-            if(editor){
-                CheckBox fit=new CheckBox(a);
-                fit.setText("Deck colors only");fit.setTextColor(a.INK);
-                fit.setButtonTintList(new android.content.res.ColorStateList(
-                    new int[][]{new int[]{android.R.attr.state_checked},new int[0]},
-                    new int[]{a.MINT,a.SUB}));
-                fit.setTextSize(14*a.fontScale);fit.setMinHeight(a.dp(44));
-                fit.setOnCheckedChangeListener((button,on)->{
-                    if(resetting)return;
-                    put(options,"deck_colors",on);
-                    if(on)options.remove("colors");
-                    update();
-                });
-                refresh.add(()->fit.setChecked(options.optBoolean("deck_colors")));
-                body.addView(fit,a.F,a.W);
+            TextView heading=a.heading("Filters",22);
+            heading.setPadding(0,a.dp(10),0,a.dp(4));sheet.addView(heading,a.F,a.W);
+            body.setPadding(0,0,a.dp(4),a.dp(8));
+            // The catalog bar already exposes every type and the five standard colors.
+            // Imported catalogs can still offer colors without a quick swatch.
+            for(String color:choices().labels[0])if(!BrowserPage.hasSwatch(color)){
+                pickers(0);break;
             }
-            // The full selectors include uncommon types present in imported catalogs.
-            pickers(0,1);
+            TextView guide=a.text("Tap a value or drag across a range",13,a.SUB,false);
+            guide.setPadding(0,a.dp(4),0,a.dp(6));body.addView(guide,a.F,a.W);
             List<List<Integer>> stats=choices().stats;
             for(int k=0;k<stats.size();k++){
                 if(stats.get(k).isEmpty())continue;
@@ -516,14 +493,15 @@ final class CatalogTools {
                 TextView caption=a.text(label,13,a.SUB,true);
                 line.addView(caption,a.dp(46),a.W);
                 line.addView(new NumberStrip(k+4,stats.get(k)),a.flex());
-                body.addView(line,a.F,a.W);
+                LinearLayout.LayoutParams strip=new LinearLayout.LayoutParams(a.F,a.W);
+                strip.bottomMargin=a.dp(5);body.addView(line,strip);
             }
             pickers(2,3);
             trait.setHint("Trait contains…");
             trait.setContentDescription("Trait");
             trait.setTextSize(15*a.fontScale);
             trait.setTextColor(a.INK);trait.setHintTextColor(a.SUB);
-            trait.setBackground(a.pill(a.BLUE,10));trait.setPadding(a.dp(12),a.dp(8),a.dp(8),a.dp(8));
+            trait.setBackground(a.pill(a.BG,14));trait.setPadding(a.dp(12),a.dp(8),a.dp(8),a.dp(8));
             trait.setSingleLine();trait.setMinHeight(a.dp(48));trait.setText(options.optString("traits"));
             trait.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
             trait.addTextChangedListener(new TextWatcher(){
@@ -536,7 +514,7 @@ final class CatalogTools {
                 }
             });
             body.addView(trait,a.F,a.W);
-            scroll.setClipToPadding(false);
+            scroll.setClipToPadding(true);
             scroll.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_INSET);
             scroll.setScrollBarSize(a.dp(2));
             scroll.addView(body,a.F,a.W);
@@ -545,7 +523,7 @@ final class CatalogTools {
             LinearLayout footer=a.box(false);
             footer.setPadding(0,a.dp(4),0,0);
             TextView clear=a.button("Reset",v->reset());
-            clear.setBackground(a.pill(a.BLUE,10));clear.setTextColor(a.INK);
+            clear.setBackground(a.pill(a.BG,15));clear.setTextColor(a.INK);
             footer.addView(clear,a.dp(86),a.W);
             resultsButton=a.primary("Show cards",v->drawer.dismiss());
             LinearLayout.LayoutParams lp=a.flex();lp.setMarginStart(a.dp(8));
@@ -557,7 +535,7 @@ final class CatalogTools {
             drawer.create();
             Window window=drawer.getWindow();
             window.setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
-            window.setBackgroundDrawable(new android.graphics.drawable.InsetDrawable(a.pill(a.PANEL,16),a.dp(8)));
+            window.setBackgroundDrawable(new android.graphics.drawable.InsetDrawable(a.pill(a.PANEL,24),a.dp(8)));
             window.setLayout(Math.min(a.dp(496),a.getResources().getDisplayMetrics().widthPixels),a.W);
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                 |WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
@@ -571,9 +549,9 @@ final class CatalogTools {
             drawer.show();
         }
 
-        void pickers(int first,int second){
+        void pickers(int... fields){
             LinearLayout line=a.box(false);
-            for(int choice:new int[]{first,second}){
+            for(int choice:fields){
                 TextView row=a.button("",v->values(options,choice,()->{
                     if(choice==0&&hasValues("colors"))put(options,"deck_colors",false);
                     update();
@@ -585,7 +563,7 @@ final class CatalogTools {
                 row.setMaxLines(2);row.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 row.setMinHeight(a.dp(48));
                 LinearLayout.LayoutParams p=a.flex();
-                if(choice==first)p.setMarginEnd(a.dp(8));
+                if(line.getChildCount()>0)p.setMarginStart(a.dp(8));
                 line.addView(row,p);
                 refresh.add(()->{
                     boolean active=hasValues(KEYS[choice]);
@@ -594,7 +572,7 @@ final class CatalogTools {
                     row.setSelected(active);
                     row.setText(label);
                     row.setTextColor(active?a.MINT:a.INK);
-                    android.graphics.drawable.GradientDrawable bg=a.pill(a.BLUE,10);
+                    android.graphics.drawable.GradientDrawable bg=a.pill(active?a.BLUE:a.BG,14);
                     if(active)bg.setStroke(a.dp(1),a.MINT);
                     row.setBackground(bg);
                 });
@@ -641,12 +619,16 @@ final class CatalogTools {
             NumberStrip(int field,List<Integer> numbers){
                 super(a);
                 key=KEYS[field];values=numbers;
+                setBackground(a.pill(a.BG,13));
+                setPadding(a.dp(2),0,a.dp(2),0);
                 setGravity(Gravity.CENTER_VERTICAL);
                 setBaselineAligned(false);
                 for(int number:values){
                     TextView chip=a.text(Integer.toString(number),13,a.INK,true);
                     chip.setGravity(Gravity.CENTER);
-                    chip.setMinHeight(a.dp(48));
+                    chip.setMaxLines(1);
+                    chip.setMinimumHeight(a.dp(40));
+                    chip.setAutoSizeTextTypeUniformWithConfiguration(9,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
                     chip.setContentDescription(LABELS[field]+" "+number);
                     chip.setOnClickListener(v->{
                         JSONArray list=options.optJSONArray(key);
@@ -673,7 +655,7 @@ final class CatalogTools {
                     if(cell.getBackground()!=null&&cell.isSelected()==selected)continue;
                     cell.setSelected(selected);
                     cell.setTextColor(selected?a.BG:a.INK);
-                    android.graphics.drawable.GradientDrawable bg=a.pill(selected?a.MINT:a.BLUE,7);
+                    android.graphics.drawable.GradientDrawable bg=a.pill(selected?a.MINT:android.graphics.Color.TRANSPARENT,10);
                     cell.setBackground(bg);
                 }
             }
@@ -717,9 +699,19 @@ final class CatalogTools {
         }
     }
 
+    static String optionName(int field,String value){
+        if(field>1||value.isEmpty())return value;
+        StringBuilder result=new StringBuilder();
+        for(String word:value.split("_")){
+            if(word.isEmpty())continue;
+            if(result.length()>0)result.append(' ');
+            result.append(word.equals("EX")?word:word.substring(0,1)+word.substring(1).toLowerCase(Locale.ROOT));
+        }
+        return result.toString();
+    }
     String summary(JSONObject f,int j){
         JSONArray selected=f.optJSONArray(KEYS[j]);int count=selected==null?0:selected.length();
-        return LABELS[j]+" · "+(count==0?"All":count==1?selected.optString(0):count+" selected");
+        return LABELS[j]+" · "+(count==0?"All":count==1?optionName(j,selected.optString(0)):count+" selected");
     }
     void values(JSONObject f,int j,Runnable changed){
         String[] vals=choices().labels[j];
@@ -730,7 +722,9 @@ final class CatalogTools {
             int ix=Arrays.binarySearch(vals,value,String.CASE_INSENSITIVE_ORDER);
             if(ix>=0&&vals[ix].equals(value))check[ix]=true;
         }
-        a.alert(LABELS[j]).setMultiChoiceItems(vals,check,(d,i,b)->check[i]=b)
+        String[] names=new String[vals.length];
+        for(int k=0;k<vals.length;k++)names[k]=optionName(j,vals[k]);
+        a.alert(LABELS[j]).setMultiChoiceItems(names,check,(d,i,b)->check[i]=b)
             .setNeutralButton("All",(d,i)->{f.remove(KEYS[j]);changed.run();})
             .setNegativeButton("Cancel",null).setPositiveButton("Done",(d,i)->{
                 JSONArray chosen=new JSONArray();

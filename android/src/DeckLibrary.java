@@ -23,7 +23,8 @@ final class DeckLibrary {
     private static final String[] STATES={"All","Legal","Drafts","Conflicts"};
     private final MainActivity a;
     private final LinearLayout root, header, filters, tabs;
-    private final TextView heading, create, sort, listButton, gridButton, clear, undo;
+    private final TextView heading, create, sort, clear, undo;
+    private final MainActivity.PressButton switcher;
     private final EditText search;
     private final FrameLayout content;
     private final GridView list;
@@ -39,26 +40,35 @@ final class DeckLibrary {
     private View welcome;
     private boolean gallery, canUndo;
     private int order, status, serial;
+    private final int[] counts=new int[STATES.length];
+    private boolean showTabs, conflicts;
     // null = all folders, empty = no folder.
     private String folder;
     private ListPopupWindow openPopup;
 
     DeckLibrary(MainActivity owner){
         a=owner;
-        gallery=a.getPreferences(0).getBoolean("libraryGallery",false);
+        gallery=a.getPreferences(0).getBoolean("libraryGallery",a.enabled("showArtwork",true));
+        order=a.getPreferences(0).getInt("librarySort",0);
+        if(order<0||order>=SORTS.length)order=0;
         root=a.box(true);
         root.setGravity(Gravity.TOP);
-        root.setPadding(0,dp(8),0,0);
+        root.setPadding(0,dp(12),0,0);
         header=a.box(false);
-        header.setPadding(dp(16),0,dp(16),dp(8));
-        heading=a.heading("My decks",24);
+        header.setPadding(dp(16),0,dp(16),dp(12));
+        heading=a.heading("My decks",26);
         heading.setSingleLine();heading.setEllipsize(TextUtils.TruncateAt.END);
         heading.setCompoundDrawablePadding(dp(6));
         heading.setMinHeight(dp(48));
         heading.setOnClickListener(v->folderMenu());
         a.interactive(heading,10);
-        header.addView(heading,a.flex());
+        // Keep the disclosure arrow beside the folder name, even on a tablet.
+        FrameLayout titleSlot=new FrameLayout(a);
+        titleSlot.addView(heading,W,W);
+        header.addView(titleSlot,a.flex());
         create=a.primary("New deck",v->newDeck());
+        create.setSingleLine();create.setMinHeight(dp(48));create.setPadding(dp(14),0,dp(14),0);
+        create.setBackground(a.pill(a.MINT,16));
         if(!compact()){
             create.setCompoundDrawablesRelative(a.inlineIcon("plus",create.getCurrentTextColor()),null,null,null);
             create.setCompoundDrawablePadding(dp(6));
@@ -67,36 +77,35 @@ final class DeckLibrary {
         root.addView(header,F,W);
 
         filters=a.box(false);filters.setPadding(dp(16),0,dp(16),0);
-        LinearLayout bar=a.box(false);bar.setBackground(a.pill(a.PANEL,12));
+        LinearLayout bar=a.box(false);bar.setBackground(a.pill(a.PANEL,16));
         search=new EditText(a);search.setSingleLine();search.setBackground(null);
         search.setTextColor(a.INK);search.setHintTextColor(a.SUB);search.setTextSize(15*a.fontScale);
         search.setPadding(dp(12),0,dp(4),0);search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        a.searchHint(search,"Deck or card","Search");
+        a.searchHint(search,"Search decks or cards","Search");
         search.setOnEditorActionListener((v,id,key)->{hideKeyboard();return true;});
         bar.addView(search,new LinearLayout.LayoutParams(0,F,1));
         clear=a.iconButton("x","Clear search",v->search.setText(""));
         clear.setBackground(null);clear.setVisibility(GONE);
-        bar.addView(clear,dp(40),F);
+        bar.addView(clear,dp(44),F);
+        sort=a.iconButton("sort","Sort by "+SORTS[order],v->sortMenu());
+        bar.addView(sort,dp(48),F);
         filters.addView(bar,new LinearLayout.LayoutParams(0,dp(48),1));
-        sort=a.iconButton("sort","Sort by last edited",v->sortMenu());
-        filters.addView(sort,margin(dp(44),dp(48),6,0));
-        LinearLayout switcher=a.box(false);
-        switcher.setPadding(dp(3),dp(3),dp(3),dp(3));switcher.setBackground(a.pill(a.PANEL,12));
-        gridButton=a.iconButton("grid","Gallery view",v->layout(true));
-        listButton=a.iconButton("list","List view",v->layout(false));
-        switcher.addView(gridButton,dp(40),F);switcher.addView(listButton,dp(40),F);
-        filters.addView(switcher,margin(W,dp(48),6,0));
+        switcher=a.iconButton("list","List view",v->layout(!gallery));
+        switcher.setBackground(a.pill(a.PANEL,16));
+        filters.addView(switcher,margin(dp(48),dp(48),8,0));
         root.addView(filters,F,W);
 
-        tabs=a.box(false);tabs.setPadding(dp(16),dp(4),dp(16),0);
+        tabs=a.box(false);tabs.setPadding(dp(16),dp(8),dp(16),0);
         for(int i=0;i<STATES.length;i++){
             int index=i;
-            TextView tab=a.text("",compact()?12:14,a.INK,true);
-            tab.setGravity(Gravity.CENTER);tab.setSingleLine();
+            TextView tab=a.text("",13,a.SUB,true);
+            tab.setGravity(Gravity.CENTER);tab.setMaxLines(1);
             tab.setAutoSizeTextTypeUniformWithConfiguration(10,Math.max(12,(int)(14*a.fontScale)),1,android.util.TypedValue.COMPLEX_UNIT_SP);
             tab.setOnClickListener(v->{if(status!=index){status=index;filter(true);}});
-            tab.setFocusable(true);a.interactive(tab,8);
-            tabs.addView(tab,new LinearLayout.LayoutParams(0,dp(48),1));
+            tab.setFocusable(true);a.interactive(tab,14);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(44),1);
+            if(i>0)lp.leftMargin=dp(4);
+            tabs.addView(tab,lp);
         }
         root.addView(tabs,F,W);
         dropArea=new HorizontalScrollView(a);
@@ -106,9 +115,10 @@ final class DeckLibrary {
         root.addView(dropArea,F,dp(52));
 
         content=new FrameLayout(a);
-        list=new GridView(a);list.setPadding(dp(16),dp(10),dp(16),dp(16));
+        list=new GridView(a);list.setPadding(dp(16),dp(12),dp(16),dp(16));
         list.setVerticalScrollBarEnabled(true);list.setHorizontalSpacing(dp(12));
         list.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_OVERLAY);list.setScrollBarSize(dp(3));
+        list.setVerticalScrollbarPosition(View.SCROLLBAR_POSITION_RIGHT);
         list.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
         list.setSelector(new ColorDrawable(Color.TRANSPARENT));
         list.setAdapter(adapter);content.addView(list,F,F);
@@ -119,8 +129,13 @@ final class DeckLibrary {
         emptySearch=a.box(true);emptySearch.setGravity(Gravity.CENTER);
         emptySearch.setPadding(dp(24),0,dp(24),0);
         emptyMessage=a.text("",15,a.SUB,false);emptyMessage.setGravity(Gravity.CENTER);
+        emptyMessage.setCompoundDrawables(null,a.inlineIcon("search",a.SUB),null,null);
+        emptyMessage.setCompoundDrawablePadding(dp(12));
         emptySearch.addView(emptyMessage,F,W);
-        emptySearch.addView(a.button("Show all decks",v->{folder=null;status=0;search.setText("");filter(true);}),margin(W,W,0,12));
+        emptySearch.addView(a.button("Show all decks",v->{
+            hideKeyboard();folder=null;status=0;
+            if(search.length()>0)search.setText("");else filter(true);
+        }),margin(W,W,0,12));
         content.addView(emptySearch,F,F);
         root.addView(content,new LinearLayout.LayoutParams(F,0,1));
         undo=a.button("Undo deletion",v->{if(a.ready&&canUndo)a.send("undoDelete","",0);});
@@ -169,6 +184,8 @@ final class DeckLibrary {
             Set<String> previous=new HashSet<>();
             for(JSONObject row:rows)previous.add(row.optString("id"));
             rows.clear();queries.clear();folders.clear();
+            conflicts=false;
+            boolean legal=false,drafts=false;
             JSONArray names=data.optJSONArray("folders"),items=data.optJSONArray("rows");
             for(int i=0;names!=null&&i<names.length();i++)folders.put(names.optString(i),0);
             for(int i=0;items!=null&&i<items.length();i++){
@@ -176,17 +193,24 @@ final class DeckLibrary {
                 String f=value(row,"folder");
                 folders.put(f,folders.getOrDefault(f,0)+1);
                 rows.add(row);
+                conflicts|=row.optBoolean("conflict");
+                legal|=row.optBoolean("legal")&&!row.optBoolean("conflict");
+                drafts|=!row.optBoolean("legal")||row.optBoolean("conflict");
                 queries.add((row.optString("name")+" "+f+" "+row.optString("cards")+" "+
                     row.optString("notes")+" "+join(row.optJSONArray("tags")," ")).toLowerCase(Locale.ROOT));
             }
             if(folder!=null&&!folders.containsKey(folder))folder=null;
+            // A search should never move the library under the user's finger.
+            // Show quick filters based on the entire library, not each keystroke.
+            if(status==3&&!conflicts)status=0;
+            showTabs=conflicts||legal&&drafts;
             canUndo=data.optBoolean("undo");
             if(!moving)undo.setVisibility(canUndo?VISIBLE:GONE);
             boolean first=rows.isEmpty();
             create.setVisibility(first?GONE:VISIBLE);
             heading.setEnabled(!first);
             heading.setCompoundDrawablesRelative(null,null,first?null:a.inlineIcon("chevd",a.SUB),null);
-            filters.setVisibility(first?GONE:VISIBLE);
+            filters.setVisibility(first||dropArea.getVisibility()==VISIBLE?GONE:VISIBLE);
             if(welcome!=null){content.removeView(welcome);welcome=null;}
             if(first){
                 welcome=firstDeck(data.optJSONArray("picks"));
@@ -205,7 +229,7 @@ final class DeckLibrary {
     }
 
     private void columns(int width){
-        int minimum=width>=dp(840)?(gallery?284:320):460;
+        int minimum=gallery?280:328;
         int count=Math.max(1,(width-dp(20))/dp(minimum+12));
         // A column change resets GridView's attached rows. Request the new layout
         // outside the current layout pass, including on the first tablet frame.
@@ -213,46 +237,49 @@ final class DeckLibrary {
     }
     private void layout(boolean value){
         boolean changed=gallery!=value;
+        int first=list.getFirstVisiblePosition();
         gallery=value;
         if(changed)a.getPreferences(0).edit().putBoolean("libraryGallery",value).apply();
-        for(TextView b:new TextView[]{gridButton,listButton}){
-            boolean active=(b==gridButton)==gallery;
-            b.setSelected(active);b.setBackground(active?a.pill(a.BLUE,9):null);
-        }
+        switcher.symbol(a.icon(gallery?"list":"grid",a.INK));
+        switcher.setContentDescription(gallery?"List view":"Gallery view");
         columns(list.getWidth()>0?list.getWidth():a.getResources().getDisplayMetrics().widthPixels);
-        list.setVerticalSpacing(dp(gallery?12:9));adapter.notifyDataSetChanged();
-        if(changed)a.arrive(list,gallery?-8:8);
+        list.setVerticalSpacing(dp(gallery?12:8));adapter.notifyDataSetChanged();
+        if(changed){
+            list.setSelection(Math.max(0,first));
+            a.arrive(list,gallery?-8:8);
+        }
+    }
+    private void updateTabs(){
+        boolean visible=!rows.isEmpty()&&(showTabs||status!=0)&&dropArea.getVisibility()!=VISIBLE;
+        tabs.setVisibility(visible?VISIBLE:GONE);
+        if(!visible)return;
+        for(int i=0;i<tabs.getChildCount();i++){
+            TextView tab=(TextView)tabs.getChildAt(i);
+            tab.setVisibility(i==3&&!conflicts?GONE:VISIBLE);
+            String text=STATES[i]+"  "+counts[i];
+            if(!text.contentEquals(tab.getText()))tab.setText(text);
+            if(tab.isSelected()==(i==status))continue;
+            tab.setSelected(i==status);
+            tab.setTextColor(i==status?a.MINT:a.SUB);
+            tab.setBackground(i==status?a.pill(a.BLUE,14):null);
+        }
     }
     private void filter(boolean top){
         String query=search.getText().toString().trim().toLowerCase(Locale.ROOT);
-        int[] counts=new int[4];
-        boolean conflicts=false;
+        Arrays.fill(counts,0);
         displayed.clear();
         for(int i=0;i<rows.size();i++){
             JSONObject item=rows.get(i);
             boolean conflict=item.optBoolean("conflict");
-            conflicts|=conflict;
             if(!query.isEmpty()&&!queries.get(i).contains(query))continue;
             if(folder!=null&&!folder.equals(value(item,"folder")))continue;
             int mode=!conflict&&item.optBoolean("legal")?1:2;
             counts[0]++;counts[mode]++;if(conflict)counts[3]++;
             if(status==0||status==mode||status==3&&conflict)displayed.add(item);
         }
-        if(status==3&&!conflicts){status=0;filter(top);return;}
         heading.setText(folder==null?"My decks":(folder.isEmpty()?"No folder":folder)+" · "+folders.getOrDefault(folder,0));
-        heading.setContentDescription(heading.isEnabled()?heading.getText()+", choose folder":null);
-        tabs.setVisibility(rows.isEmpty()||folder!=null||dropArea.getVisibility()==VISIBLE?GONE:VISIBLE);
-        for(int i=0;i<tabs.getChildCount();i++){
-            TextView tab=(TextView)tabs.getChildAt(i);
-            tab.setVisibility(i==3&&!conflicts?GONE:VISIBLE);
-            tab.setText(STATES[i]+"  "+counts[i]);tab.setSelected(i==status);
-            tab.setTextColor(i==status?a.MINT:a.SUB);
-            GradientDrawable underline=a.pill(i==status?a.MINT:(a.SUB&0xffffff)|0x33000000,1);
-            LayerDrawable bg=new LayerDrawable(new Drawable[]{underline});
-            bg.setLayerGravity(0,Gravity.BOTTOM|Gravity.FILL_HORIZONTAL);
-            bg.setLayerHeight(0,i==status?dp(2):1);
-            tab.setBackground(bg);
-        }
+        heading.setContentDescription(heading.isEnabled()?heading.getText()+", folders and import":null);
+        updateTabs();
         switch(order){
             case 1:displayed.sort(Comparator.comparing(r->value(r,"name"),String.CASE_INSENSITIVE_ORDER));break;
             case 2:displayed.sort((x,y)->Double.compare(winRate(y),winRate(x)));break;
@@ -266,8 +293,9 @@ final class DeckLibrary {
         list.setVisibility(displayed.isEmpty()?GONE:VISIBLE);
         emptySearch.setVisibility(displayed.isEmpty()&&!rows.isEmpty()?VISIBLE:GONE);
         emptyMessage.setText(!query.isEmpty()?"No matching decks. Try a deck name, card name or number.":
-            folder!=null?"This folder is empty. Create a deck here or move one from another folder.":
-            status==1?"No legal decks yet. Open a draft to see what it needs.":"All your decks are legal.");
+            status==1?"No legal decks here yet. Open a draft to see what it needs.":
+            status==2?"No drafts here.":status==3?"No conflicts here.":
+            "This folder is empty. Create a deck here or move one from another folder.");
     }
     private static double winRate(JSONObject row){
         int games=row.optInt("games");return games==0?-1:row.optInt("wins")/(double)games;
@@ -315,8 +343,18 @@ final class DeckLibrary {
         for(int i=0;i<SORTS.length;i++){
             int selected=i;
             choices.add(new Choice(SORTS[i],order==i?"check":"",()->{
-                order=selected;sort.setContentDescription("Sort by "+SORTS[order]);filter(true);
+                order=selected;
+                a.getPreferences(0).edit().putInt("librarySort",order).apply();
+                sort.setContentDescription("Sort by "+SORTS[order]);filter(true);
             }));
+        }
+        if(tabs.getVisibility()!=VISIBLE){
+            for(int i=1;i<=2;i++){
+                int index=i;
+                choices.add(new Choice("Show "+(i==1?"legal decks":"drafts")+" · "+counts[i],"sliders",()->{
+                    status=index;filter(true);
+                }));
+            }
         }
         show(sort,choices);
     }
@@ -484,54 +522,33 @@ final class DeckLibrary {
     }
     private void endDrag(){
         filters.setVisibility(rows.isEmpty()?GONE:VISIBLE);
-        tabs.setVisibility(folder==null&&!rows.isEmpty()?VISIBLE:GONE);
         dropArea.setVisibility(GONE);dropArea.setOnDragListener(null);targets.removeAllViews();
+        updateTabs();
     }
 
     private View firstDeck(JSONArray picks){
         ScrollView scroll=new ScrollView(a);scroll.setFillViewport(true);
         LinearLayout body=a.box(true);body.setGravity(Gravity.CENTER);
-        body.setPadding(dp(16),dp(8),dp(16),dp(16));scroll.addView(body,F,W);
-        int width=a.getResources().getConfiguration().screenWidthDp>560?dp(512):F;
-        LinearLayout browse=a.box(true);
-        browse.setBackground(a.pill(a.PANEL,18));browse.setPadding(dp(16),dp(16),dp(16),dp(16));
-        browse.setOnClickListener(v->a.showPage("CARDS"));a.interactive(browse,18);
-        body.addView(browse,width,W);
+        body.setPadding(dp(16),dp(8),dp(16),dp(20));scroll.addView(body,F,W);
+        int width=a.getResources().getConfiguration().screenWidthDp>512?dp(480):F;
         if(picks!=null&&picks.length()>0&&a.enabled("showArtwork",true)){
-            int w=dp(compact()||a.getResources().getConfiguration().screenHeightDp<640?70:92);
-            int h=w*88/63;
-            FrameLayout fan=new FrameLayout(a);browse.addView(fan,F,h+dp(32));
-            for(int i:new int[]{1,2,0}){
-                if(i>=picks.length())continue;
-                int side=i==1?-1:i==2?1:0;
-                ImageView image=new ImageView(a);
-                image.setRotation(side*12);image.setTranslationY(side==0?-dp(6):dp(4));
-                image.setTranslationX(side*w*.72f);
-                image.setBackground(a.pill(a.BLUE,6));image.setClipToOutline(true);
-                image.setElevation(dp(i==0?5:2));
-                fan.addView(image,new FrameLayout.LayoutParams(w,h,Gravity.CENTER));
-                a.load(image,picks.optString(i),false);
-            }
+            Cover cover=new Cover(true);
+            cover.setBackground(a.pill(a.BLUE,18));cover.setClipToOutline(true);
+            body.addView(cover,width,dp(a.getResources().getConfiguration().screenHeightDp<640?108:154));
+            a.load(cover,picks.optString(0),true);
         }
-        JSONArray cards=a.syncCatalog().optJSONArray("cards");
-        String label=cards==null?"Browse cards":String.format(Locale.getDefault(),"Browse %,d cards",cards.length());
-        TextView cta=a.text(label,15,a.MINT,true);cta.setGravity(Gravity.CENTER);
-        cta.setCompoundDrawablesRelative(null,null,a.inlineIcon("chev",a.MINT),null);
-        browse.addView(cta,F,dp(40));
-
-        LinearLayout start=a.box(true);
-        start.setBackground(a.pill(a.PANEL,18));start.setPadding(dp(18),dp(18),dp(18),dp(18));
-        body.addView(start,margin(width,W,0,16));
-        start.addView(a.heading("Your first deck",20),F,W);
-        start.addView(a.text("Start from scratch or bring in an existing deck.",15,a.SUB,false),margin(F,W,0,6));
-        TextView[] buttons={a.primary("New deck",v->newDeck()),
-            a.button("Import deck",v->ExchangeTools.importDeck(a)),
-            a.button("Get decks from a device",v->a.showPage("SYNC"))};
-        String[] icons={"plus","paste","sync"};
-        for(int i=0;i<buttons.length;i++){
-            TextView b=buttons[i];if(i>0)b.setBackground(a.pill(a.BLUE,14));
-            b.setCompoundDrawablesRelative(a.inlineIcon(icons[i],b.getCurrentTextColor()),null,null,null);
-            b.setCompoundDrawablePadding(dp(8));start.addView(b,margin(F,W,0,i==0?18:8));
+        TextView heading=a.heading("Build your first deck",22);heading.setGravity(Gravity.CENTER);
+        body.addView(heading,margin(width,W,0,26));
+        TextView create=a.primary("New deck",v->newDeck());
+        create.setCompoundDrawablesRelative(a.inlineIcon("plus",create.getCurrentTextColor()),null,null,null);
+        TextView paste=a.button("Import deck",v->ExchangeTools.importDeck(a));
+        paste.setCompoundDrawablesRelative(a.inlineIcon("paste",a.MINT),null,null,null);
+        body.addView(create,margin(width,W,0,16));
+        body.addView(paste,margin(width,W,0,8));
+        if(!a.phone.syncShown()){
+            TextView sync=a.button("Sync from another device",v->a.showPage("SYNC"));
+            sync.setBackground(null);
+            body.addView(sync,margin(width,W,0,8));
         }
         return scroll;
     }
@@ -563,27 +580,36 @@ final class DeckLibrary {
         }
     }
 
-    /** Keep the upper illustration in frame for both portrait and wide covers. */
+    /** A deck uses one illustration. Keep borders and rules out of the panorama. */
     private final class Cover extends ImageView {
-        private final Paint paint=new Paint(Paint.FILTER_BITMAP_FLAG);
+        private final Paint paint=new Paint(Paint.FILTER_BITMAP_FLAG), fade=new Paint();
         private final RectF dest=new RectF();
-        Cover(){super(a);}
+        private final boolean wide;
+        Cover(boolean wide){super(a);this.wide=wide;setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);}
         @Override protected void onMeasure(int width,int height){
-            // The row metadata sets list height. A decoded bitmap must not stretch it.
+            // The metadata sets list height. A decoded bitmap must not stretch it.
             setMeasuredDimension(resolveSize(0,width),resolveSize(0,height));
+        }
+        @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
+            super.onSizeChanged(w,h,oldW,oldH);
+            if(wide&&h>0)fade.setShader(new LinearGradient(0,h*.56f,0,h,
+                a.PANEL&0x00ffffff,a.PANEL,Shader.TileMode.CLAMP));
         }
         @Override protected void onDraw(Canvas canvas){
             Drawable drawable=getDrawable();
-            if(!(drawable instanceof BitmapDrawable))return;
-            Bitmap b=((BitmapDrawable)drawable).getBitmap();
-            if(b==null)return;
-            float scale=Math.max(getWidth()/(float)b.getWidth(),getHeight()/(float)b.getHeight())*1.18f;
-            float w=scale*b.getWidth(),h=scale*b.getHeight();
-            float x=(getWidth()-w)*.5f,y=(getHeight()-h)*.29f;
-            dest.set(x,y,x+w,y+h);
-            canvas.drawBitmap(b,null,dest,paint);
+            Bitmap b=drawable instanceof BitmapDrawable?((BitmapDrawable)drawable).getBitmap():null;
+            if(b!=null){
+                float scale=Math.max(getWidth()/(float)b.getWidth(),getHeight()/(float)b.getHeight())*1.22f;
+                float w=scale*b.getWidth(),h=scale*b.getHeight();
+                float x=(getWidth()-w)*.56f;
+                float y=Math.max(getHeight()-h,Math.min(0,getHeight()*.47f-h*.30f));
+                dest.set(x,y,x+w,y+h);
+                canvas.drawBitmap(b,null,dest,paint);
+            }
+            if(wide)canvas.drawRect(0,0,getWidth(),getHeight(),fade);
         }
     }
+
     private final class DeckRow extends FrameLayout {
         final boolean big;
         final TextView title,summary,time,score,more,initial;
@@ -593,34 +619,37 @@ final class DeckLibrary {
         DeckRow(boolean expanded){
             super(a);
             big=expanded;
-            setBackground(a.pill(a.PANEL,14));setClipToOutline(true);
+            setBackground(a.pill(a.PANEL,18));setClipToOutline(true);
             setOnClickListener(v->open(item));
-            setOnLongClickListener(v->drag(this));a.interactive(this,14);
-            int coverWidth=big?F:dp(compact()?76:94),coverHeight=big?dp(128):F;
-            initial=a.heading("",28);initial.setGravity(Gravity.CENTER);
+            setOnLongClickListener(v->drag(this));a.interactive(this,18);
+            int coverWidth=big?F:dp(compact()?64:80),coverHeight=big?dp(116):F;
+            initial=a.heading("",26);initial.setGravity(Gravity.CENTER);
+            initial.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             initial.setBackgroundColor(a.BLUE);addView(initial,coverWidth,coverHeight);
-            art=new Cover();addView(art,coverWidth,coverHeight);
-            LinearLayout info=a.box(true);info.setPadding(dp(12),dp(2),dp(4),dp(12));
+            art=new Cover(big);addView(art,coverWidth,coverHeight);
+            LinearLayout info=a.box(false);
+            info.setPadding(dp(big?16:12),dp(big?0:12),dp(4),dp(12));
             FrameLayout.LayoutParams offset=new FrameLayout.LayoutParams(F,W);
             if(big)offset.topMargin=coverHeight;else offset.leftMargin=coverWidth;
             addView(info,offset);
+            LinearLayout body=a.box(true);
+            info.addView(body,a.flex());
             LinearLayout line=a.box(false);
-            title=a.heading("",16);title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);
+            title=a.heading("",big?19:17);
+            title.setSingleLine();title.setEllipsize(TextUtils.TruncateAt.END);
             line.addView(title,a.flex());
-            more=a.iconButton("more","Deck actions",v->actions(item,v));more.setBackground(null);
-            line.addView(more,dp(44),dp(44));info.addView(line,F,W);
-
-            LinearLayout marks=a.box(false);marks.setPadding(0,0,dp(8),0);
-            colors=a.box(false);marks.addView(colors,W,W);
-            score=a.text("",12,a.SUB,false);score.setSingleLine();score.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
-            score.setEllipsize(TextUtils.TruncateAt.END);marks.addView(score,a.flex());info.addView(marks,F,W);
-
-            LinearLayout meta=a.box(false);meta.setPadding(0,0,dp(8),0);
-            summary=a.text("",13,a.SUB,false);summary.setSingleLine();summary.setEllipsize(TextUtils.TruncateAt.END);
-            time=a.text("",12,a.SUB,false);
-            meta.addView(summary,a.flex());meta.addView(time,margin(W,W,4,0));
-            info.addView(meta,margin(F,W,0,8));
-            info.setMinimumHeight(dp(96));
+            colors=a.box(false);line.addView(colors,margin(W,W,6,0));
+            body.addView(line,F,W);
+            LinearLayout meta=a.box(false);
+            summary=a.text("",13,a.SUB,false);
+            summary.setSingleLine();summary.setEllipsize(TextUtils.TruncateAt.END);
+            score=a.text("",12,a.SUB,false);score.setSingleLine();
+            score.setEllipsize(TextUtils.TruncateAt.END);score.setGravity(Gravity.CENTER);
+            time=a.text("",12,a.SUB,false);time.setSingleLine();
+            meta.addView(summary,W,W);meta.addView(score,a.flex());
+            meta.addView(time,margin(W,W,4,0));body.addView(meta,margin(F,W,0,5));
+            more=a.iconButton("more","Deck actions",v->actions(item,v));
+            info.addView(more,dp(44),dp(48));
         }
         void bind(JSONObject data){
             item=data;
@@ -635,18 +664,38 @@ final class DeckLibrary {
             time.setText(age(item.optLong("updated")));
             JSONArray pips=item.optJSONArray("colors");
             int count=pips==null?0:pips.length();
-            while(colors.getChildCount()<count){
-                TextView pip=a.text("",11,0xff0b1222,true);pip.setGravity(Gravity.CENTER);
-                colors.addView(pip,margin(dp(19),dp(19),colors.getChildCount()==0?0:4,0));
-            }
+            while(colors.getChildCount()<count)
+                colors.addView(new View(a),margin(dp(11),dp(11),colors.getChildCount()==0?0:4,0));
             for(int i=0;i<colors.getChildCount();i++){
-                TextView pip=(TextView)colors.getChildAt(i);pip.setVisibility(i<count?VISIBLE:GONE);
+                View pip=colors.getChildAt(i);pip.setVisibility(i<count?VISIBLE:GONE);
                 if(i>=count)continue;
                 String color=pips.optString(i).toUpperCase(Locale.ROOT);
-                pip.setText(color.isEmpty()?"":color.substring(0,1));
-                pip.setContentDescription(color);pip.setBackground(a.pill(tint(color),10));
+                if(!color.equals(pip.getContentDescription())){
+                    pip.setContentDescription(color);
+                    GradientDrawable dot=a.pill(tint(color),6);
+                    dot.setStroke(1,(a.INK&0xffffff)|0x33000000);pip.setBackground(dot);
+                }
             }
-            score.setText(item.optInt("games")>0?item.optString("score"):"");
+            String record=item.optInt("games")>0?item.optString("score"):"";
+            // Keep the win rate readable even in a narrow tablet column.
+            String stat=record;
+            if(!record.isEmpty()){
+                stat=record.substring(record.lastIndexOf('·')+1).trim();
+                if(big){
+                    String full=record.replace("    ·    "," · ").replace("  "," ");
+                    float needed=summary.getPaint().measureText(summary.getText().toString())
+                        +score.getPaint().measureText(full)+time.getPaint().measureText(time.getText().toString());
+                    if(needed+dp(84)<=list.getColumnWidth())stat=full;
+                }
+            }
+            if(!stat.isEmpty()){
+                float needed=summary.getPaint().measureText(summary.getText().toString())
+                    +score.getPaint().measureText(stat)+time.getPaint().measureText(time.getText().toString());
+                int chrome=dp(big?84:compact()?144:160);
+                if(needed+chrome>list.getColumnWidth())stat="";
+            }
+            score.setText(stat);
+            score.setContentDescription(record);
         }
     }
 }

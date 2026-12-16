@@ -35,9 +35,6 @@ final class ExchangeTools {
     static void importDeck(MainActivity a) {
         paste(a,"");
     }
-    static void editCurrent(MainActivity a) {
-        a.openSection("TEXT");
-    }
     private static void openFile(MainActivity a) {
         pick(a,new Intent(Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),OPEN);
@@ -148,7 +145,6 @@ final class ExchangeTools {
             tools.addView(new Space(a),new LinearLayout.LayoutParams(0,1,1));
             if(tab==0){
                 tools.addView(a.iconButton(plain?"list":"text",plain?"Card list":"Plain text",v->{plain=!plain;show();}));
-                tools.addView(a.iconButton("edit","Edit deck list",v->editCurrent(a)));
             }
             tools.addView(a.iconButton("print","Registration sheet",v->
                 a.alert("Registration sheet").setItems(new String[]{"Print","Save as HTML"},(d,i)->sheet(a,order,i==0))
@@ -171,9 +167,7 @@ final class ExchangeTools {
                         ScrollView scroll=new ScrollView(a);
                         scroll.addView(art,-1,-2);pane.addView(scroll,-1,-1);
                     }
-                    View.OnClickListener zoom=v->fullSize(a,preview,qr);
-                    art.setOnClickListener(zoom);
-                    tools.addView(a.iconButton("search","View full size",zoom),tools.getChildCount()-1);
+                    art.setOnClickListener(v->fullSize(a,preview,qr));
                     if(qr&&!reply.optString("text").isEmpty())copyButton(reply.optString("text"));
                     button("Share",false,v->exportPng(a,image,true));
                     button(qr?"Save QR":"Save PNG",true,v->exportPng(a,image,false));
@@ -387,7 +381,7 @@ final class ExchangeTools {
     private static ImageView preview(MainActivity a,Bitmap image,boolean qr){
         ImageView view=new ImageView(a);
         view.setImageBitmap(image);view.setAdjustViewBounds(true);
-        view.setContentDescription(qr?"Deck QR code":"Deck image");
+        view.setContentDescription(qr?"Enlarge deck QR code":"Enlarge deck image");
         return view;
     }
     private static void fullSize(MainActivity a,Bitmap image,boolean qr){

@@ -19,17 +19,17 @@ No account, no cloud server, no ads.
 
 Choose a download from [GitHub Releases](https://github.com/tsunsora/lock-on/releases/latest). The Windows and Android releases include a card database and artwork for offline use.
 
-| Platform | Download for 26.12.50 | How to run it |
+| Platform | Download for 26.12.51 | How to run it |
 | --- | --- | --- |
-| Windows x64 | [Installer (.msi)](https://github.com/tsunsora/lock-on/releases/download/v26.12.50/LockOn-26.12.50-windows.msi) | Run the MSI from your Windows account. On first install, choose a folder and an optional desktop shortcut. |
-| Windows x64 | [Portable (.zip)](https://github.com/tsunsora/lock-on/releases/download/v26.12.50/LockOn-26.12.50-windows.zip) | Extract the entire folder somewhere writable, then open **Lock On.exe**. |
-| Android 8 and later | [Signed APK](https://github.com/tsunsora/lock-on/releases/download/v26.12.50/LockOn-26.12.50-android.apk) | Install the APK on an ARM64 or x86-64 device. |
+| Windows x64 | [Installer (.msi)](https://github.com/tsunsora/lock-on/releases/download/v26.12.51/LockOn-26.12.51-windows.msi) | Run the MSI from your Windows account. On first install, choose a folder and an optional desktop shortcut. |
+| Windows x64 | [Portable (.zip)](https://github.com/tsunsora/lock-on/releases/download/v26.12.51/LockOn-26.12.51-windows.zip) | Extract the entire folder somewhere writable, then open **Lock On.exe**. |
+| Android 8 and later | [Signed APK](https://github.com/tsunsora/lock-on/releases/download/v26.12.51/LockOn-26.12.51-android.apk) | Install the APK on an ARM64 or x86-64 device. |
 
 Windows builds are unsigned. Windows may show a SmartScreen warning.
 
 ### Updates and backups
 
-Open **Settings → Data & updates → App updates** to check for a stable release. Daily checks are on by default. Card database updates run on a separate weekly schedule.
+Check for a stable release under **Settings → Data & updates → App updates** on Windows or **Settings → Data → App updates** on Android. Daily checks are on by default. Card database updates run on a separate weekly schedule.
 
 - **Windows** keeps your installation type and profile. Removing the desktop shortcut leaves it off on subsequent updates. Choose **Download**, then **Restart and update**, or enable **Update automatically** to install on exit.
 - **Android** can download updates on unmetered networks. Confirm installation when Android prompts you.
@@ -41,7 +41,7 @@ Before moving to another device or replacing a portable installation, [back up y
 - **Build a deck.** Create a deck in **Decks**, then search by name, card number or effect. Filter by color, cost or type, choose artwork and add cards to the main deck or side.
 - **Test a list.** Check deck legality, review the level and cost curves, then practice an opening hand, mulligan and draws.
 - **Keep a record.** Organize decks in folders, track match results and compare versions. Restoring a card list keeps your latest notes and match records.
-- **Share a deck.** Export a text list, image, QR code or registration sheet. A copy sent through Sync includes notes and tags but omits the folder and match history.
+- **Share a deck.** Choose **More → Export** on phones or **Export** in the deck pane on larger screens. Share a text list, image or QR code, or print a registration sheet. A copy sent through Sync includes notes and tags but omits the folder and match history.
 - **Pair devices.** Connect both devices to the same network. Open **Sync** on Android and select the phone on Windows. Compare the six digits on both screens before approving. If discovery fails, use the desktop QR code or address.
 
 Use **Merge** to exchange deck changes. Review conflicts when two devices edit the same deck independently. **Mirroring replaces the receiving library.** Back up both devices first.

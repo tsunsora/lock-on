@@ -7,9 +7,11 @@ Use this map to check common tasks against the [Windows guide](../README.md#usin
 | Task | Windows | Android |
 | --- | --- | --- |
 | Find or create a deck | Decks, then an open deck tab | Decks, then open a deck |
-| Add cards | Search beside the deck | Add cards in the editor |
-| Review the list | Deck panel | Deck in the editor |
+| Add cards | Search beside the deck | Add cards → Main or Side, then search and tap Add |
+| Review the list | Deck panel | Deck → Main or Side. Use All types to narrow the list. |
 | Try an opening hand | Test | More → Test |
+| Share a deck | Export | More → Export → choose a format → Share |
+| Manage a deck | Deck menu | More → Manage deck on phones, header menu on wide screens |
 | Pair or transfer | Sync | Sync |
 | Update the app or catalog | Settings | Settings |
 

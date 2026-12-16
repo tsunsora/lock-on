@@ -6,23 +6,24 @@ import android.animation.ValueAnimator;
 import org.json.*;
 
 final class Practice {
-    private static final int PER_ROW=7;
+    private static final int PER_ROW=5;
     final MainActivity a;
     final LinearLayout hand, actions;
     final ScrollView scroll;
     boolean fan;
     int shown;
     final LinearLayout root;
-    final TextView title,status;
+    final TextView title,status,counts;
     final LinearLayout shieldsArea;
     boolean busy;
     static View page(MainActivity a){
         if(a.total<11){
             LinearLayout empty=EditorPages.column(a);empty.setGravity(Gravity.CENTER);
-            empty.addView(EditorPages.empty(a,"Not enough cards to test",
-                "Add at least 11 main-deck cards to draw a hand and set shields."),a.F,a.W);
-            empty.addView(a.primary("Add cards",v->a.openSection("ADD")));
-            return empty;
+            int needed=11-a.total;
+            empty.addView(EditorPages.empty(a,"Test an opening hand",
+                "Add "+needed+" more main-deck "+(needed==1?"card":"cards")+" to draw five and set six shields."),a.F,a.W);
+            ScrollView scroll=new ScrollView(a);scroll.setFillViewport(true);
+            scroll.addView(empty,a.F,a.W);return scroll;
         }
         return new Practice(a).root;
     }
@@ -31,19 +32,29 @@ final class Practice {
         root=EditorPages.column(a);
         int pad=a.dp(16);root.setPadding(pad,a.dp(8),pad,a.dp(10));
         LinearLayout header=a.box(false);
-        title=EditorPages.title(a,"Opening hand");
-        title.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        header.addView(title,a.flex());
+        title=a.heading("Opening hand",20);
+        counts=a.text("",13,a.SUB,false);
+        counts.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        LinearLayout state=EditorPages.column(a);
+        state.addView(title,a.F,a.W);
+        EditorPages.add(state,counts,3);
+        header.addView(state,a.flex());
         TextView restart=a.button("Restart",v->run("deal"));
-        restart.setBackground(null);
+        restart.setCompoundDrawablesRelative(a.inlineIcon("undo",a.MINT),null,null,null);
+        restart.setCompoundDrawablePadding(a.dp(6));
         header.addView(restart);
         root.addView(header,a.F,a.W);
         scroll=new ScrollView(a);
         LinearLayout table=EditorPages.column(a);hand=EditorPages.column(a);
+        table.setPadding(0,a.dp(12),0,a.dp(12));
         table.addView(hand,a.F,a.W);
-        shieldsArea=EditorPages.column(a);table.addView(shieldsArea,a.F,a.W);
+        shieldsArea=EditorPages.column(a);
+        shieldsArea.setBackground(a.pill(a.PANEL,16));
+        shieldsArea.setPadding(a.dp(10),a.dp(6),a.dp(10),a.dp(12));
+        EditorPages.add(table,shieldsArea,8);
         status=a.text("",14,a.SUB,false);
-        status.setPadding(0,a.dp(10),0,a.dp(10));table.addView(status,a.F,a.W);
+        status.setLineSpacing(a.dp(2),1);status.setGravity(Gravity.CENTER);
+        EditorPages.add(table,status,14);
         scroll.addView(table);
         root.addView(scroll,new LinearLayout.LayoutParams(a.F,0,1));
         actions=a.box(false);root.addView(actions,a.F,a.W);
@@ -59,7 +70,7 @@ final class Practice {
             else render(s,command);
         },error->{
             busy=false;
-            if(root.isAttachedToWindow())status.setText(error);
+            if(root.isAttachedToWindow()){status.setVisibility(View.VISIBLE);status.setText(error);}
         });
     }
     void action(String title,String command){
@@ -72,9 +83,10 @@ final class Practice {
         int left=state.optInt("left"), shields=state.optInt("shields");
         boolean redrawn=state.optBoolean("redrawn");
         title.setText(shields>0?"Turn "+(state.optInt("draws")+1):redrawn?"New hand":"Opening hand");
-        status.setText(shields>0?cards.length()+" in hand   ·   "+left+" in deck":redrawn?
-            "Mulligan used. Keep this hand to set your shields.":
-            "One mulligan available. Put all 5 cards on the bottom of your deck and draw 5 new cards.");
+        counts.setText(cards.length()+" in hand   ·   "+left+" in deck");
+        status.setVisibility(shields>0?View.GONE:View.VISIBLE);
+        status.setText(redrawn?"Mulligan used. Keep this hand to set your shields.":
+            "You can mulligan once. Put these five cards on the bottom and draw five more.");
         actions.removeAllViews();
         // A draw reveals one new card. Keep the earlier rows and their loaded artwork.
         boolean reset=command.equals("deal")||command.equals("mulligan")||command.equals("resume");
@@ -90,7 +102,10 @@ final class Practice {
                 if(i%PER_ROW==0)hand.addView(new Fan(),a.F,a.W);
                 Fan row=(Fan)hand.getChildAt(i/PER_ROW);
                 row.addCard(c,i%PER_ROW);
-                if(!reset)scroll.post(()->scroll.smoothScrollTo(0,row.getTop()));
+                if(!reset)scroll.post(()->{
+                    int top=hand.getTop()+row.getTop();
+                    if(a.motion())scroll.smoothScrollTo(0,top);else scroll.scrollTo(0,top);
+                });
                 continue;
             }
             LinearLayout row=a.box(false);row.setPadding(0,a.dp(4),0,a.dp(4));
@@ -139,7 +154,7 @@ final class Practice {
         }
         @Override protected void onMeasure(int w,int h){
             int width=MeasureSpec.getSize(w);
-            int card=Math.min(a.dp(154),Math.round(width*.37f));
+            int card=Math.min(a.dp(170),Math.round(width*.34f));
             int height=Math.round(card*88f/63);
             for(int i=0;i<getChildCount();i++)getChildAt(i).measure(
                 MeasureSpec.makeMeasureSpec(card,MeasureSpec.EXACTLY),
@@ -152,10 +167,10 @@ final class Practice {
                 View card=getChildAt(i);
                 float from=i-(count-1)*.5f;
                 int w=card.getMeasuredWidth(),h=card.getMeasuredHeight();
-                float step=Math.min(w*.78f,(width-w*1.28f)/Math.max(1,count-1));
+                float step=Math.min(w*.78f,(width-w*1.2f)/Math.max(1,count-1));
                 int x=Math.round((width-w)*.5f+step*from);
-                int y=Math.round(w*(.11f+.021f*from*from));
-                float angle=from*Math.min(4.5f,20f/count);
+                int y=Math.round(w*(.15f+.021f*from*from));
+                float angle=from*3.5f;
                 if(card.isLaidOut()&&card.getLeft()!=x&&a.motion()){
                     // Preserve the previous position during a draw, then fan out.
                     card.animate().cancel();
@@ -187,18 +202,25 @@ final class Practice {
         if(placed)for(int i=0;i<6;i++)if(cards.optJSONObject(i).optBoolean("burst"))bursts++;
         int burstCount=bursts;
         LinearLayout header=a.box(false);
-        TextView readout=a.text("Shields   6",14,a.INK,true);
-        header.addView(readout,a.flex());
+        TextView readout=a.heading("Shields   6",16);
+        readout.setMinHeight(a.dp(38));header.addView(readout,a.flex());
         TextView toggle=a.button("Reveal",null);toggle.setBackground(null);
         if(placed)header.addView(toggle);
         else header.addView(a.text("Set when you keep",13,a.SUB,false));
         shieldsArea.addView(header,a.F,a.W);
-        LinearLayout strip=a.box(false);
-        int available=shieldsArea.getWidth();
-        if(available<=0)available=a.getResources().getDisplayMetrics().widthPixels-a.dp(32);
-        int width=Math.max(1,Math.min(a.dp(76),(available-a.dp(20))/6));
+        // Size from this pane during measurement, including split-screen and rotation.
+        LinearLayout strip=new LinearLayout(a){
+            @Override protected void onMeasure(int w,int h){
+                int width=Math.max(1,Math.min(a.dp(76),(MeasureSpec.getSize(w)-a.dp(4)*5)/6));
+                for(int i=0;i<getChildCount();i++){
+                    ViewGroup.LayoutParams lp=getChildAt(i).getLayoutParams();
+                    lp.width=width;lp.height=Math.round(width*88f/63);
+                }
+                super.onMeasure(w,h);
+            }
+        };
         strip.setGravity(Gravity.CENTER);
-        strip.setPadding(0,a.dp(10),0,a.dp(8));
+        strip.setPadding(0,a.dp(4),0,0);
         shieldsArea.addView(strip,a.F,a.W);
         for(int i=0;i<6;i++){
             JSONObject card=placed?cards.optJSONObject(i):null;
@@ -208,7 +230,7 @@ final class Practice {
             stack.setContentDescription("Shield "+(i+1));
             if(placed)stack.setOnClickListener(v->CardInspect.open(a,card,""));
             stack.setEnabled(false);
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(width,Math.round(width*88f/63));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,0);
             if(i!=0)lp.setMarginStart(a.dp(4));
             strip.addView(stack,lp);
             if(a.motion())a.arrive(stack,14);

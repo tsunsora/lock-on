@@ -16,7 +16,9 @@ try {
     $assets="$run/assets"
     $dirs=@("$run/classes","$run/dex","$run/res/drawable","$run/res/drawable-nodpi",$assets)
     New-Item -ItemType Directory -Force -Path $dirs | Out-Null
-    Copy-Item ../assets/lock-on.png "$run/res/drawable/lock_on.png"
+    # Android 8+ masks adaptive icons itself. Keep the full-bleed background
+    # separate from the foreground, including Android 13 themed icons.
+    Copy-Item -Path "$PSScriptRoot/res/*" -Destination "$run/res" -Recurse -Force
     Copy-Item ../assets/gundam-card-back.webp "$run/res/drawable-nodpi/gundam_card_back.webp"
     Copy-Item ../assets/quicksand-bold.ttf,../licenses/Quicksand-OFL.txt,../licenses/Lucide-ISC.txt -Destination $assets
     # Build vector drawables from the same 24-unit stroke icons as the desktop.

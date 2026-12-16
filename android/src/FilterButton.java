@@ -15,7 +15,7 @@ final class FilterButton {
     void setActive(boolean active){
         view.setSelected(active);
         view.setContentDescription(active?"Filters, active":"Filters");
-        GradientDrawable surface=a.pill(active?a.BLUE:a.PANEL,10);
+        GradientDrawable surface=a.pill(active?a.BLUE:a.PANEL,16);
         if(active)surface.setStroke(Math.max(1,a.dp(1)),a.MINT);
         view.setBackground(surface);
     }

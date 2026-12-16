@@ -1,0 +1,3 @@
+<resources>
+    <bool name="side_navigation">true</bool>
+</resources>

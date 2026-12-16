@@ -35,19 +35,29 @@ final class CardInspect extends FrameLayout {
         window.setStatusBarColor(Color.BLACK);
         window.setNavigationBarColor(Color.BLACK);
         FrameLayout stage=new FrameLayout(a);
-        stage.setBackgroundColor(0xd6000000);
+        int tint=edge(color);
+        int glow=Color.rgb(Color.red(tint)/5,Color.green(tint)/5,Color.blue(tint)/5);
+        stage.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{0xff0b0d10,glow,0xff070809}));
         stage.setOnClickListener(v->dialog.dismiss());
         LinearLayout column=a.box(true);
         column.setGravity(Gravity.CENTER);
         column.setClipChildren(false);column.setClipToPadding(false);
+        // Reserve the top row in portrait. Short windows need all their height for art.
+        boolean shortScreen=a.getResources().getConfiguration().screenHeightDp<440;
+        if(!shortScreen){
+            LinearLayout header=EditorPages.column(a);
+            header.setPadding(a.dp(20),a.dp(12),a.dp(72),0);
+            TextView number=a.text(card.optString("id"),13,tint,true);
+            TextView title=a.heading(name,19);
+            title.setTextColor(Color.WHITE);
+            title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);
+            header.addView(number,a.F,a.W);
+            EditorPages.add(header,title,4);
+            column.addView(header,a.F,a.W);
+        }
         CardInspect cardView=new CardInspect(a,card,color);
-        column.addView(cardView,a.F,a.W);
-        TextView caption=a.text(name,17,0xe6ffffff,true);
-        caption.setMaxLines(2);caption.setEllipsize(TextUtils.TruncateAt.END);
-        caption.setPadding(a.dp(24),a.dp(4),a.dp(24),0);
-        caption.setGravity(Gravity.CENTER_HORIZONTAL|Gravity.TOP);
-        column.addView(caption,a.F,a.dp(56));
-        column.setPadding(0,a.dp(12),0,a.dp(12));
+        column.addView(cardView,new LinearLayout.LayoutParams(a.F,0,1));
         stage.addView(column,a.F,a.F);
         ImageButton close=a.closeButton(dialog,true);
         FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(a.dp(48),a.dp(48),Gravity.TOP|Gravity.END);
@@ -85,21 +95,21 @@ final class CardInspect extends FrameLayout {
 
     @Override protected void onMeasure(int widthSpec,int heightSpec){
         int width=MeasureSpec.getSize(widthSpec),height=MeasureSpec.getSize(heightSpec);
-        // Reserve 56 dp for the caption and 16 dp on both sides of the card for its shadow.
-        int w=Math.round(Math.min(width*.9f,Math.max(0,height-owner.dp(88))*63f/88));
+        // Keep enough room around all four edges for the shadow and tilt.
+        int w=Math.round(Math.min(width*.92f,Math.max(0,height-owner.dp(32))*63f/88));
         face.measure(MeasureSpec.makeMeasureSpec(w,MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(Math.round(w*88f/63),MeasureSpec.EXACTLY));
-        setMeasuredDimension(width,Math.min(height,face.getMeasuredHeight()+owner.dp(32)));
+        setMeasuredDimension(width,height);
     }
 
-    private static int edge(String color){
+    static int edge(String color){
         switch(color.toUpperCase(Locale.ROOT)){
             case "BLUE":return 0xff8dbafa;
             case "GREEN":return 0xff89d8a5;
             case "RED":return 0xffffa29a;
             case "PURPLE":return 0xffc0a5f5;
             case "WHITE":return 0xfff5f6fd;
-            default:return MainActivity.MINT;
+            default:return 0xffb1c7ed;
         }
     }
 

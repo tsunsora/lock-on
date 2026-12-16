@@ -1,0 +1,4 @@
+<resources>
+    <bool name="side_navigation">false</bool>
+    <bool name="wide_editor">false</bool>
+</resources>

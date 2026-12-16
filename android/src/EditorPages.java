@@ -26,7 +26,7 @@ final class EditorPages {
         scroll.addView(pages.body,F,W);
         switch(section) {
             case "ANALYSIS":
-                a.query("analysis","",0,pages::analysis);
+                a.query("analysis","",0,pages::analysis,error->add(pages.body,empty(a,"Analysis unavailable",error),0));
                 break;
             case "MATCHES":
                 return pages.matches(scroll);
@@ -79,7 +79,7 @@ final class EditorPages {
             });
             b.setSingleLine();
             b.setTextSize(14*a.fontScale);
-            b.setMinHeight(a.dp(42));
+            b.setMinHeight(a.dp(44));
             b.setPadding(p,0,p,0);
             b.setCompoundDrawablePadding(a.dp(6));
             split(row,b,4);
@@ -113,43 +113,69 @@ final class EditorPages {
     }
     private void analysis(JSONObject data) {
         JSONArray errors=data.optJSONArray("errors"), warnings=data.optJSONArray("warnings"),links=data.optJSONArray("links");
-        if(errors.length()+warnings.length()>0){
-            LinearLayout issues=tile(a);
-            for(int i=0;i<errors.length();i++)add(issues,a.text(errors.optString(i),14,DANGER,false),6);
-            for(int i=0;i<warnings.length();i++)add(issues,a.text(warnings.optString(i),14,SUB,false),6);
-            add(body,issues,12);
+        int issues=errors.length()+warnings.length();
+        if(issues>0){
+            LinearLayout check=tile(a);
+            int tint=errors.length()>0?DANGER:SUB;
+            TextView summary=a.text(issues==1?"Deck check":"Deck check   ·   "+issues,14,tint,true);
+            summary.setCompoundDrawablePadding(a.dp(8));
+            summary.setCompoundDrawablesRelative(a.inlineIcon("alert",tint),null,issues>1?a.inlineIcon("chevd",MINT):null,null);
+            add(check,summary,0);
+            LinearLayout extra=column(a);
+            for(int i=0;i<issues;i++){
+                boolean error=i<errors.length();
+                String message=error?errors.optString(i):warnings.optString(i-errors.length());
+                add(i==0?check:extra,a.text(message,14,error?INK:SUB,false),8);
+            }
+            if(issues>1){
+                extra.setVisibility(View.GONE);
+                add(check,extra,8);
+                a.interactive(check,14);
+                check.setOnClickListener(v->{
+                    boolean show=extra.getVisibility()!=View.VISIBLE;
+                    extra.setVisibility(show?View.VISIBLE:View.GONE);
+                    summary.setCompoundDrawablesRelative(a.inlineIcon("alert",tint),null,a.inlineIcon(show?"chevu":"chevd",MINT),null);
+                    if(show)a.arrive(extra,8);
+                });
+            }
+            add(body,check,0);
         }
-        LinearLayout stats=a.box(false);
+        LinearLayout overview=tile(a),stats=a.box(false);
         int[] counts={data.optInt("burst"),data.optInt("blocker"),links.length()};
         String[] labels={"Burst","Blockers","Links"};
         for(int i=0;i<3;i++){
-            LinearLayout cell=tile(a);
-            cell.setPadding(a.dp(10),a.dp(10),a.dp(10),a.dp(10));
-            TextView label=a.text(labels[i],12,SUB,true);
-            if(i==2 && counts[i]>0)label.setCompoundDrawablesRelative(null,null,a.inlineIcon("chevd",MINT),null);
-            add(cell,label,0);
-            add(cell,a.text(""+counts[i],23,INK,true),4);
-            split(stats,cell,8);
+            LinearLayout cell=column(a);
+            TextView value=a.heading(""+counts[i],24),label=a.text(labels[i],13,SUB,true);
+            value.setGravity(Gravity.CENTER);label.setGravity(Gravity.CENTER);
+            if(i==2&&counts[i]>0){
+                value.setTextColor(MINT);label.setTextColor(MINT);
+                cell.setBackground(a.pill(BLUE,12));
+                cell.setContentDescription(counts[i]+" links. Show details");
+            }
+            cell.setPadding(0,a.dp(6),0,a.dp(6));
+            add(cell,value,0);add(cell,label,2);
+            split(stats,cell,6);
         }
-        add(body,stats,12);
-        if(links.length()>0) {
-            LinearLayout list=tile(a);
+        add(overview,stats,0);add(body,overview,12);
+        if(links.length()>0){
+            LinearLayout list=column(a);
             for(int i=0;i<links.length();i++)add(list,a.text(links.optString(i),14,INK,false),8);
             list.setVisibility(View.GONE);
-            add(body,list,12);
+            add(overview,list,14);
             View trigger=stats.getChildAt(2);
-            a.interactive(trigger,14);
+            a.interactive(trigger,12);
             trigger.setOnClickListener(v->{
                 boolean show=list.getVisibility()!=View.VISIBLE;
                 list.setVisibility(show?View.VISIBLE:View.GONE);
-                ((TextView)((LinearLayout)v).getChildAt(0)).setCompoundDrawablesRelative(null,null,a.inlineIcon(show?"chevu":"chevd",MINT),null);
+                v.setSelected(show);
+                v.setContentDescription(counts[2]+" links. "+(show?"Hide":"Show")+" details");
                 if(show)a.arrive(list,8);
             });
         }
         JSONObject cost=data.optJSONObject("costs"),level=data.optJSONObject("levels");
         if(cost.length()+level.length()>0){
             LinearLayout panel=tile(a),header=a.box(false),summary=column(a),bars=a.box(false);
-            TextView label=a.text("",12,SUB,true),avg=a.text("",23,INK,true);
+            TextView label=a.text("",13,SUB,true),avg=a.heading("",24);
             add(summary,label,0);add(summary,avg,3);
             header.addView(summary,a.flex());
             IntConsumer update=i->{
@@ -160,7 +186,8 @@ final class EditorPages {
             if(cost.length()>0&&level.length()>0){
                 header.addView(tabs(a,new String[]{"Cost","Level"},null,0,update),a.dp(140),W);
             }
-            add(panel,header,0);add(panel,bars,10);
+            bars.setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+            add(panel,header,0);add(panel,bars,14);
             add(body,panel,12);
             update.accept(cost.length()==0?1:0);
         }
@@ -185,23 +212,28 @@ final class EditorPages {
         if(values.isEmpty())return;
         int lo=values.firstKey(),hi=values.lastKey();
         if((long)hi-lo<=11)for(long i=lo;i<=hi;i++)values.putIfAbsent((int)i,0);
+        // Keep a single value a bar instead of stretching it across the entire chart.
+        row.setWeightSum(Math.max(6,values.size()));
         for(Map.Entry<Integer,Integer> e:values.entrySet()){
             int n=e.getValue(),key=e.getKey();
             LinearLayout cell=column(a);
             cell.setGravity(Gravity.BOTTOM);
             TextView count=a.text(n==0?"":""+n,12,INK,true);
             count.setGravity(Gravity.CENTER);
-            cell.addView(count,F,a.dp(20));
+            count.setMaxLines(1);
+            count.setAutoSizeTextTypeUniformWithConfiguration(9,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+            cell.addView(count,F,a.dp(24));
             View bar=new View(a);bar.setBackground(a.pill(n==0?BLUE:MINT,4));
-            int h=a.dp(3+Math.round(66f*n/Math.max(1,high)));
+            int h=a.dp(3+Math.round(76f*n/Math.max(1,high)));
             cell.addView(bar,F,h);
             if(a.motion()&&n>0){
                 bar.setPivotY(h);bar.setScaleY(.05f);
                 bar.animate().scaleY(1).setDuration(180).setInterpolator(a.ease);
             }
             TextView tick=a.text((!level&&key==5)?"5+":""+key,12,SUB,false);
-            tick.setGravity(Gravity.CENTER);cell.addView(tick,F,a.dp(22));
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,a.dp(112),1);
+            tick.setGravity(Gravity.CENTER);cell.addView(tick,F,a.dp(24));
+            cell.setContentDescription((level?"Level ":"Cost ")+tick.getText()+", "+n+" cards");
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,a.dp(128),1);
             if(row.getChildCount()>0)lp.setMarginStart(a.dp(4));
             row.addView(cell,lp);
         }
@@ -213,7 +245,7 @@ final class EditorPages {
             if(!key.isEmpty()&&!"RESOURCE".equals(key)&&data.optInt(key)>0)items.put(key,data.optInt(key));
         }
         if(items.isEmpty())return;
-        add(legend,a.text(caption,14,INK,true),14);
+        add(legend,a.heading(caption,16),18);
         LinearLayout bar=a.box(false);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(F,a.dp(10));lp.topMargin=a.dp(8);
         legend.addView(bar,lp);
@@ -257,15 +289,16 @@ final class EditorPages {
             add(body,empty(a,"No games yet","Log a result to track your win rate."),0);
         }else{
             LinearLayout record=tile(a),score=a.box(false);
-            score.addView(a.heading(Math.round(wins*100f/games.length())+"% wins",19),a.flex());
+            score.addView(a.heading(Math.round(wins*100f/games.length())+"% wins",21),a.flex());
             score.addView(a.text(wins+"W   "+losses+"L   "+(games.length()-wins-losses)+"D",14,SUB,true));
             add(record,score,0);
             LinearLayout strip=a.box(false);
             for(int i=Math.max(0,games.length()-10);i<games.length();i++){
                 String result=games.optJSONObject(i).optString("result");
                 TextView item=a.text(result.substring(0,1),12,result.equals("WIN")?MINT:result.equals("LOSS")?DANGER:SUB,true);
-                item.setBackground(a.pill(BLUE,5));item.setGravity(Gravity.CENTER);
-                item.setMinHeight(a.dp(24));split(strip,item,3);
+                item.setContentDescription(result);
+                item.setBackground(a.pill((item.getCurrentTextColor()&0xffffff)|0x19000000,7));item.setGravity(Gravity.CENTER);
+                item.setMinHeight(a.dp(30));split(strip,item,4);
             }
             add(record,strip,10);add(body,record,0);
             if(!opponents.isEmpty()){
@@ -296,11 +329,14 @@ final class EditorPages {
             appendRows(games.length(),index->{
                 JSONObject g=games.optJSONObject(games.length()-1-index);
                 LinearLayout line=a.box(false),details=column(a);
-                line.setPadding(a.dp(12),a.dp(10),a.dp(10),a.dp(10));
-                line.setBackground(a.pill(PANEL,12));a.interactive(line,12);
+                line.setPadding(a.dp(14),a.dp(12),a.dp(14),a.dp(12));
+                line.setBackground(a.pill(PANEL,14));a.interactive(line,14);
                 String who=g.optString("opponent"),result=g.optString("result");
                 String label=result.equals("WIN")?"Win":result.equals("LOSS")?"Loss":"Draw";
                 TextView name=a.text(label+(who.isEmpty()?"":"   ·   "+who),15,INK,true);
+                android.graphics.drawable.Drawable dot=a.pill(result.equals("WIN")?MINT:result.equals("LOSS")?DANGER:SUB,5);
+                dot.setBounds(0,0,a.dp(9),a.dp(9));
+                name.setCompoundDrawablesRelative(dot,null,null,null);name.setCompoundDrawablePadding(a.dp(8));
                 name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);
                 add(details,name,0);
                 add(details,a.text(DeckTools.date(g.optLong("playedAt"))+(g.isNull("wentFirst")?"":g.optBoolean("wentFirst")?"   ·   1st":"   ·   2nd"),12,SUB,false),4);
@@ -457,10 +493,10 @@ final class EditorPages {
             JSONObject item=rows.get(i),deck=item.optJSONObject("deck");
             LinearLayout cell=tile(a);
             String title=conflict?(deck.optBoolean("deleted")?"Deleted · ":"")+deck.optString("name"):"Version "+(rows.size()-i);
-            TextView heading=a.text(title+"  ·  "+DeckTools.date(item.optLong("time")),14,INK,true);
+            TextView heading=a.text(title,15,INK,true);
             heading.setCompoundDrawablesRelative(null,null,a.inlineIcon("chev",SUB),null);
             add(cell,heading,0);
-            add(cell,a.text(count(deck,"MAIN")+" main  ·  "+count(deck,"CONSIDERING")+" side",13,SUB,false),6);
+            add(cell,a.text(DeckTools.date(item.optLong("time"))+"   ·   "+count(deck,"MAIN")+" main   ·   "+count(deck,"CONSIDERING")+" side",13,SUB,false),6);
             a.interactive(cell,14);
             cell.setOnClickListener(v->{
                 boolean opening=expanded!=cell;

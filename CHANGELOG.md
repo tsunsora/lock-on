@@ -1,5 +1,14 @@
 # Changelog
 
+## 26.12.51 (2026-12-16)
+
+- Android shows one cover per deck in the gallery. Switch to the compact list to see more decks at once. Your previous layout choice is preserved.
+- On phones, search and filters sit just above navigation. Search stays visible while you type. Short landscape windows move the controls beside the cards.
+- Choose Main or Side before adding cards. Tap the deck status to see rule issues and use More for deck tools. Card details keep the preview open while you compare alternate artwork.
+- Open More for Export and Manage deck. Tap card artwork or an export preview to enlarge it. Startup and theme color each have one picker in Settings.
+- Updated the welcome tour, practice hand, analysis, match history, versions, Sync and Settings. The larger Lock On icon supports Android launcher shapes and themed icons.
+- The Windows installer and portable app share the new version number. Windows features are unchanged.
+
 ## 26.12.50 (2026-12-16)
 
 - Android reuses recent search and filter results, loads smaller thumbnails for the gallery and skips redundant work when editing quantities.

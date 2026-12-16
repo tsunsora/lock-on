@@ -127,6 +127,16 @@ final class DeckTabs {
             p.scroll=null;
         }
     }
+    // The section is shared on a phone. Keep each page's search and scroll
+    // independent, but never land on a different section after tapping Add cards.
+    void selectSide(boolean side){
+        boolean deck=!a.inDeck;
+        Position other=position(key,deck,false);
+        if(other.side==side)return;
+        other.side=side;
+        if(deck){other.category="";other.scroll=null;}
+        views.put(key+(deck?":deck":":cards"),other);
+    }
     Position destination(int index){return position(ids.optString(index),true,false);}
     // Bind controls before the single destination page is rendered. Restore the
     // scroll position only after GridView has received the matching dataset.
@@ -192,7 +202,7 @@ final class DeckTabs {
             }
         });
         chip.setSingleLine();chip.setMaxWidth(a.dp(185));chip.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        chip.setTextSize(13);chip.setMinHeight(a.dp(44));chip.setBackground(null);
+        chip.setTextSize(13*a.fontScale);chip.setMinHeight(a.dp(42));chip.setPadding(a.dp(14),0,a.dp(14),0);chip.setBackground(null);
         chip.setOnLongClickListener(v->{
             if(id.equals(key)||!a.ready)return false;
             Set<String> remaining=new LinkedHashSet<>(open.keySet());

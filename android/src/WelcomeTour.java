@@ -154,7 +154,18 @@ final class WelcomeTour {
         page.addView(title,F,W);page.addView(body,F,W);
         switch(step){
             case 0:
-                fan();
+                ImageView brand=new ImageView(a);
+                // Render the vector directly at tour size, without a launcher-sized bitmap.
+                brand.setImageResource(a.getResources().getIdentifier("lock_on_mark","drawable",a.getPackageName()));
+                brand.setScaleType(ImageView.ScaleType.MATRIX);
+                brand.setBackground(a.pill(Color.WHITE,32));brand.setClipToOutline(true);
+                int logo=Math.min(picture-36,144);
+                int side=dp(logo);
+                float scale=side*1.4f/brand.getDrawable().getIntrinsicWidth();
+                android.graphics.Matrix fit=new android.graphics.Matrix();
+                fit.setScale(scale,scale);fit.postTranslate(-side*.2f,-side*.2f);
+                brand.setImageMatrix(fit);
+                center(scene,brand,logo,logo,0,0);
                 body.setText("A deck builder for the Gundam Card Game. Browse cards, build decks and test your opening hand.");
                 break;
             case 1:database();break;
@@ -212,13 +223,6 @@ final class WelcomeTour {
         plate.addView(image,F,F);
         a.load(image,art[index],false);
     }
-    private void fan(){
-        int w=Math.min((width-36)/3,(picture-32)*63/88);
-        card(scene,0,w-8,-w+12,10,-12);
-        card(scene,2,w-8,w-12,10,12);
-        card(scene,1,w,0,-4,0);
-    }
-
     private void database(){
         int w=Math.min((width-54)/3,(picture-42)*63/88);
         for(int i=0;i<3;i++){
@@ -280,10 +284,10 @@ final class WelcomeTour {
         field.setCompoundDrawablesRelative(a.inlineIcon("search",a.SUB),null,a.inlineIcon("sliders",a.MINT),null);
         field.setPadding(dp(12),0,dp(12),0);field.setCompoundDrawablePadding(dp(8));
         field.setBackground(a.pill(a.PANEL,12));field.setSingleLine();
-        center(scene,field,w,44,0,36-picture/2);
+        center(scene,field,w,44,0,picture/2-36);
         int thumb=Math.min((w-14)/3,(picture-78)*63/88);
-        for(int i=0;i<3;i++)card(scene,i,thumb,(i-1)*(thumb+8),28,0);
-        body.setText("In Cards, search by name, number or rules text. Filter by color, type, level or cost, then tap a card to inspect its artwork.");
+        for(int i=0;i<3;i++)card(scene,i,thumb,(i-1)*(thumb+8),-28,0);
+        body.setText("Search at the bottom of Cards. Tap a color or choose a type, then open Filters for level, cost and more. Tap any card to inspect it.");
     }
     private void devices(){
         int space=Math.min(84,(width-100)/2);
