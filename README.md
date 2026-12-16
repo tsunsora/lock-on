@@ -86,3 +86,13 @@ cargo test --locked --manifest-path android/core/Cargo.toml
 Lock On is an unofficial fan project, unaffiliated with Bandai. Gundam, card text and card images are copyright Bandai. The [card back](assets/gundam-card-back.webp) used on Windows and Android comes from the [official Gundam Card Game play guide](https://www.gundam-gcg.com/en/welcome/playguide.php). Card data comes from [gcg-api](https://gcgapi.com) under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
 
 The app uses [Quicksand](licenses/Quicksand-OFL.txt), [Lucide icons](licenses/Lucide-ISC.txt), [material-colors](licenses/material-colors-MIT.txt) and [WebP](licenses/libwebp-LICENSE.txt).
+
+## 👀 Visitors
+
+<div align="center">
+
+[![Lock On visitor counter](https://count.getloli.com/@tsunsora-lock-on?theme=rule34&padding=8&offset=0&align=top&scale=1&pixelated=1&darkmode=auto)](https://count.getloli.com/)
+
+<sub>Powered by [Moe Counter](https://github.com/journey-ad/Moe-Counter). The counter tracks image requests. GitHub caches images, so the total can differ from the number of visitors.</sub>
+
+</div>
