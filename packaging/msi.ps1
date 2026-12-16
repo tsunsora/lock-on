@@ -73,10 +73,11 @@ try {
     }
     $xml.WriteEndElement()
 } finally { $xml.Dispose() }
+& "$PSScriptRoot/setup-art.ps1" -OutputDirectory $work
 $obj=Join-Path $work 'windows.wixobj'
-& "$Wix/candle.exe" -nologo -arch x64 "-dVersion=$version" "-dIcon=$icon" "-dFiles=$files" "-dArtList=$list" -out $obj "$PSScriptRoot/windows.wxs"
+& "$Wix/candle.exe" -nologo -arch x64 "-dVersion=$version" "-dIcon=$icon" "-dBrand=$work" "-dFiles=$files" "-dArtList=$list" -out $obj "$PSScriptRoot/windows.wxs"
 # This package is deliberately per-user. ICE91 otherwise warns for every artwork file.
-& "$Wix/light.exe" -nologo -sice:ICE91 -ext "$Wix/WixUIExtension.dll" -cultures:en-us -out "$work/LockOn.msi" $obj
+& "$Wix/light.exe" -nologo -sice:ICE91 -ext "$Wix/WixUIExtension.dll" -cultures:en-us -loc "$PSScriptRoot/setup.wxl" -out "$work/LockOn.msi" $obj
 if ($SigningThumbprint) { Set-LockOnPublisherSignature "$work/LockOn.msi" }
 $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($output))
 [IO.File]::Copy("$work/LockOn.msi",$output)

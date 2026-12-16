@@ -30,17 +30,17 @@ Lock On is a working tool first. In impeccable's terms every screen is an **Oper
   - The library lays decks out in a grid.
   - Reading screens such as Sync stay under about 980 dp wide.
   - Phones show three cards across.
-  - **Space goes to cards.** Keep search, filters, sorting and the view switch close to the catalog. Make the main or side deck destination clear before adding cards.
+  - **Space goes to cards.** Keep search, filters, sorting and the view switch close to the catalog. Make the main or side deck destination clear before adding cards. The two slider handles swap positions on open and close, instantly with Reduced Motion. Highlight **Filters** only for explicit colors, types, stats, sets, rarities or traits. Deck colors, search, sorting and opening the panel all leave the button neutral on their own. Keep **Clear** on Windows and **Reset** on Android available for resettable choices even when Filters is neutral.
   - Keep card details open when a printing changes. Update the selected preview and let the user return to the same place in the list.
   - Deck strips start at 48 dp on wide windows and 56 dp on phones. Rows grow to fit their controls and larger text. In tight side-deck rows, the move and quantity controls sit below the card name.
   - On phones, a screen's title shares its row with that screen's main action. Rarely used actions go in a ⋮ menu, or in Settings when they cover the whole app, like Back up all decks. Folders and tags share one row: phones pick a folder from the heading, whose menu lists every folder with its count, New folder, and Rename and Remove for the open one. While a deck is held, the folders spread out as chips so it can be dropped on one.
   - The test hand fans out in groups of up to ten cards. Keep the one-time mulligan explanation visible above **Mulligan** and **Keep hand**. On short screens the six shields appear after keeping the hand. Put **Restart** in the header, away from the two opening choices. Cards drawn later carry a *Draw n* tag in the corner that stays in view.
 - **N5. Keep navigation in place.** Line up the Windows sidebars in Decks, Sync and Settings. Let Cards use the available width. Keep selected destinations visible during transitions.
-  - **Windows uses the native title bar.** Match the caption to the app theme and keep the system menu, window controls, resizing and Snap available.
+  - **Windows uses the native title bar.** Match its colours to the app theme. Show the Lock On name by itself on the left. Keep the native system menu, minimise, maximise, restore and close controls, window dragging, double-click to maximise, resize edges and Snap. Other systems keep their own title bar.
   - Keep Android navigation within reach and give each destination a label. Keep the deck count visible while adding cards.
 - **N6. Open decks in tabs.** Switching decks should preserve each deck’s search, filters and position. Selecting an open deck should focus its existing tab.
   - On Windows, keep open decks together after the main destinations. On Android, keep the active deck visible as the strip fills up. Long-press an inactive tab to close it.
-  - The editor's header (name, colours, legality) sits in its own row under the tabs. Deleting a deck closes its tab. New tabs rise and fade in. Closing a tab removes its actions immediately and lets the adjacent tabs fill the gap. The accent follows the selected tab while the desktop editor fades in place. Clicking the active tab keeps the current section and Undo.
+  - The editor's header (name, colours, legality) sits in its own row under the tabs. Deleting a deck closes its tab. New tabs rise and fade in. Closing a tab removes its actions immediately and lets the adjacent tabs fill the gap. The active desktop tab uses a tinted background and accent text without an underline. The editor fades in place when switching decks. Clicking the active tab keeps the current section and Undo.
 
 ## 2. Speed of building
 
@@ -171,9 +171,9 @@ Lock On follows the philosophy of Nintendo's recent menus (Switch 2 era) inside 
   - **Deck tiles.** On phones in compact view, frame one illustration from the chosen cover so it stays recognizable at small sizes. Phone galleries show the chosen cover in front of two distinct main deck cards, with the deck colours behind them. The Windows gallery uses one wide illustration per tile and keeps colour initials on the solid row with the deck name. Use initials when artwork is unavailable. Desktop opens in gallery view with artwork. Phones open in compact rows. Show All, Legal and Drafts above the unfiled and filed decks together. Counts reflect the current search. The heading opens a folder menu. Keep the view switch beside Sort. State and main deck count stay visible on a solid surface. Reserve the gauge for editing so rows of legal decks do not compete with drafts.
   - **Hero banner:** the editor header is a solid strip with the cover art fading in from the right under a scrim, so the deck's name always sits on calm space.
 - **V9. Keep navigation consistent with the theme** (N5).
-  - **The brand** uses a cobalt blue Lock On mark on white in both themes. Use the same artwork for the app icon and shortcuts.
+  - **The brand** is the cobalt blue Lock On mark on white in both themes. Keep it on the launch screen, taskbar, installer and shortcuts. The Windows title bar and navigation row omit the logo. On other platforms the brand tile at the start of the band gives way to the back button inside a deck. Wide screens carry no page title beside the navigation. The selected item names the screen.
   - Set the selected destination apart with a tinted background and a readable label.
-  - **Window controls** stay in the native Windows title bar.
+  - **Window controls** (N5, desktop) stay in the native title bar. Leave the caption buttons, hit targets, hover feedback and keyboard shortcuts to the operating system.
   - **Deck tabs** (N6) should remain distinct from the main destinations and use the theme accent for the current deck.
 
 ## 5a. Consistency (checked on every change)

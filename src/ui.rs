@@ -19,6 +19,7 @@ export global Palette {
     in-out property <color> thumb-ink;
     out property <color> line: ink.with-alpha(light ? 16% : 10%);
     out property <color> button: control.mix(ink, 94%);
+    out property <color> danger: light ? #a42937 : #ffb4ab;
     in-out property <color> accent: #96c3ff;
     in-out property <bool> light;
     changed light => { Widgets.color-scheme = self.light ? ColorScheme.light : ColorScheme.dark; }
@@ -201,8 +202,8 @@ component ListView inherits ScrollView {
 component ButtonKeys inherits FocusScope {
     x: 0px; width: 0px;
     in property <bool> available: true;
-    in property <bool> tour;
-    enabled: root.available && (!Motion.modal || root.tour);
+    in property <bool> in-modal;
+    enabled: root.available && (!Motion.modal || root.in-modal);
     callback activate();
     key-pressed(e) => {
         if (self.enabled && (e.text == Key.Space || e.text == Key.Return)) {
@@ -254,7 +255,7 @@ component Launch inherits Rectangle {
 }
 
 component Action inherits Rectangle {
-    in property <bool> tour;
+    in property <bool> in-modal;
     in property <image> glyph;
     in property <bool> plain;
     in property <bool> icon-only;
@@ -284,7 +285,8 @@ component Action inherits Rectangle {
     property <color> base: prominent ? Palette.accent : selected ? Palette.selected : plain ? transparent : Palette.button;
     background: base;
     opacity: available ? 1 : 0.44;
-    property <color> shown-ink: root.ink;
+    out property <color> shown-ink: root.ink;
+    out property <bool> held: touch.pressed;
     animate base, shown-ink { duration: Motion.short; easing: cubic-bezier(0.2, 0, 0, 1); }
     Rectangle {
         border-radius: root.border-radius;
@@ -314,8 +316,39 @@ component Action inherits Rectangle {
         }
     }
     touch := TouchArea { enabled: root.available; mouse-cursor: pointer; clicked => {root.fire();} }
-    key := ButtonKeys { tour: root.tour; available: root.available && root.visible; activate => {root.fire();} }
+    key := ButtonKeys { in-modal: root.in-modal; available: root.available && root.visible; activate => {root.fire();} }
     if key.has-focus: FocusLine { border-radius: root.border-radius; }
+}
+
+component FilterButton inherits Action {
+    in property <bool> expanded;
+    label: "Filters";
+    icon-only: true;
+    width: 48px; height: 40px;
+    accessible-expanded: root.expanded;
+    accessible-description: root.selected ? "Additional filters applied" : "No additional filters";
+
+    // The two handles trade places with the panel. Tint tracks the criteria independently.
+    property <length> offset: root.held && !Motion.reduced ? 0px : root.expanded ? -3px : 3px;
+    animate offset { duration: root.held ? Motion.short : Motion.long; easing: cubic-bezier(0.25, 0, 0.2, 1); }
+    for direction in [1, -1]: Rectangle {
+        x: Motion.snap((root.width - self.width) / 2);
+        y: Motion.snap((root.height - self.height) / 2 - direction * 4px);
+        width: Motion.snap(16px); height: Motion.snap(6px);
+        property <length> knob: self.width / 2 + direction * root.offset;
+        Rectangle {
+            x: 0px; width: parent.knob - 2px; height: 1.5px;
+            border-radius: 1px; background: root.shown-ink;
+        }
+        Rectangle {
+            x: parent.knob + 2px; width: parent.width - self.x; height: 1.5px;
+            border-radius: 1px; background: root.shown-ink;
+        }
+        Rectangle {
+            x: parent.knob - self.width / 2; width: parent.height; height: self.width;
+            border-radius: self.width / 2; border-width: 1.5px; border-color: root.shown-ink;
+        }
+    }
 }
 
 export enum ToastKind { success, info, working, undo, error }
@@ -1176,7 +1209,7 @@ component TourThemes inherits Rectangle {
             x: 14px; y: 112px; width: 16px; height: 16px; colorize: Palette.accent; source: @image-url("../assets/check.svg");
         }
         touch := TouchArea { mouse-cursor: pointer; clicked => {root.pick(i);} }
-        key := ButtonKeys { tour: true; activate => {root.pick(i);} }
+        key := ButtonKeys { in-modal: true; activate => {root.pick(i);} }
     }
 }
 
@@ -1204,11 +1237,11 @@ component TourDeck inherits Rectangle {
             Heading { horizontal-alignment: center; text: root.copies + (root.copies == 1 ? " copy" : " copies"); font-size: 16px; }
             Action {
                 x: 0px; width: 48px; height: 48px; plain: true; glyph: @image-url("../assets/minus.svg"); icon-only: true;
-                tour: true; label: "Remove a practice copy"; available: root.copies > 0; fire => {root.copies -= 1;}
+                in-modal: true; label: "Remove a practice copy"; available: root.copies > 0; fire => {root.copies -= 1;}
             }
             Action {
                 x: parent.width - self.width; width: 48px; height: 48px; selected: true; glyph: @image-url("../assets/plus.svg"); icon-only: true;
-                tour: true; label: "Add a practice copy"; available: root.copies < 4; fire => {root.copies += 1;}
+                in-modal: true; label: "Add a practice copy"; available: root.copies < 4; fire => {root.copies += 1;}
             }
         }
     }
@@ -1333,7 +1366,7 @@ component WelcomeTour inherits Arrival {
                     }
                     Action {
                         width: 194px; height: 42px; y: 174px; glyph: @image-url("../assets/database.svg");
-                        tour: true; label: "Card database"; fire => {root.database();}
+                        in-modal: true; label: "Card database"; fire => {root.database();}
                     }
                 }
                 if root.step == 2: TourDeck { card: root.cards[0]; copies <=> root.copies; }
@@ -1343,7 +1376,7 @@ component WelcomeTour inherits Arrival {
             }
             if root.step < 5: Action {
                 x: parent.width - self.width - 12px; y: 12px; width: 92px; plain: true;
-                tour: true; label: "Skip tour"; fire => {root.go(6);}
+                in-modal: true; label: "Skip tour"; fire => {root.go(6);}
             }
         }
         Rectangle {
@@ -1384,12 +1417,12 @@ component WelcomeTour inherits Arrival {
             }
             if root.step > 0: Action {
                 x: parent.width - 244px; width: 100px; height: 44px;
-                tour: true; label: "Back"; glyph: @image-url("../assets/back.svg");
+                in-modal: true; label: "Back"; glyph: @image-url("../assets/back.svg");
                 fire => {root.go(root.step - 1);}
             }
             Action {
                 x: parent.width - self.width; width: 132px; height: 44px; prominent: true;
-                tour: true; label: root.step == 5 ? "Start building" : "Next";
+                in-modal: true; label: root.step == 5 ? "Start building" : "Next";
                 fire => {root.go(root.step + 1);}
             }
         }
@@ -1470,8 +1503,10 @@ export component App inherits Window {
     in-out property <int> type-index;
     in-out property <int> color-index;
     in-out property <int> dialog;
+    in-out property <string> reset-code;
     changed dialog => {
         Motion.modal = root.dialog != 0 || root.card-menu == 5;
+        if (root.dialog != 52) { root.reset-code = ""; }
         if (root.dialog != 21 && root.dialog != 25) { root.tour-catalog = false; }
     }
     in-out property <string> draft-name;
@@ -1572,6 +1607,7 @@ export component App inherits Window {
     in property <bool> deck-grid;
     in property <image> picture;
     in property <bool> filtered;
+    property <bool> can-clear-filters: root.filtered || root.only || root.card-sort != root.default-sort || root.card-trait != "";
     in property <int> print-count;
     in property <int> print-index;
     in property <int> draws;
@@ -1915,6 +1951,24 @@ export component App inherits Window {
                         Action { x: parent.width - self.width; width: 80px; height: 36px; label: "Import"; fire => {root.act("import",0);} }
                     }
                 }
+                if root.settings-section == 3: Rectangle {
+                    height: 84px; border-radius: 12px; background: Palette.panel;
+                    Label {
+                        x: 16px; y: 12px; height: 24px; font-family: "Quicksand"; font-size: 16px;
+                        font-weight: 700; text: "Reset Lock On";
+                    }
+                    Label {
+                        x: 16px; y: 38px; width: parent.width - 208px; height: 36px;
+                        color: Palette.muted; font-size: 13px; wrap: word-wrap; vertical-alignment: top;
+                        text: "Permanently erase data on this PC. Back up your decks first.";
+                    }
+                    Action {
+                        x: parent.width - self.width - 16px; width: 158px; height: 40px;
+                        label: "Delete all data"; glyph: @image-url("../assets/trash.svg");
+                        ink: Palette.danger; background: Palette.danger.with-alpha(12%);
+                        fire => {root.act("reset-data",0);}
+                    }
+                }
             }
         }
     }
@@ -2057,13 +2111,6 @@ export component App inherits Window {
                     clicked=>{root.act("close-at",i);}
                     pointer-event(e)=>{if(e.kind == PointerEventKind.up && e.button == PointerEventButton.middle){root.act("close-at",i);}}
                 }
-            }
-            if root.active-tab >= 0: Rectangle {
-                property <length> center: (root.active-tab + 0.5) * root.tab-width - 2px;
-                animate center {duration:Motion.long; easing:cubic-bezier(0.2,0,0,1);}
-                x:Motion.snap(self.center - self.width/2); y:45px;
-                width:Motion.snap(28px + 18px * sin(180deg * root.tab-swap)); height:3px;
-                border-radius:2px; background:Palette.accent;
             }
         }
     }
@@ -2285,12 +2332,12 @@ export component App inherits Window {
         border-radius:12px; background:Palette.tile; border-width:1px; border-color:Palette.line;
     }
     property <bool> controls-above: root.screen == 2 && root.narrow-cards;
-    property <length> search-top: root.card-top + (root.controls-above ? 46px : 0px);
+    out property <length> search-top: root.card-top + (root.controls-above ? 46px : 0px);
     property <length> search-pos: root.margin + (root.screen == 2 && !root.controls-above ? 161px : 0px);
     property <length> card-view-pos: root.margin + root.card-width - 76px;
     property <length> sort-width: 124px;
     property <length> sort-pos: root.card-view-pos + (root.controls-above ? 76px : -8px) - root.sort-width;
-    property <length> filter-pos: root.sort-pos - 56px;
+    out property <length> filter-pos: root.sort-pos - 56px;
     property <length> result-count-width: root.query == "" ? 0px : 44px;
     property <[string]> sort-labels: ["Number", "Level", "Cost", "Name", "AP", "HP", "Newest"];
     card-search := Field {
@@ -2316,10 +2363,9 @@ export component App inherits Window {
             fire => {if (root.side != (i == 1)) {root.act("side",0);}}
         }
     }
-    if root.catalog-shown: Action {
-        x: root.filter-pos; y: root.search-top; width: 48px; height: 40px;
-        glyph: @image-url("../assets/sliders.svg"); label: "Filters"; icon-only: true;
-        selected: root.show-filters || root.filtered;
+    if root.catalog-shown: FilterButton {
+        x: root.filter-pos; y: root.search-top;
+        expanded: root.show-filters; selected: root.filtered;
         fire => { root.act("filters",0); }
     }
     if root.catalog-shown: Action {
@@ -2401,9 +2447,9 @@ export component App inherits Window {
                 fire=>{root.card-menu = 3;}}
             Action {x:129px; width:76px; label:root.card-rarity-caption; selected:root.card-rarity-caption != "Rarity";
                 fire=>{root.card-menu = 4;}}
-            Field {x:213px; width:parent.width - self.x - (root.filtered ? 70px : 0px); hint:"Trait";
+            Field {x:213px; width:parent.width - self.x - (root.can-clear-filters ? 70px : 0px); hint:"Trait";
                 value <=> root.card-trait; change=>{root.act("card-trait",0);}}
-            if root.filtered: Action {x:parent.width - 64px; width:64px; label:"Clear"; fire=>{root.act("clear",0);}}
+            if root.can-clear-filters: Action {x:parent.width - 64px; width:64px; label:"Clear"; fire=>{root.act("clear",0);}}
         }
     }
     if root.catalog-shown && !root.defer-results: results := ScrollView {
@@ -3575,7 +3621,7 @@ export component App inherits Window {
                 property <string> key: parent.folders ? (i==0 ? "rename" : "delete") : root.options[i].action;
                 x:6px;y:6px + i*44px;height:44px;width:parent.width - 12px;leading:true;plain:true;
                 label:parent.folders ? (i==0 ? "Rename" : "Remove folder") : root.options[i].label;
-                ink:self.key=="delete" ? (Palette.light ? #a42937 : #ffb4ab) : Palette.ink;
+                ink:self.key=="delete" ? Palette.danger : Palette.ink;
                 glyph:self.key=="rename" ? @image-url("../assets/edit.svg") : self.key=="move-folder" ? @image-url("../assets/folder.svg")
                     : self.key=="duplicate" ? @image-url("../assets/decks.svg") : self.key=="export" ? @image-url("../assets/export.svg")
                     : self.key=="delete" ? @image-url("../assets/trash.svg") : self.key=="text" ? @image-url("../assets/text.svg") : @image-url("../assets/versions.svg");
@@ -3625,6 +3671,45 @@ export component App inherits Window {
                 available:root.dialog==34 || root.dialog==35 || root.first!="";
                 label:root.dialog==33 ? "Create folder" : root.dialog==34 ? "Move" : root.dialog==35 ? "Remove" : "Rename";
                 fire=>{root.act(root.dialog==33 ? "folder" : root.dialog==34 ? "move-here" : root.dialog==35 ? "removeFolder" : "renameFolder",0);}
+            }
+        }
+    }
+    if root.dialog == 52: Rectangle {
+        background: Palette.light ? #15213a77 : #060b15bc;
+        TouchArea { clicked => {root.dismiss();} }
+        Arrival {
+            y: Motion.snap((parent.height - self.height) / 2 + self.rise);
+            width: 512px; height: 336px; border-radius: 16px;
+            background: Palette.panel; border-color: Palette.line; border-width: 1px;
+            TouchArea {}
+            Rectangle {
+                x: 24px; y: 22px; width: 36px; height: self.width; border-radius: 18px;
+                background: Palette.danger.with-alpha(12%);
+                Image { width: 20px; height: 20px; source: @image-url("../assets/trash.svg"); colorize: Palette.danger; }
+            }
+            Heading { x: 72px; y: 22px; height: 36px; font-size: 20px; text: "Delete all data on this PC?"; }
+            Label {
+                x: 24px; y: 74px; width: parent.width - 48px; height: 44px; wrap: word-wrap;
+                text: "This permanently deletes your decks, folders, version and match history, settings, downloads and sync pairings from this installation.";
+            }
+            Label {
+                x: 24px; y: 122px; width: parent.width - 48px; height: 44px; wrap: word-wrap; color: Palette.muted;
+                text: "Saved backups and other devices are unaffected. Lock On will close and start fresh the next time you open it.";
+            }
+            Label { x: 24px; y: 181px; height: 22px; font-weight: 600; text: "Type DELETE to confirm. This can’t be undone."; }
+            Field {
+                x: 24px; y: 210px; width: parent.width - 48px; hint: "DELETE";
+                value <=> root.reset-code; init => {self.focus();}
+            }
+            Action {
+                x: parent.width - 278px; y: parent.height - 64px; width: 96px; height: 40px;
+                in-modal: true; label: "Cancel"; fire => {root.dismiss();}
+            }
+            Action {
+                x: parent.width - 172px; y: parent.height - 64px; width: 148px; height: 40px;
+                in-modal: true; label: "Delete all data"; available: root.reset-code == "DELETE";
+                background: Palette.danger; ink: Palette.light ? white : #561620;
+                fire => {root.act("confirm-reset",0);}
             }
         }
     }

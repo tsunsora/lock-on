@@ -71,6 +71,15 @@ final class SettingsPanel {
         group.addView(row,a.F,a.W);
     }
 
+    void destructiveAction(String label,Runnable action){
+        TextView button=a.button(label,v->{dialog.dismiss();action.run();});
+        button.setTextColor(a.DANGER);
+        button.setBackground(a.pill((a.DANGER&0xffffff)|0x16000000,15));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.F,a.W);
+        lp.topMargin=a.dp(16);
+        sections.addView(button,lp);
+    }
+
     void show(){
         dialog.show();
         dialog.getWindow().setLayout(width,a.W);

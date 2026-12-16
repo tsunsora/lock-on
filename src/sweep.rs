@@ -101,7 +101,7 @@ pub(super) fn install(a: &App, state: Rc<RefCell<State>>, tick: &Timer, dir: Pat
 }
 
 // Exercise the live tab targets, including a replacement at the same index.
-// Capture the top strip only so encoding a frame doesn't consume the next cue.
+// Capture just the controls so encoding a frame doesn't consume the next cue.
 pub(super) fn tab_review(app: &App, timer: &Timer, dir: PathBuf) {
     use slint::platform::{PointerEventButton, WindowEvent};
     let weak = app.as_weak();
@@ -122,11 +122,12 @@ pub(super) fn tab_review(app: &App, timer: &Timer, dir: PathBuf) {
         };
         let capture = |name: &str| {
             let frame = window.take_snapshot().unwrap();
-            let h = (94. * scale) as u32;
+            let h = (if name.starts_with("filters-") { 270. } else { 94. } * scale) as u32;
             image::save_buffer(dir.join(format!("tabs-{name}.png")),
                 &frame.as_bytes()[..(frame.width()*h*4) as usize],frame.width(),h,image::ColorType::Rgba8).unwrap();
         };
-        let delay = if matches!(step, 1 | 3 | 6 | 8 | 10) {40} else {300};
+        let filters = || pointer(&a, a.get_filter_pos()+24., a.get_search_top()+20., true);
+        let delay = if matches!(step, 1 | 3 | 6 | 8 | 10 | 17 | 20) {40} else {300};
         if since.elapsed() < Duration::from_millis(delay) { return; }
         match step {
             0 => {a.set_reduce_motion(false); open(0);}
@@ -207,9 +208,37 @@ pub(super) fn tab_review(app: &App, timer: &Timer, dir: PathBuf) {
                 a.invoke_act("cycle".into(),-1);
                 active(0);
                 assert_eq!(a.get_query(),"Gundam");
+                a.set_reduce_motion(false);
+                if !a.get_only() {a.invoke_act("deck-colors".into(),0);}
             }
             16 => {
-                fs::write(dir.join("tab-checks.txt"),"Open, select, close, middle-click, last tab, reveal, rapid switches, per-deck search, reselection, cycling and Reduced Motion passed.").unwrap();
+                assert!(a.get_only() && !a.get_filtered() && !a.get_show_filters());
+                capture("filters-default");
+                filters();
+            }
+            17 => capture("filters-opening"),
+            18 => {
+                assert!(a.get_show_filters() && !a.get_filtered());
+                capture("filters-open");
+                a.invoke_act("types".into(),1);
+            }
+            19 => {
+                assert!(a.get_filtered());
+                capture("filters-active");
+                filters();
+            }
+            20 => capture("filters-closing"),
+            21 => {
+                assert!(!a.get_show_filters() && a.get_filtered());
+                capture("filters-closed");
+                a.set_reduce_motion(true);
+                a.invoke_act("types".into(),1);
+                filters();
+            }
+            22 => {
+                assert!(a.get_only() && !a.get_filtered() && a.get_show_filters());
+                capture("filters-reduced");
+                fs::write(dir.join("tab-checks.txt"),"Open, select, close, middle-click, last tab, reveal, rapid switches, per-deck search, reselection, cycling, additional filters and Reduced Motion passed.").unwrap();
                 slint::quit_event_loop().unwrap();
             }
             _ => unreachable!()

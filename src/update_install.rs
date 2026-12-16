@@ -41,13 +41,31 @@ fn identify(exe: &Path, installed: &Path, marker: Option<&str>) -> Option<Packag
 }
 
 #[cfg(windows)]
+fn install_dir(registered: Option<String>, local_data: Option<PathBuf>) -> Option<PathBuf> {
+    // Older MSIs wrote only Version. Never resolve a malformed registry
+    // path relative to the directory from which Lock On was launched.
+    let dir = match registered {
+        Some(path) => PathBuf::from(path),
+        None => local_data?.join("Programs/Lock On Native"),
+    };
+    dir.is_absolute().then_some(dir)
+}
+
+#[cfg(windows)]
 pub(crate) fn installed_package() -> Option<Package> {
-    let installed = PathBuf::from(env::var_os("LOCALAPPDATA")?).join("Programs/Lock On Native");
-    let version = windows_registry::CURRENT_USER
+    let key = windows_registry::CURRENT_USER
         .open(r"Software\Lock On\Native")
-        .and_then(|key| key.get_string("Version"))
         .ok();
-    identify(&env::current_exe().ok()?, &installed, version.as_deref())
+    let read = |name: &str| key.as_ref()?.get_string(name).ok();
+    let installed = install_dir(
+        read("InstallDir"),
+        env::var_os("LOCALAPPDATA").map(PathBuf::from),
+    )?;
+    identify(
+        &env::current_exe().ok()?,
+        &installed,
+        read("Version").as_deref(),
+    )
 }
 
 #[cfg(not(windows))]
@@ -156,6 +174,23 @@ mod tests {
             "arbitrary.msi",
         ] {
             assert!(payload_name(Path::new(other), Package::Msi).is_none());
+        }
+    }
+
+    #[test]
+    fn msi_prefers_the_registered_folder_and_supports_legacy_installs() {
+        let local = PathBuf::from(r"C:\Users\Example\AppData\Local");
+        let custom = r"D:\Card Games\Lock On\";
+        assert_eq!(
+            install_dir(Some(custom.into()), Some(local.clone())),
+            Some(PathBuf::from(custom))
+        );
+        assert_eq!(
+            install_dir(None, Some(local.clone())),
+            Some(local.join("Programs/Lock On Native"))
+        );
+        for invalid in ["", ".", r"D:Lock On", r"\Lock On"] {
+            assert_eq!(install_dir(Some(invalid.into()), Some(local.clone())), None);
         }
     }
 

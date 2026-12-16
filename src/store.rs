@@ -386,6 +386,29 @@ impl Store {
         })?;
         Ok(store)
     }
+    /// Forget the whole local identity, without producing deletions for sync.
+    /// Finish the sidecar cleanup before committing the database changes.
+    pub fn reset(&self, clear_files: impl FnOnce() -> Result<()>) -> Result<()> {
+        let mut conn = self.0.lock().map_err(err)?;
+        conn.pragma_update(None, "secure_delete", true)
+            .map_err(err)?;
+        let tx = conn.transaction().map_err(err)?;
+        tx.execute_batch(
+            "DELETE FROM edges;
+             DELETE FROM rev;
+             DELETE FROM sqlite_sequence WHERE name='rev';
+             DELETE FROM peers;
+             DELETE FROM config;",
+        )
+        .map_err(err)?;
+        // An absent ID signals first launch and would import a legacy library again.
+        set(&tx, "id", &id())?;
+        clear_files()?;
+        tx.commit().map_err(err)?;
+        // The reset has committed even if another reader delays WAL cleanup.
+        let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)");
+        Ok(())
+    }
     pub fn has_catalog(&self) -> Result<bool> {
         self.tx(|c| {
             c.query_row(

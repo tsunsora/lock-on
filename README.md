@@ -19,11 +19,11 @@ No account, no cloud server, no ads.
 
 Choose a download from [GitHub Releases](https://github.com/tsunsora/lock-on/releases/latest). The Windows and Android releases include a card database and artwork for offline use.
 
-| Platform | Download for 26.12.38 | How to run it |
+| Platform | Download for 26.12.44 | How to run it |
 | --- | --- | --- |
-| Windows x64 | [Installer (.msi)](https://github.com/tsunsora/lock-on/releases/download/v26.12.38/LockOn-26.12.38-windows.msi) | Close Lock On and run the installer from your Windows account. |
-| Windows x64 | [Portable (.zip)](https://github.com/tsunsora/lock-on/releases/download/v26.12.38/LockOn-26.12.38-windows.zip) | Extract the entire folder somewhere writable, then open **Lock On.exe**. |
-| Android 8 and later | [Signed APK](https://github.com/tsunsora/lock-on/releases/download/v26.12.38/LockOn-26.12.38-android.apk) | Install the APK on an ARM64 or x86-64 device. |
+| Windows x64 | [Installer (.msi)](https://github.com/tsunsora/lock-on/releases/download/v26.12.44/LockOn-26.12.44-windows.msi) | Run the MSI from your Windows account. On first install, choose a folder and an optional desktop shortcut. |
+| Windows x64 | [Portable (.zip)](https://github.com/tsunsora/lock-on/releases/download/v26.12.44/LockOn-26.12.44-windows.zip) | Extract the entire folder somewhere writable, then open **Lock On.exe**. |
+| Android 8 and later | [Signed APK](https://github.com/tsunsora/lock-on/releases/download/v26.12.44/LockOn-26.12.44-android.apk) | Install the APK on an ARM64 or x86-64 device. |
 
 Windows builds are unsigned. Windows may show a SmartScreen warning.
 
@@ -31,7 +31,7 @@ Windows builds are unsigned. Windows may show a SmartScreen warning.
 
 Open **Settings → Data & updates → App updates** to check for a stable release. Daily checks are on by default. Card database updates run on a separate weekly schedule.
 
-- **Windows** keeps your installation type and profile. Choose **Download**, then **Restart and update**, or enable **Update automatically** to install on exit.
+- **Windows** keeps your installation type and profile. Removing the desktop shortcut leaves it off on subsequent updates. Choose **Download**, then **Restart and update**, or enable **Update automatically** to install on exit.
 - **Android** can download updates on unmetered networks. Confirm installation when Android prompts you.
 
 Before moving to another device or replacing a portable installation, [back up your decks and transfer your profile](docs/RUST_MIGRATION.md). Keep the original until you’ve checked your decks.

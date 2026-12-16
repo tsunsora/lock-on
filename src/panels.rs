@@ -658,6 +658,24 @@ impl State {
         let dialog = a.get_dialog();
         match cmd {
             "settings" => self.navigate(a, 3),
+            "reset-data" if dialog == 0 && a.get_screen() == 3 && a.get_settings_section() == 3 => {
+                a.set_reset_code("".into());
+                a.set_dialog(52);
+            }
+            "confirm-reset" => {
+                if dialog != 52
+                    || a.get_screen() != 3
+                    || a.get_settings_section() != 3
+                    || a.get_reset_code() != "DELETE"
+                {
+                    return Err("Type DELETE to confirm.".into());
+                }
+                if self.panels.job.is_some() || a.get_update_busy() {
+                    return Err("Wait for the current task to finish, then try again.".into());
+                }
+                slint::quit_event_loop().map_err(err)?;
+                self.reset_requested = true;
+            }
             "pref-tour" => {
                 if i >= 6 {
                     self.tour_art(a, false);

@@ -16,7 +16,7 @@ For a new catalog, use a disposable profile. The Windows executable's `--prepare
 
 ## Build and test
 
-Run from the repository root with the offline files in place. Use the version in the manifest for output names.
+Run from the repository root with the offline files in place. Use the version of the built Windows executable for the ZIP and MSI filenames.
 
 ```powershell
 cargo fmt --check
@@ -24,7 +24,7 @@ cargo fmt --manifest-path android/core/Cargo.toml --check
 cargo test --release --locked
 cargo test --locked --manifest-path android/core/Cargo.toml -- --include-ignored
 cargo build --release --locked
-$version = ([xml](Get-Content android/AndroidManifest.xml -Raw)).manifest.versionName
+$version = (Get-Item ./target/release/lock-on.exe).VersionInfo.ProductVersion
 $zip = "./dist/LockOn-$version-windows.zip"
 $msi = "./dist/LockOn-$version-windows.msi"
 ./packaging/package.ps1 -OutputPath $zip
@@ -32,6 +32,14 @@ $msi = "./dist/LockOn-$version-windows.msi"
 ```
 
 The [portable packager](packaging/package.ps1) selects artwork by the SHA-256 of each catalog URL. Verify the file list and run the [desktop checks](docs/UI_PLAN.md) on disposable data. Use `msiexec /a` with a new target folder to inspect the MSI. For an unsigned installer, compare all extracted app files with the ZIP by hash. Test installation, shortcuts, upgrade and uninstall in an isolated Windows account.
+
+### Windows setup
+
+Run the [MSI checks](packaging/check-msi.ps1) with the packaged installer in PowerShell. For example, run `./packaging/check-msi.ps1 -Msi $msi`. The script uses WiX 3's Windows Installer library in read-only sessions. It searches a scratch desktop and supplies test values for the prior installation. It checks which components the MSI selects without installing the app.
+
+In a disposable Windows account, check the [setup screens](packaging/setup.wxi), Browse, Back, the confirmation summary and optional launch. On a fresh install the desktop option starts off. The Start menu entry is always installed. Choose a writable folder with spaces and verify the saved deck, update type and location after a restart. Repeat with both an interactive upgrade and the updater's `/passive` installation. Cover an existing shortcut, one deleted manually, and an upgrade from a version before 26.12.39. Verify the separate shortcut names with the Kotlin app present.
+
+The MSI stores the installation folder beside the version in `HKCU\Software\Lock On\Native`. The [updater](src/update_install.rs) checks the path and version together. Preserve the original default folder for earlier installations. The deck profile lives under the program folder and stays outside the MSI file list.
 
 ### App update checks
 

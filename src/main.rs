@@ -24,6 +24,7 @@ mod desktop;
 use model::{Card, Catalog, Deck, Game};
 mod practice;
 mod release;
+mod reset;
 mod update;
 mod update_install;
 use practice::Practice;
@@ -155,6 +156,7 @@ struct State {
     current: usize,
     empty: Record,
     profile: PathBuf,
+    reset_requested: bool,
     images: RefCell<art::Cache>,
     grid: RefCell<grid::Grid>,
     editor_warmup: RefCell<Option<art::Pending>>,
@@ -401,13 +403,6 @@ impl State {
         let query = a.get_query();
         let q = query.trim();
         a.set_only(self.only);
-        a.set_filtered(
-            self.browsing_order != a.get_default_sort() as usize
-                || self.filters.iter().any(|v| !v.is_empty())
-                || self.only
-                || a.get_type_index() != 0
-                || a.get_color_index() != 0,
-        );
         let in_order = q.is_empty() && self.browsing_order == 0;
         let mut list: Vec<_> = if in_order {
             self.catalog
@@ -429,6 +424,15 @@ impl State {
             .filter(|s| !s.is_empty())
             .map(str::to_lowercase)
             .collect();
+        // Deck colors has its own indicator. Only explicit criteria light up Filters.
+        a.set_filtered(
+            colors != 0
+                || types != 0
+                || [set, rarity, level, cost, ap, hp]
+                    .iter()
+                    .any(|v| !v.is_empty())
+                || !needles.is_empty(),
+        );
         list.retain(|c| {
             (screen != 2
                 || c.playable()
@@ -1565,17 +1569,28 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
         assert_eq!(a.get_print_index(), 1);
     }
     s.act(a, "types", 1)?;
+    assert!(a.get_filtered());
     let units = a.get_matches();
     s.act(a, "types", 2)?;
     assert!(a.get_matches() > units);
     s.act(a, "types", 0)?;
     s.act(a, "filters", 0)?;
-    assert!(a.get_show_filters() && a.get_dialog() == 0);
+    assert!(a.get_show_filters() && a.get_dialog() == 0 && !a.get_filtered());
+    s.act(a, "card-sort", 4)?;
+    assert!(!a.get_filtered());
+    s.act(a, "colors", 1)?;
+    assert!(a.get_filtered());
+    s.act(a, "colors", 1)?;
+    assert!(!a.get_filtered());
+    for (text, active) in [("Clan", true), (" , ", false), ("", false)] {
+        a.set_card_trait(text.into());
+        s.act(a, "card-trait", 0)?;
+        assert_eq!(a.get_filtered(), active);
+    }
     let ap = a.get_card_strips().row_data(2).unwrap();
     let two = ap.cells.iter().position(|r| r.label == "2").unwrap() as i32;
     s.pick_stat(a, 2, two, two + 1);
-    s.act(a, "card-sort", 4)?;
-    assert!(a.get_matches() > 0);
+    assert!(a.get_filtered() && a.get_matches() > 0);
     assert!(a.get_cards().iter().filter(|v| !v.id.is_empty()).all(|v| {
         s.catalog
             .card(&v.id)
@@ -1587,6 +1602,24 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
     s.act(a, "filters", 0)?;
     s.native(a, "settings", 0)?;
     assert_eq!(a.get_screen(), 3);
+    let section = a.get_settings_section();
+    a.set_settings_section(3);
+    s.act(a, "reset-data", 0)?;
+    assert_eq!(a.get_dialog(), 52);
+    for input in ["", "delete", "DELET", "DELETE "] {
+        a.set_reset_code(input.into());
+        assert!(s.act(a, "confirm-reset", 0).is_err());
+    }
+    a.set_reset_code("DELETE".into());
+    a.set_update_busy(true);
+    assert!(s.act(a, "confirm-reset", 0).is_err());
+    a.set_update_busy(false);
+    a.invoke_dismiss();
+    assert!(s.act(a, "confirm-reset", 0).is_err());
+    s.act(a, "reset-data", 0)?;
+    assert!(a.get_reset_code().is_empty() && !s.reset_requested);
+    a.invoke_dismiss();
+    a.set_settings_section(section);
     let catalog_ptr = s.catalog.cards.as_ptr();
     let before_printings = s
         .catalog
@@ -1694,7 +1727,15 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
     s.act(a, "send-choice", 0)?;
     assert_eq!(a.get_send_count(), 0);
     s.open(a, "prototype-0");
+    let was_only = s.only;
+    if !was_only {
+        s.act(a, "deck-colors", 0)?;
+    }
+    assert!(a.get_only() && !a.get_filtered());
+    s.act(a, "types", 1)?;
+    assert!(a.get_only() && a.get_filtered());
     s.open(a, "prototype-1");
+    assert!(!a.get_filtered());
     s.open(a, "prototype-2");
     s.open(a, "prototype-1");
     s.act(a, "closeTab", 0)?;
@@ -1702,6 +1743,12 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
     s.act(a, "closeTab", 0)?;
     assert_eq!(s.record().id, "prototype-0");
     assert_eq!(a.get_open_tabs().row_count(), 1);
+    assert!(a.get_only() && a.get_filtered());
+    s.act(a, "types", 1)?;
+    assert!(a.get_only() && !a.get_filtered());
+    if !was_only {
+        s.act(a, "deck-colors", 0)?;
+    }
     // A one-color deck must still offer other colors. Only the first transition to
     // the color limit turns the filter on, and manually disabling it survives edits.
     assert_eq!(
@@ -1994,6 +2041,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
         loaded_catalog: lib.catalog_generation,
         lib,
         profile,
+        reset_requested: false,
         prefs,
         empty: Default::default(),
         current: 0,
@@ -2027,7 +2075,11 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
     let prefetch = state.warm();
     let a = App::new()?;
     a.set_open_tabs(state.tab_rows.clone().into());
-    window::bind(&a, probe || tools || scroll || frame_review);
+    let save_window = window::bind(
+        &a,
+        probe || tools || scroll || frame_review,
+        (!testing && !small).then_some(&state.db),
+    );
     inspect::bind(&a);
     state.updates.start(&a, testing);
     a.set_show_launch(!testing);
@@ -2282,7 +2334,9 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                 image::save_buffer(
                     dir.join(format!(
                         "{}.png",
-                        if original_print.is_some() {
+                        if step == 38 && a.get_dialog() == 52 {
+                            "delete-data"
+                        } else if original_print.is_some() {
                             "alternate-art"
                         } else if step == 7 && !a.get_reveal() {
                             "shields-hidden"
@@ -2465,6 +2519,13 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                     }
                     38 => {
                         assert_eq!(a.get_settings_section(), 3);
+                        if a.get_dialog() == 0 {
+                            act("reset-data");
+                            assert_eq!(a.get_dialog(), 52);
+                            return;
+                        }
+                        assert_eq!(a.get_dialog(), 52);
+                        a.invoke_dismiss();
                         click(157., 28.);
                     }
                     39 => {
@@ -2735,6 +2796,9 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
             move || {
                 if let Some(a) = weak.upgrade() {
                     let mut s = state.borrow_mut();
+                    if s.reset_requested {
+                        return;
+                    }
                     // A persistent background failure should only notify once per outage.
                     let error = window::poll(&mut s, &a).and_then(|_| s.poll(&a)).err();
                     if last_poll_error != error {
@@ -2748,6 +2812,24 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
         );
     }
     a.run()?;
+    if on_exit.borrow().reset_requested {
+        // Stop accepting sync writes before clearing the profile. Do not save
+        // window state or launch a pending automatic update after a reset.
+        let mut state = on_exit.borrow_mut();
+        drop(state.sync.take());
+        if let Err(error) = reset::clear(&state.db, &state.profile) {
+            rfd::MessageDialog::new()
+                .set_title("Could not delete all data")
+                .set_level(rfd::MessageLevel::Error)
+                .set_description(format!(
+                    "Your deck library was kept. Some temporary files may have been removed.\n\n{error}\n\nReopen Lock On to try again."
+                ))
+                .show();
+        }
+        return Ok(());
+    }
+    // Update now quits the event loop directly, bypassing CloseRequested.
+    save_window();
     if !testing {
         on_exit.borrow_mut().updates.on_exit();
     }

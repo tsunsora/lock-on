@@ -50,7 +50,48 @@ pub(super) fn poll(state: &mut super::State, app: &super::App) -> super::Result<
 }
 
 #[cfg(windows)]
-pub(super) fn bind(app: &super::App, trace_frames: bool) {
+mod placement;
+
+// Hide only the native caption icon. Clearing the icon itself lets Windows
+// substitute the taskbar icon or its default application icon.
+#[cfg(windows)]
+fn hide_caption_icon(window: &slint::winit_030::winit::window::Window) {
+    use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::UI::Controls::{
+        SetWindowThemeAttribute, WTA_NONCLIENT, WTA_OPTIONS, WTNCA_NODRAWICON, WTNCA_NOSYSMENU,
+    };
+
+    let Ok(handle) = window.window_handle() else {
+        return;
+    };
+    let RawWindowHandle::Win32(win) = handle.as_raw() else {
+        return;
+    };
+    // Also release the icon's menu hit target so the title moves left.
+    // The native WS_SYSMENU and Alt+Space shortcut remain available.
+    let flags = WTNCA_NODRAWICON | WTNCA_NOSYSMENU;
+    let options = WTA_OPTIONS {
+        dwFlags: flags,
+        dwMask: flags,
+    };
+    // SAFETY: winit owns this live HWND on the UI thread. The options
+    // structure remains valid for the duration of the synchronous call.
+    unsafe {
+        SetWindowThemeAttribute(
+            win.hwnd.get() as _,
+            WTA_NONCLIENT,
+            std::ptr::from_ref(&options).cast(),
+            size_of::<WTA_OPTIONS>() as u32,
+        );
+    }
+}
+
+#[cfg(windows)]
+pub(super) fn bind(
+    app: &super::App,
+    trace_frames: bool,
+    db: Option<&super::Store>,
+) -> impl FnOnce() + use<> {
     use super::Palette;
     use slint::ComponentHandle;
     use slint::winit_030::{
@@ -66,6 +107,8 @@ pub(super) fn bind(app: &super::App, trace_frames: bool) {
         },
     };
 
+    let placement = db.map(|db| placement::Placement::restore(app.window(), db));
+    let pending = placement.clone();
     app.set_sync_card_redraw(true);
     // The Skia CPU surface accepts a rendering notifier but has no graphics
     // API to pass to it. Sample once after winit finishes each redraw instead.
@@ -75,6 +118,17 @@ pub(super) fn bind(app: &super::App, trace_frames: bool) {
     // The HWND doesn't necessarily exist at App::new(). Apply on the first
     // paint and when preferences change, without disturbing the frame notifier.
     app.window().on_winit_window_event(move |window, event| {
+        if let Some(placement) = &pending {
+            match event {
+                WindowEvent::RedrawRequested if previous.is_none() => {
+                    window.with_winit_window(|w| placement.first_frame(w));
+                }
+                WindowEvent::Resized(_) | WindowEvent::CloseRequested => {
+                    window.with_winit_window(|w| placement.observe(w));
+                }
+                _ => (),
+            }
+        }
         // Like Compose's preview key handler, shortcuts work while a text field
         // owns focus. Do not intercept editing keys, AltGr or system shortcuts.
         match event {
@@ -182,6 +236,7 @@ pub(super) fn bind(app: &super::App, trace_frames: bool) {
                     // Older Windows versions still honor the light/dark preference
                     // even where the specific Windows 11 colors aren't supported.
                     native.set_theme(Some(if light { Theme::Light } else { Theme::Dark }));
+                    hide_caption_icon(native);
                     native.set_title_background_color(Some(rgb(surface)));
                     // Match TitleBar's 78% text on the opaque caption.
                     native.set_title_text_color(rgb(ink.mix(&surface, 0.78)));
@@ -192,10 +247,19 @@ pub(super) fn bind(app: &super::App, trace_frames: bool) {
         }
         EventResult::Propagate
     });
+    move || {
+        if let Some(placement) = placement {
+            placement.save();
+        }
+    }
 }
 
 #[cfg(not(windows))]
-pub(super) fn bind(app: &super::App, trace_frames: bool) {
+pub(super) fn bind(
+    app: &super::App,
+    trace_frames: bool,
+    _db: Option<&super::Store>,
+) -> impl FnOnce() + use<> {
     use slint::ComponentHandle;
     if trace_frames {
         let weak = app.as_weak();
@@ -207,6 +271,7 @@ pub(super) fn bind(app: &super::App, trace_frames: bool) {
             }
         });
     }
+    || {}
 }
 
 #[cfg(all(test, windows))]

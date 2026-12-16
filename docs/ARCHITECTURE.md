@@ -5,9 +5,14 @@
 ## Local storage
 
 - Windows opens a SQLite database in `native-profile/native.sqlite` under the active data directory. [Store](../src/store.rs) tracks revisions, parent links, settings and paired devices. A successful edit updates the cached record after commit if its generation and folder still match. A stale generation or a structural change triggers a library reload. The desktop app loads the installed catalog and uses a separate disk cache for artwork.
+- The [Windows window state](../src/window/placement.rs) is stored under `appWindow` in the local profile database. The app saves the last normal size in display-independent pixels and the maximized flag when it exits, including for in-app updates. The record stays out of backups and sync.
 - Android stores private app data with atomic file updates. [History](../android/core/src/history.rs) manages deck revisions. The activity sends edits through a serial JNI queue and saves the validated journal. Tab switches store the selected deck ID in private preferences. The next full save records the current selection and clears the preference. Startup falls back to the saved index when the ID is missing or no longer valid.
 - The [catalog format](CATALOG_FORMAT.md) describes cards, printings and optional rulesets. Both apps can start with the bundled sample. The full release adds the card catalog and artwork for offline use.
 - [Rules](../src/rules.rs) check decks against the selected ruleset. [Transfer validation](../src/transfer.rs) also allows incomplete decks and unknown card numbers so a saved list can move between different catalogs.
+
+### Resetting a local profile
+
+After explicit confirmation, Windows stops sync and skips the usual window save and install-on-exit. [Reset](../src/reset.rs) preserves the installed catalog, bundled artwork and separately saved files. [Store](../src/store.rs) clears revision edges, revisions, peers and configuration in one transaction, including the old pairing keys. It creates a new device ID in that transaction to prevent an automatic import from an older Rust profile. A reset sends no deck deletions to peers. Android asks the OS to clear this app's own data. Both platforms close the app and start fresh on the next launch.
 
 ## Versions
 

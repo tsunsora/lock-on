@@ -1,6 +1,6 @@
 [package]
 name = "lock-on"
-version = "26.12.38"
+version = "26.12.44"
 edition = "2024"
 publish = false
 
@@ -57,6 +57,7 @@ opt-level = 2
 
 [target."cfg(windows)".dependencies]
 windows-registry = "0.101.0"
+windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_UI_Controls"] }
 slint = { version = "=1.19.0", default-features = false, features = ["unstable-winit-030", "renderer-skia-opengl"] }
 
 [target."cfg(windows)".build-dependencies]

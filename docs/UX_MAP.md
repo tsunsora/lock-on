@@ -57,6 +57,7 @@ Windows uses a sidebar for General, Appearance, Deck editor and Data & updates. 
 - **Appearance** controls the theme and animations.
 - **Deck editor** controls deck preferences. On Windows, drag the divider to resize the catalog and deck panes.
 - **Data & updates** includes the card database and artwork. Review catalog changes before installing them. Use the [backup guide](RUST_MIGRATION.md) to save or restore decks.
+- **Delete all data** sits below backup and restore in **Data & updates**. Explain what will be lost, require the exact word **DELETE** and a separate confirmation, and allow cancellation without changes. The app closes after confirmation. Reopen it with a fresh profile.
 - **App updates** shows the installed version, checks [GitHub Releases](https://github.com/tsunsora/lock-on/releases/latest) daily or on demand and verifies the download. Windows can install on exit if enabled. Android offers unmetered downloads and shows a system installation prompt.
 
 ## Primary journeys

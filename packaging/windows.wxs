@@ -15,12 +15,59 @@
     <Icon Id="LockOn.ico" SourceFile="$(var.Icon)" />
     <Property Id="ARPPRODUCTICON" Value="LockOn.ico" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/tsunsora/lock-on/releases/latest" />
-    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLDIR" />
-    <UIRef Id="WixUI_InstallDir" />
-    <UI>
-      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="10">NOT Installed</Publish>
-      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="10">NOT Installed AND NOT PATCH</Publish>
-    </UI>
+    <?include setup.wxi ?>
+
+    <!-- Capture the old product's path and shortcut BEFORE RemoveExistingProducts.
+         An administrative extraction must never target the live installation. -->
+    <Property Id="INSTALLDIR" Secure="yes" />
+    <Property Id="PREVIOUSFOLDER" Secure="yes">
+      <RegistrySearch Id="SavedFolder" Root="HKCU" Key="Software\Lock On\Native"
+                      Name="InstallDir" Type="raw" Win64="yes" />
+    </Property>
+    <SetProperty Id="INSTALLDIR" Value="[PREVIOUSFOLDER]" After="AppSearch" Sequence="both">
+      PREVIOUSFOLDER AND (Installed OR WIX_UPGRADE_DETECTED) AND NOT ACTION="ADMIN"
+    </SetProperty>
+
+    <!-- Prior releases installed Start and Desktop together. Check which name
+         Rust owned, not which app happens to be installed beside it today. -->
+    <Property Id="OLDNORMAL">
+      <RegistrySearch Id="OldNormalLinks" Root="HKCU" Key="Software\Lock On\Native"
+                      Name="Shortcuts" Type="raw" Win64="yes" />
+    </Property>
+    <Property Id="OLDSIDEBYSIDE">
+      <RegistrySearch Id="OldSideLinks" Root="HKCU" Key="Software\Lock On\Native"
+                      Name="SideBySideShortcuts" Type="raw" Win64="yes" />
+    </Property>
+    <Property Id="OLDDESKTOP">
+      <RegistrySearch Id="OwnedDesktop" Root="HKCU" Key="Software\Lock On\Native"
+                      Name="DesktopShortcut" Type="raw" Win64="yes" />
+    </Property>
+    <Property Id="OLDSIDEDESKTOP">
+      <RegistrySearch Id="OwnedSideDesktop" Root="HKCU" Key="Software\Lock On\Native"
+                      Name="SideDesktopShortcut" Type="raw" Win64="yes" />
+    </Property>
+    <Property Id="NORMALLINK">
+      <DirectorySearch Id="NormalDesktop" Path="[DesktopFolder]" Depth="0">
+        <FileSearch Id="NormalLink" Name="Lock On.lnk" />
+      </DirectorySearch>
+    </Property>
+    <Property Id="SIDELINK">
+      <DirectorySearch Id="SideDesktop" Path="[DesktopFolder]" Depth="0">
+        <FileSearch Id="SideLink" Name="Lock On (Rust).lnk" />
+      </DirectorySearch>
+    </Property>
+    <Property Id="DESKTOPSHORTCUT" Secure="yes" />
+    <!-- Run in either UI or passive setup, never both. Clearing the checkbox
+         on an interactive upgrade must survive the switch to execution. -->
+    <CustomAction Id="KeepDesktop" Property="DESKTOPSHORTCUT" Value="1" Execute="firstSequence" />
+    <?define PreserveDesktop = 'WIX_UPGRADE_DETECTED AND NOT DESKTOPSHORTCUT AND ((OLDNORMAL AND NORMALLINK AND (NOT PREVIOUSFOLDER OR OLDDESKTOP)) OR (OLDSIDEBYSIDE AND SIDELINK AND (NOT PREVIOUSFOLDER OR OLDSIDEDESKTOP)))' ?>
+    <InstallUISequence>
+      <Custom Action="KeepDesktop" After="AppSearch">$(var.PreserveDesktop)</Custom>
+    </InstallUISequence>
+    <InstallExecuteSequence>
+      <Custom Action="KeepDesktop" After="AppSearch">$(var.PreserveDesktop)</Custom>
+    </InstallExecuteSequence>
+
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="DesktopFolder" />
       <Directory Id="ProgramMenuFolder" />
@@ -30,6 +77,7 @@
           <Directory Id="INSTALLDIR" Name="Lock On Native">
             <Component Id="App" Guid="45FA305A-2F8E-412E-8BB5-2EEC2F4B4871" Win64="yes">
               <RegistryValue Root="HKCU" Key="Software\Lock On\Native" Name="Version" Type="string" Value="[ProductVersion]" KeyPath="yes" />
+              <RegistryValue Root="HKCU" Key="Software\Lock On\Native" Name="InstallDir" Type="string" Value="[INSTALLDIR]" />
               <File Id="LockOnExe" Source="$(var.Files)\Lock On.exe" />
               <File Id="TransferGuide" Source="$(var.Files)\RUST_MIGRATION.md" />
               <File Id="Notices" Source="$(var.Files)\WebP notices.txt" />
@@ -42,14 +90,22 @@
               <RegistryValue Root="HKCU" Key="Software\Lock On\Native" Name="Shortcuts" Type="integer" Value="1" KeyPath="yes" />
               <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Lock On"
                         Target="[INSTALLDIR]Lock On.exe" WorkingDirectory="INSTALLDIR" Icon="LockOn.ico" />
-              <Shortcut Id="Desktop" Directory="DesktopFolder" Name="Lock On"
-                        Target="[INSTALLDIR]Lock On.exe" WorkingDirectory="INSTALLDIR" Icon="LockOn.ico" />
             </Component>
             <Component Id="SideBySideShortcuts" Guid="60C4CA1E-04D6-4E73-980E-BD1809EA93EC" Win64="yes">
               <Condition>KOTLIN_INSTALLED</Condition>
               <RegistryValue Root="HKCU" Key="Software\Lock On\Native" Name="SideBySideShortcuts" Type="integer" Value="1" KeyPath="yes" />
               <Shortcut Id="SideBySideStart" Directory="ProgramMenuFolder" Name="Lock On (Rust)"
                         Target="[INSTALLDIR]Lock On.exe" WorkingDirectory="INSTALLDIR" Icon="LockOn.ico" />
+            </Component>
+            <Component Id="DesktopLink" Guid="FDFB1D47-3C11-4395-A66C-06EC2C980F4C" Win64="yes">
+              <Condition>DESKTOPSHORTCUT = "1" AND NOT KOTLIN_INSTALLED</Condition>
+              <RegistryValue Root="HKCU" Key="Software\Lock On\Native" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+              <Shortcut Id="Desktop" Directory="DesktopFolder" Name="Lock On"
+                        Target="[INSTALLDIR]Lock On.exe" WorkingDirectory="INSTALLDIR" Icon="LockOn.ico" />
+            </Component>
+            <Component Id="SideDesktopLink" Guid="9E30ABEE-1828-408A-8B04-EC3EEE448720" Win64="yes">
+              <Condition>DESKTOPSHORTCUT = "1" AND KOTLIN_INSTALLED</Condition>
+              <RegistryValue Root="HKCU" Key="Software\Lock On\Native" Name="SideDesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
               <Shortcut Id="SideBySideDesktop" Directory="DesktopFolder" Name="Lock On (Rust)"
                         Target="[INSTALLDIR]Lock On.exe" WorkingDirectory="INSTALLDIR" Icon="LockOn.ico" />
             </Component>
@@ -85,6 +141,8 @@
       <ComponentRef Id="App" />
       <ComponentRef Id="Shortcuts" />
       <ComponentRef Id="SideBySideShortcuts" />
+      <ComponentRef Id="DesktopLink" />
+      <ComponentRef Id="SideDesktopLink" />
       <ComponentRef Id="ThirdPartyLicenses" />
       <ComponentRef Id="Catalog" />
       <ComponentRef Id="Artwork" />

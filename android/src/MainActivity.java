@@ -32,12 +32,12 @@ public final class MainActivity extends Activity {
         protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
     };
     static int BG=0xff0d1527, PANEL=0xff192740, INK=0xfff3f6ff, SUB=0xffb2c3db,
-        MINT=0xff66e3d5, GOLD=0xffffcf70, BLUE=0xff273d5f;
+        MINT=0xff66e3d5, GOLD=0xffffcf70, BLUE=0xff273d5f, DANGER=0xffffaca5;
     static final int F=-1, W=-2;
     GridView list;
     DeckTabs openDecks;
     FrameLayout dropZone;
-    TextView filterButton;
+    FilterButton filterButton;
     private PressButton viewButton;
     boolean grid;
     final CatalogTools tools=new CatalogTools(this);
@@ -60,6 +60,7 @@ public final class MainActivity extends Activity {
         PANEL=light?0xffffffff:0xff192740; INK=light?0xff11213a:0xfff3f6ff;
         SUB=light?0xff495d78:0xffb2c3db; GOLD=light?0xff895403:0xffffcf70;
         BLUE=light?0xffdbe7f9:0xff273d5f;
+        DANGER=light?0xffa62524:0xffffaca5;
         String hex=getPreferences(0).getString("accentHex","");
         boolean system=getPreferences(0).getBoolean("systemColors",false);
         MINT=light?0xff00695f:0xff66e3d5;
@@ -173,7 +174,8 @@ public final class MainActivity extends Activity {
         return t;
     }
     // Leave native dialog actions and list semantics intact, including keyboard handling.
-    AlertDialog.Builder alert(String title){
+    AlertDialog.Builder alert(String title){return alert(title,MINT);}
+    AlertDialog.Builder alert(String title,int positiveColor){
         TextView heading=text(title,19,INK,true);
         heading.setGravity(Gravity.CENTER);
         heading.setMinHeight(dp(56));
@@ -192,7 +194,7 @@ public final class MainActivity extends Activity {
                         Button b=dialog.getButton(which);
                         if(b!=null){
                             b.setAllCaps(false);
-                            b.setTextColor(MINT);
+                            b.setTextColor(which==AlertDialog.BUTTON_POSITIVE?positiveColor:MINT);
                             b.setGravity(Gravity.CENTER);
                         }
                     }
@@ -293,8 +295,8 @@ public final class MainActivity extends Activity {
         input.topMargin=dp(8);
         LinearLayout find=box(false);
         find.addView(search,new LinearLayout.LayoutParams(0,dp(50),1));
-        filterButton=button("Filters",v->{if(ready)tools.filters();});
-        LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(W,W);fp.leftMargin=dp(6);find.addView(filterButton,fp);
+        filterButton=new FilterButton(this);
+        LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(W,W);fp.leftMargin=dp(6);find.addView(filterButton.view,fp);
         root.addView(find,input);
         search.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int a,int b,int c){}

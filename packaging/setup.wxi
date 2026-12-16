@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Include xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <WixVariable Id="WixUIBannerBmp" Value="$(var.Brand)\banner.bmp" />
+  <WixVariable Id="WixUIDialogBmp" Value="$(var.Brand)\dialog.bmp" />
+  <Property Id="WIXUI_INSTALLDIR" Value="INSTALLDIR" />
+  <Binary Id="CardStack" SourceFile="$(var.Brand)\stack.bmp" />
+  <Property Id="ARPNOMODIFY" Value="1" />
+  <Property Id="WixUI_Mode" Value="InstallDir" />
+  <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+  <CustomAction Id="OpenLockOn" FileKey="LockOnExe" ExeCommand="" Return="asyncNoWait" Impersonate="yes" />
+
+  <!-- Start with real choices. Use the Windows Installer folder browser,
+       disk space checks, maintenance, progress and recovery dialogs. -->
+  <UIRef Id="WixUI_Common" />
+  <UI>
+    <TextStyle Id="WixUI_Font_Normal" FaceName="Segoe UI" Size="9" />
+    <TextStyle Id="WixUI_Font_Bigger" FaceName="Segoe UI" Size="14" Bold="yes" Red="23" Green="43" Blue="75" />
+    <TextStyle Id="WixUI_Font_Title" FaceName="Segoe UI" Size="10" Bold="yes" Red="23" Green="43" Blue="75" />
+    <TextStyle Id="SetupLabel" FaceName="Segoe UI" Size="9" Bold="yes" />
+    <DialogRef Id="BrowseDlg" />
+    <DialogRef Id="DiskCostDlg" />
+    <DialogRef Id="ErrorDlg" />
+    <DialogRef Id="FatalError" />
+    <DialogRef Id="FilesInUse" />
+    <DialogRef Id="MsiRMFilesInUse" />
+    <DialogRef Id="PrepareDlg" />
+    <DialogRef Id="ProgressDlg" />
+    <DialogRef Id="ResumeDlg" />
+    <DialogRef Id="UserExit" />
+
+    <Dialog Id="LockOnSetup" Width="370" Height="270" Title="Lock On Setup">
+      <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="yes" Disabled="yes" Text="WixUI_Bmp_Banner" />
+      <Control Id="Heading" Type="Text" X="18" Y="2" Width="247" Height="23" Transparent="yes" NoPrefix="yes"
+               Text="{\WixUI_Font_Bigger}Set up Lock On">
+        <Condition Action="hide">WIX_UPGRADE_DETECTED</Condition>
+      </Control>
+      <Control Id="UpdateHeading" Type="Text" X="18" Y="2" Width="247" Height="23" Transparent="yes" NoPrefix="yes"
+               Text="{\WixUI_Font_Bigger}Update Lock On" Hidden="yes">
+        <Condition Action="show">WIX_UPGRADE_DETECTED</Condition>
+      </Control>
+      <Control Id="Version" Type="Text" X="19" Y="25" Width="240" Height="15" Transparent="yes"
+               Text="Version [ProductVersion]   ·   Windows x64" />
+      <Control Id="TopRule" Type="Line" X="0" Y="44" Width="370" Height="0" />
+
+      <Control Id="Location" Type="Text" X="18" Y="61" Width="330" Height="15" Text="{\SetupLabel}Installation folder" />
+      <Control Id="Hint" Type="Text" X="18" Y="79" Width="334" Height="22"
+               Text="Choose a writable folder for Lock On and your saved decks.">
+        <Condition Action="hide">WIX_UPGRADE_DETECTED</Condition>
+      </Control>
+      <Control Id="Folder" Type="PathEdit" X="18" Y="102" Width="261" Height="20" Property="WIXUI_INSTALLDIR" Indirect="yes">
+        <Condition Action="hide">WIX_UPGRADE_DETECTED</Condition>
+      </Control>
+      <Control Id="Browse" Type="PushButton" X="285" Y="101" Width="67" Height="21" Text="&amp;Browse...">
+        <Condition Action="hide">WIX_UPGRADE_DETECTED</Condition>
+        <Publish Property="_BrowseProperty" Value="[WIXUI_INSTALLDIR]">1</Publish>
+        <Publish Event="SpawnDialog" Value="BrowseDlg">1</Publish>
+      </Control>
+      <Control Id="KeepFolder" Type="Text" X="18" Y="79" Width="334" Height="22" Hidden="yes"
+               Text="Your decks and settings stay in the existing installation folder.">
+        <Condition Action="show">WIX_UPGRADE_DETECTED</Condition>
+      </Control>
+      <Control Id="CurrentFolder" Type="Text" X="18" Y="101" Width="334" Height="32" Hidden="yes"
+               Text="[INSTALLDIR]" NoPrefix="yes">
+        <Condition Action="show">WIX_UPGRADE_DETECTED</Condition>
+      </Control>
+      <Control Id="Divider" Type="Line" X="18" Y="138" Width="334" Height="0" />
+      <Control Id="Shortcuts" Type="Text" X="18" Y="155" Width="334" Height="15" Text="{\SetupLabel}Shortcuts" />
+      <Control Id="Desktop" Type="CheckBox" X="18" Y="176" Width="334" Height="18"
+               Property="DESKTOPSHORTCUT" CheckBoxValue="1" Text="Create a &amp;desktop shortcut" />
+      <Control Id="Start" Type="Text" X="18" Y="200" Width="334" Height="26"
+               Text="Lock On will also be available in the Start menu." />
+
+      <Control Id="BottomRule" Type="Line" X="0" Y="234" Width="370" Height="0" />
+      <Control Id="Next" Type="PushButton" X="210" Y="242" Width="68" Height="20" Default="yes" Text="&amp;Next">
+        <Publish Event="SetTargetPath" Value="[WIXUI_INSTALLDIR]">NOT WIX_UPGRADE_DETECTED</Publish>
+        <Publish Event="DoAction" Value="WixUIValidatePath">NOT WIX_UPGRADE_DETECTED</Publish>
+        <Publish Event="SpawnDialog" Value="InvalidDirDlg">NOT WIX_UPGRADE_DETECTED AND NOT WIXUI_INSTALLDIR_VALID="1"</Publish>
+        <Publish Property="LinkSummary" Value="Start menu only">NOT DESKTOPSHORTCUT="1"</Publish>
+        <Publish Property="LinkSummary" Value="Start menu and desktop">DESKTOPSHORTCUT="1"</Publish>
+        <Publish Event="NewDialog" Value="VerifyReadyDlg">WIX_UPGRADE_DETECTED OR WIXUI_INSTALLDIR_VALID="1"</Publish>
+      </Control>
+      <Control Id="Cancel" Type="PushButton" X="285" Y="242" Width="67" Height="20" Cancel="yes" Text="Cancel">
+        <Publish Event="SpawnDialog" Value="CancelDlg">1</Publish>
+      </Control>
+    </Dialog>
+
+    <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="LockOnSetup" Order="1">NOT Installed</Publish>
+    <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2">Installed</Publish>
+    <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg">1</Publish>
+    <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg">1</Publish>
+    <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg">1</Publish>
+    <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg">1</Publish>
+
+    <Dialog Id="LockOnComplete" Width="370" Height="270" Title="Lock On Setup">
+      <Control Id="CardArt" Type="Bitmap" X="0" Y="0" Width="118" Height="234" TabSkip="yes" Disabled="yes" Text="CardStack" />
+      <Control Id="Done" Type="Text" X="138" Y="48" Width="215" Height="25" Text="{\WixUI_Font_Bigger}Lock On is ready">
+        <Condition Action="hide">Installed OR ACTION="ADMIN"</Condition>
+      </Control>
+      <Control Id="Message" Type="Text" X="138" Y="83" Width="208" Height="40"
+               Text="You can open Lock On now or find it later in the Start menu.">
+        <Condition Action="hide">Installed OR ACTION="ADMIN"</Condition>
+      </Control>
+      <Control Id="Maintenance" Type="Text" X="138" Y="48" Width="215" Height="25" Hidden="yes"
+               Text="{\WixUI_Font_Bigger}Setup complete">
+        <Condition Action="show">Installed OR ACTION="ADMIN"</Condition>
+      </Control>
+      <Control Id="Launch" Type="CheckBox" X="138" Y="143" Width="208" Height="18"
+               Property="STARTLOCKON" CheckBoxValue="1" Text="&amp;Open Lock On">
+        <Condition Action="hide">Installed OR ACTION="ADMIN"</Condition>
+      </Control>
+      <Control Id="BottomRule" Type="Line" X="0" Y="234" Width="370" Height="0" />
+      <Control Id="Finish" Type="PushButton" X="285" Y="242" Width="67" Height="20" Default="yes" Cancel="yes" Text="&amp;Finish">
+        <Publish Event="DoAction" Value="OpenLockOn">STARTLOCKON="1" AND NOT Installed AND NOT ACTION="ADMIN" AND UILevel=5</Publish>
+        <Publish Event="EndDialog" Value="Return">1</Publish>
+      </Control>
+    </Dialog>
+  </UI>
+  <AdminUISequence>
+    <Show Dialog="LockOnComplete" OnExit="success" />
+  </AdminUISequence>
+  <InstallUISequence>
+    <Show Dialog="LockOnComplete" OnExit="success" />
+    <Show Dialog="LockOnSetup" Sequence="1250">NOT Installed</Show>
+  </InstallUISequence>
+</Include>

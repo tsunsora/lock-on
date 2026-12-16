@@ -1,10 +1,15 @@
 package app.lockon.rustlab;
 
+import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.View;
+import android.view.WindowManager;
 import android.widget.*;
 import java.io.*;
 import java.net.*;
@@ -151,7 +156,60 @@ final class CatalogTools {
         panel.item("Check weekly",on("settings.catalogChecks",false),()->toggle("settings.catalogChecks",false,false));
         panel.item("Backups & migration","",a::backups);
         panel.item("About Lock On",a.updates.version,()->a.show("Lock On "+a.updates.version,"Rust for Android · Local storage\n\nData from gcg-api (gcgapi.com), ODbL 1.0. Card images and text © Bandai. Unaffiliated with Bandai."));
+        panel.destructiveAction("Delete all data",this::confirmDeleteData);
         panel.show();
+    }
+    private void confirmDeleteData(){
+        ScrollView scroll=new ScrollView(a);
+        LinearLayout body=a.box(true);
+        body.setPadding(a.dp(22),a.dp(4),a.dp(22),a.dp(8));
+        scroll.addView(body,a.F,a.W);
+        String warning="This permanently deletes all Lock On data on this device, including decks, history, settings, sync pairings and cached downloads."
+            +"\n\nBackups saved outside the app and data on other devices stay safe. Lock On will close. Reopen it to start fresh.";
+        body.addView(a.text(warning,15,a.INK,false),a.F,a.W);
+        TextView prompt=a.text("Type DELETE to confirm",15,a.INK,true);
+        prompt.setPadding(0,a.dp(18),0,0);
+        body.addView(prompt,a.F,a.W);
+        EditText field=new EditText(a);
+        field.setId(View.generateViewId());
+        prompt.setLabelFor(field.getId());
+        field.setSingleLine();
+        field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        field.setSaveEnabled(false);
+        field.setMinHeight(a.dp(48));
+        field.setTextColor(a.INK);
+        body.addView(field,a.F,a.W);
+        AlertDialog dialog=a.alert("Delete all data?",a.DANGER).setView(scroll)
+            .setNegativeButton("Cancel",null).setPositiveButton("Delete all data",null).create();
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        dialog.show();
+        Button delete=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        delete.setFilterTouchesWhenObscured(true);
+        delete.setEnabled(false);
+        delete.setAlpha(.45f);
+        field.addTextChangedListener(new TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){}
+            public void afterTextChanged(Editable text){
+                boolean confirmed="DELETE".contentEquals(text);
+                delete.setEnabled(confirmed);
+                delete.setAlpha(confirmed?1f:.45f);
+            }
+        });
+        delete.setOnClickListener(v->{
+            if(!"DELETE".contentEquals(field.getText()))return;
+            delete.setEnabled(false);
+            // Android stops this process and clears only this installation's private data.
+            ActivityManager manager=a.getSystemService(ActivityManager.class);
+            try{
+                if(manager!=null&&manager.clearApplicationUserData())return;
+            }catch(SecurityException denied){
+                // A device policy may prevent clearing app storage.
+            }
+            dialog.dismiss();
+            a.show("Couldn’t delete data","Android declined the request. Check Lock On’s storage in Android Settings.");
+        });
     }
     private void options(SettingsPanel panel,String label,String key,String fallback,boolean restart,String... items){
         String selected=a.pref(key,fallback);
@@ -167,9 +225,13 @@ final class CatalogTools {
     JSONObject currentFilters(){return current;}
     void setFilters(JSONObject f){
         current=f;
-        boolean active=f.optBoolean("deck_colors")||!f.optString("traits").isEmpty();
-        for(String key:KEYS)if(f.optJSONArray(key)!=null&&f.optJSONArray(key).length()>0)active=true;
-        a.filterButton.setText(active?"Filters •":"Filters");
+        // Deck color matching and sort are defaults, independent of manual color picks.
+        boolean active=!f.optString("traits").trim().isEmpty();
+        for(String key:KEYS){
+            JSONArray values=f.optJSONArray(key);
+            if(values!=null&&values.length()>0){active=true;break;}
+        }
+        a.filterButton.setActive(active);
     }
     void apply(JSONObject f){
         setFilters(f);
@@ -194,6 +256,7 @@ final class CatalogTools {
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.F,a.W);lp.topMargin=a.dp(5);box.addView(row,lp);
         }
         a.alert("Filter & sort").setView(scroll)
+            .setOnDismissListener(d->a.filterButton.setOpen(false))
             .setNegativeButton("Cancel",null).setNeutralButton("Reset",(d,i)->apply(defaults()))
             .setPositiveButton("Apply",(d,i)->{
                 int sort=order.getSelectedItemPosition();
@@ -204,6 +267,7 @@ final class CatalogTools {
                     change("settings.cardSort",SORT_ID[sort],false);
                 }
             }).show();
+        a.filterButton.setOpen(true);
     }
     String summary(JSONObject f,int j){
         JSONArray selected=f.optJSONArray(KEYS[j]);int count=selected==null?0:selected.length();

@@ -10,13 +10,15 @@ The [Slint components](../src/ui.rs) define the desktop layout. [Window integrat
 
 Build with `cargo build --locked --release`. For a full walkthrough, [prepare the offline files](../RELEASING.md#offline-files). Run each command with a separate scratch directory containing a copy of `catalog.json` and `artwork/`. Set `LOCKON_LAB` to that directory's absolute path for the current PowerShell session. Test modes load the six [fixture decks](../fixtures/seed.json) by default. Launching the app normally creates an empty library on first use.
 
+To check window restoration, launch without arguments in one scratch profile. Resize the window, close it and reopen it. Verify the client size, then maximize and relaunch. Restore Down should return to the earlier size. Repeat after minimizing from both states, changing the app text size, and opening the same profile with an updated executable. Check display scaling separately with `SLINT_SCALE_FACTOR=1.25`. The walkthrough modes below use their own dimensions.
+
 | Arguments to `target/release/lock-on.exe` | Checks |
 | --- | --- |
 | `--verify` | Text lists, editor, artwork after rapid navigation and printing changes, preferences, tabs, imports, backups, folder Undo, history, match records, export and sync selection. Look for `native-review/checks.txt` and a zero exit code. |
 | `--review` | Capture the 1320 × 828 desktop walkthrough. Includes a simulated app download, resting and hovered cards in the first row, deck grid hover and the purple filter. |
 | `--review --wide` | Capture the same screens at 1909 × 1010. Inspect the library header, rounded corners and spacing in the gallery. |
 | `--review --small` | Capture the 990 × 680 compact layout in light mode. Set `SLINT_SCALE_FACTOR=1.5` to test 150% display scaling. |
-| `--review --tab-review` | In a fresh scratch profile check `tabs-opening.png`, `tabs-switch.png`, `tabs-closing.png` and `tabs-closed.png`. Verify closing an inactive tab, closing the last one, cycling, rapid reversals and Reduced Motion in `tab-checks.txt`. Repeat with `--small` for horizontal overflow and `--wide` for the wider strip. |
+| `--review --tab-review` | In a fresh scratch profile check `tabs-opening.png`, `tabs-switch.png`, `tabs-selected.png`, `tabs-closing.png` and `tabs-closed.png`. The selected deck should have a tinted background and accent text with no underline, including during switches. Verify closing an inactive tab, closing the last one, cycling, rapid reversals and Reduced Motion in `tab-checks.txt`. Repeat with `--small` for horizontal overflow and `--wide` for the wider strip. |
 | `--review --resize-review` | Run on its own so other test windows don’t interrupt the drag. The walkthrough moves the editor divider between its limits. Check `gauge-full.png`, `gauge-half.png`, `gauge-over.png` and `gauge-empty.png` for the correct fill and a clear gap before Export on the first narrow frame. Repeat with `--small` and `--wide`. |
 | `--review --toast-review` | Check save confirmations, repeated messages, automatic dismissal, folder Undo, the close button, long errors and Reduced Motion. Compare `toast-saved.png`, `toast-undo.png` and `toast-error.png` with `toast-clear.png` and `toast-end.png`. Repeat with `--small` for light mode. |
 | `--review --motion-review` | Open artwork from the editor and browser. Exercise tilt, return, dismissal, overlapping hover previews, Reduced Motion and a scale change. Read `motion-checks.txt` and compare the face, turned, returned and reduced captures. |
@@ -33,6 +35,8 @@ In `library.png`, check one illustration per gallery tile with no overlapping ca
 
 Compare `library.png`, `general.png`, `sync.png` and `sync-send.png` locally. The sidebar heading and first button should line up. Check the rounded top corners and that Sync and Settings use the same column. The walkthrough selects both Sync sections and all four Settings sections. Check that Cards still uses the full width in `browse.png`. In `frames.csv`, `FrameLeft` should stay at 218 through phases 12 and 13. With Reduced Motion the content drift should stay at zero and the edge should go straight to its final position.
 
+In the tab walkthrough, compare `tabs-filters-default.png` and `tabs-filters-open.png`. With Deck colors and a search, only the slider positions should change apart from hover feedback. Check the movement in the opening and closing captures. Selecting Unit should tint the button in both `tabs-filters-active.png` and `tabs-filters-closed.png`. Removing it should restore the neutral button in `tabs-filters-reduced.png`. On Android, test the same defaults, Apply, Cancel and Reset.
+
 Compare `grid-resting.png` and `grid-hover.png`. The card should lift with its top corners intact. Check the same edge in `deck-hover.png`, the single name in each row of `card-list.png` and the centered black initials in `color-filter.png`. In `update-progress.png`, the status, progress bar and percentage should have separate space. The simulated download stays offline.
 
 Compare `hand.png`, `shields.png`, `draw.png` and `shields-hidden.png`. All six shields should show the [Gundam card back](../assets/gundam-card-back.webp) before and after keeping the hand. Reveal should show the faces and Hide should restore six identical backs without card names or stats.
@@ -47,7 +51,13 @@ Repeat `--review` in a fresh scratch directory containing only `catalog.json`. C
 
 Leave `SLINT_BACKEND` unset for normal checks. Windows uses Skia with GPU acceleration where available and falls back to Skia on the CPU. To check the fallback separately, set `$env:SLINT_BACKEND = 'winit-skia-software'` in a separate PowerShell session and repeat the motion walkthrough. Both paths support rotation, scale and rendering at the display density.
 
-The [viewer](../src/inspect.rs) projects the original artwork during movement and releases the temporary image at rest. Review long card names, filter wrapping, tabs, quantity controls, alternate artwork, the Settings sidebar, split editor and version comparisons. Check the native caption, system controls and taskbar icon separately. Keep captures private because they may include addresses and pairing codes.
+The [viewer](../src/inspect.rs) projects the original artwork during movement and releases the temporary image at rest. Review long card names, filter wrapping, tabs, quantity controls, alternate artwork, the Settings sidebar, split editor and version comparisons. Inspect the native Windows title bar separately from the Slint snapshots. Check that the Lock On name starts at the left without a logo or empty icon slot. Verify the taskbar icon, caption buttons, right-click menu and Alt+Space in both themes and after maximizing and restoring. Keep captures private because they may include addresses and pairing codes.
+
+## Delete all data
+
+Use only new disposable profiles with synthetic decks and a backup saved separately. On Windows, review `settings-data.png` and `delete-data.png` in both themes. On Android, check the dialog with the keyboard open on a narrow device. Verify that empty, partial and lowercase input leave **Delete all data** disabled. Type **DELETE** and cancel, then repeat with Escape or Back. The next prompt should be empty. Check that the deck and settings survived.
+
+On the disposable fixture, confirm once and relaunch. Verify an empty library, default settings, fresh sync identity, original offline cards and unchanged exported files. On Windows check that legacy decks do not reappear, existing backups still import and the prior window size is gone.
 
 ## Android walkthroughs
 
