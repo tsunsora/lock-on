@@ -551,10 +551,13 @@ public final class MainActivity extends Activity {
         }
         cardFile=new JSONObject(read(catalogPath.isEmpty()?getAssets().open("catalog.json"):openFileInput(catalogPath)));
         String old=saved==null?getPreferences(0).getString("deck",""):"";
-        boolean restoring=saved!=null||!old.isEmpty();
-        JSONObject result=call(restoring?"prepare":"init",tools.configured(cardFile,preferences),0);
-        if(saved!=null)result=call("load",saved,index);
-        else if(!old.isEmpty())result=call("restore",old,0);
+        call("prepare",tools.configured(cardFile,preferences),0);
+        if(saved!=null)call("loadProfile",saved,index);
+        else if(!old.isEmpty())call("restoreProfile",old,0);
+        // A v1 migration or missing selection uses the original library index.
+        String selected=current?getPreferences(0).getString("resumeDeck",""):"";
+        DeckTabs.Position start=new DeckTabs.Position(selected,tools.defaults());
+        JSONObject result=call("startView",start.view(),tools.startsInEditor()?1:0);
         if(!current)save(result.getInt("active"));
         storageReady=true;
         return result;
@@ -572,6 +575,9 @@ public final class MainActivity extends Activity {
             out.write(bytes);out.flush();stream.getFD().sync();
             file.finishWrite(stream);
         }catch(Exception e){file.failWrite(stream);throw e;}
+        // Full saves commit the selected index and history together, including
+        // after import, deletion or sync. An older tab hint must not override it.
+        if(getPreferences(0).contains("resumeDeck"))getPreferences(0).edit().remove("resumeDeck").apply();
     }
     void query(String op,String arg,int n,java.util.function.Consumer<JSONObject> callback){
         calls.execute(()->{
@@ -595,9 +601,11 @@ public final class MainActivity extends Activity {
     void execute(String op,String arg,int n,Runnable success,JSONObject prefs,JSONObject file){
         boolean init=op.equals("init"), step=op.equals("step"), searchOnly=op.equals("search")||op.equals("filters")||op.equals("view");
         boolean change=!init&&!step&&!searchOnly&&!op.equals("export");
-        boolean focus=op.equals("switch")||op.equals("new")||op.equals("duplicate")||op.equals("importFile")
+        boolean switching=op.equals("switch");
+        boolean focus=switching||op.equals("new")||op.equals("duplicate")||op.equals("importFile")
             ||op.equals("paste")||op.equals("receiveCopies")||op.equals("archive")||op.equals("undoDelete");
         if(change){openDecks.remember();ready=false;search.removeCallbacks(filter);search.setEnabled(false);}
+        DeckTabs.Position target=switching?openDecks.destination(n):null;
         final int id=(searchOnly||change)?++generation:generation;
         calls.execute(()->{
             boolean mutated=false;
@@ -623,6 +631,7 @@ public final class MainActivity extends Activity {
                 }
                 JSONObject reply;
                 if(init)reply=initialize();
+                else if(switching)reply=call("switch",target.view(),n);
                 else if(op.equals("configure"))reply=call("filters",tools.filterText(),0);
                 else reply=call(op.equals("importFile")?"import":op,value,n);
                 if(op.equals("export")){
@@ -632,7 +641,9 @@ public final class MainActivity extends Activity {
                     }
                     runOnUiThread(()->notice("Backup saved"));return;
                 }
-                if(step||change){
+                if(switching){
+                    getPreferences(0).edit().putString("resumeDeck",target.id).putBoolean("editor",true).apply();
+                }else if(step||change){
                     mutated=true;
                     if(op.equals("archive"))retain(value);
                     save(reply.getInt("active"));
@@ -646,7 +657,10 @@ public final class MainActivity extends Activity {
                     if(id==generation){
                         int previousTotal=snapshot==null?0:total;
                         boolean legal=snapshot!=null&&issues.length()==0;
+                        if(init){inDeck=tools.startsInEditor();tabs();tools.setFilters(tools.defaults());}
+                        Runnable restore=switching?openDecks.bind(target,true):null;
                         render(page,searchOnly||focus);
+                        if(restore!=null)restore.run();
                         if(step||op.equals("adjust")||op.equals("side")){
                             if(total!=previousTotal)roll(count,total-previousTotal);
                             if(!legal&&issues.length()==0)legalPulse();
@@ -662,8 +676,10 @@ public final class MainActivity extends Activity {
                         tools.start();
                         SyncTools.ready(this);
                     }
-                    if(focus)openDecks.restore(true);
-                    else if(change&&!previousDeck.equals(openDecks.key))openDecks.restore(inDeck);
+                    if(!switching){
+                        if(focus)openDecks.restore(true);
+                        else if(change&&!previousDeck.equals(openDecks.key))openDecks.restore(inDeck);
+                    }
                     if(op.equals("mirror"))tools.cachePalette();
                     if(op.equals("importFile")||op.equals("archive"))notice("Imported decks saved");
                     if(success!=null)success.run();

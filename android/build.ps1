@@ -14,9 +14,10 @@ try {
     $llvm="$Sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64/bin"
     $run=Join-Path $PSScriptRoot ("out/"+[guid]::NewGuid())
     $assets="$run/assets"
-    $dirs=@("$run/classes","$run/dex","$run/res/drawable",$assets)
+    $dirs=@("$run/classes","$run/dex","$run/res/drawable","$run/res/drawable-nodpi",$assets)
     New-Item -ItemType Directory -Force -Path $dirs | Out-Null
     Copy-Item ../assets/lock-on.png "$run/res/drawable/lock_on.png"
+    Copy-Item ../assets/gundam-card-back.webp "$run/res/drawable-nodpi/gundam_card_back.webp"
     Copy-Item ../assets/quicksand-bold.ttf,../licenses/Quicksand-OFL.txt,../licenses/Lucide-ISC.txt -Destination $assets
     # Build vector drawables from the same 24-unit stroke icons as the desktop.
     foreach ($name in 'decks','cards','edit','sync','settings','plus','minus','x','grid','list') {

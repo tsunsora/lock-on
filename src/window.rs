@@ -149,8 +149,18 @@ pub(super) fn bind(app: &super::App, trace_frames: bool) {
                     });
                 }
             }
-            if trace_frames {
-                let _ = app_weak.upgrade_in_event_loop(|a| a.invoke_frame_presented());
+            let show_results = app.get_defer_results();
+            if trace_frames || show_results {
+                // Yield to the actual deck paint, even on the CPU renderer.
+                // A timer can fire before a slow first redraw has begun.
+                let _ = app_weak.upgrade_in_event_loop(move |a| {
+                    if trace_frames {
+                        a.invoke_frame_presented();
+                    }
+                    if show_results {
+                        a.set_defer_results(false);
+                    }
+                });
             }
             let palette = app.global::<Palette>();
             let colors = (

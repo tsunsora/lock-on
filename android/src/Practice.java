@@ -1,6 +1,8 @@
 package app.lockon.rustlab;
 
 import android.app.AlertDialog;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.widget.*;
 import android.view.*;
 import android.animation.ValueAnimator;
@@ -194,10 +196,19 @@ final class Practice {
         });
     }
     ImageView back(){
+        Bitmap image=a.cache.get("gundam_card_back");
+        if(image==null){
+            int id=a.getResources().getIdentifier("gundam_card_back","drawable",a.getPackageName());
+            Bitmap stack=BitmapFactory.decodeResource(a.getResources(),id);
+            // Match the desktop crop of the top card in the play guide stack.
+            image=Bitmap.createBitmap(stack,0,0,stack.getWidth(),424);
+            a.cache.put("gundam_card_back",image);
+        }
         ImageView back=new ImageView(a);
-        back.setBackground(a.pill(a.BLUE,6));
-        back.setImageDrawable(a.icon("cards",a.MINT));
-        back.setScaleType(ImageView.ScaleType.CENTER);
+        back.setBackground(a.pill(a.PANEL,6));
+        back.setClipToOutline(true);
+        back.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        back.setImageBitmap(image);
         return back;
     }
     void flip(FrameLayout stack,ImageView face,int delay){

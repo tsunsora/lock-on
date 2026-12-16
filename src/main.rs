@@ -41,7 +41,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use store::{Library, Record, Result, Store, Version};
-use ui::{App, OptionRow, Palette, Tile};
+use ui::{App, OptionRow, Palette, Tile, ToastKind};
 
 const TYPES: [&str; 10] = [
     "*",
@@ -143,6 +143,7 @@ struct TabState {
 }
 struct State {
     views: HashMap<String, TabState>,
+    tab_rows: Rc<VecModel<OptionRow>>,
     db: Store,
     sync: Option<sync::Sync>,
     art_dir: PathBuf,
@@ -156,6 +157,7 @@ struct State {
     profile: PathBuf,
     images: RefCell<art::Cache>,
     grid: RefCell<grid::Grid>,
+    editor_warmup: RefCell<Option<art::Pending>>,
     page_images: RefCell<Batch>,
     detail_images: RefCell<Batch>,
     tour_images: RefCell<Batch>,
@@ -163,7 +165,6 @@ struct State {
     side: bool,
     only: bool,
     colors_applied: bool,
-    variant: usize,
     pending_prints: HashMap<(String, String, bool), String>,
     dialogs: deck_ui::Dialogs,
     versions: Vec<Version>,
@@ -343,40 +344,152 @@ impl State {
         };
         Some(cache.request(&self.art_dir, covers.map(|k| (k, kind))))
     }
+    // Insert and remove individual rows so Slint keeps each surviving tab's
+    // hover, position and animation. Artwork and count refreshes do no work here.
+    fn refresh_tabs(&self, a: &App) {
+        let tabs = &self.tab_rows;
+        let active = (a.get_screen() == 2).then(|| self.record().id.as_str());
+        let previous = usize::try_from(a.get_active_tab())
+            .ok()
+            .and_then(|i| tabs.row_data(i));
+        let switching = previous
+            .as_ref()
+            .zip(active)
+            .is_some_and(|(old, id)| old.action != id);
+        // Tab order is stable. Only new decks are inserted, including when
+        // opening a thirteenth deck also retires the first one.
+        for i in (0..tabs.row_count()).rev() {
+            let tab = tabs.row_data(i).unwrap();
+            if !self.prefs.tabs.iter().any(|id| id == tab.action.as_str()) {
+                a.invoke_retire_tab(i as i32, tab.label);
+                tabs.remove(i);
+            }
+        }
+        let mut selected = -1;
+        for (i, id) in self.prefs.tabs.iter().enumerate() {
+            if active == Some(id.as_str()) {
+                selected = i as i32;
+            }
+            let Some(deck) = self.lib.decks.iter().find(|r| &r.id == id) else {
+                continue;
+            };
+            match tabs.row_data(i) {
+                Some(tab) if tab.action == id.as_str() => {
+                    if tab.label != deck.deck.name.as_str() {
+                        tabs.set_row_data(i, row(&deck.deck.name, id));
+                    }
+                }
+                _ => tabs.insert(i, row(&deck.deck.name, id)),
+            }
+        }
+        a.set_active_tab(selected);
+        if switching {
+            a.invoke_swap_deck();
+        }
+    }
+
     fn render(&self, a: &App, page: i32) {
         self.render_at(a, page, 0.);
     }
     fn refresh_view(&self, a: &App) {
         self.render_at(a, a.get_page(), -a.get_scroll_y());
     }
+    // A filter or query only changes the catalog pane. Keep the deck model,
+    // analysis, scroll position and any in-flight deck images intact.
+    fn render_results(&self, a: &App, distance: f32) {
+        let screen = a.get_screen();
+        let query = a.get_query();
+        let q = query.trim();
+        a.set_only(self.only);
+        a.set_filtered(
+            self.browsing_order != a.get_default_sort() as usize
+                || self.filters.iter().any(|v| !v.is_empty())
+                || self.only
+                || a.get_type_index() != 0
+                || a.get_color_index() != 0,
+        );
+        let in_order = q.is_empty() && self.browsing_order == 0;
+        let mut list: Vec<_> = if in_order {
+            self.catalog
+                .by_release
+                .iter()
+                .map(|&i| &self.catalog.cards[i])
+                .collect()
+        } else {
+            self.catalog.search(q, "*", "*")
+        };
+        let deck_colors = rules::colors(self.deck(), &self.catalog);
+        self.card_controls(a, &deck_colors);
+        let colors = a.get_color_index();
+        let types = a.get_type_index();
+        let [set, rarity, level, cost, ap, hp, traits] = &self.filters;
+        let needles: Vec<_> = traits
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_lowercase)
+            .collect();
+        list.retain(|c| {
+            (screen != 2
+                || c.playable()
+                    && c.kind != "RESOURCE"
+                    && (!self.only
+                        || deck_colors.is_empty()
+                        || c.colors
+                            .iter()
+                            .all(|color| deck_colors.contains(color.as_str()))))
+                && matches_mask(types, &TYPES, &c.kind)
+                && (colors == 0 || c.colors.iter().any(|v| matches_mask(colors, &COLORS, v)))
+                && matches_value(set, &c.set_code)
+                && matches_value(rarity, &c.rarity)
+                && matches_number(level, c.level)
+                && matches_number(cost, c.cost)
+                && matches_number(ap, c.ap)
+                && matches_number(hp, c.hp)
+                && (needles.is_empty()
+                    || c.traits.iter().any(|v| {
+                        let name = v.to_lowercase();
+                        needles.iter().any(|t| name.contains(t))
+                    }))
+        });
+        match self.browsing_order {
+            0 if in_order => (),
+            1 => {
+                list.sort_by_key(|c| (c.level.unwrap_or(99), c.cost.unwrap_or(99), &c.card_number))
+            }
+            2 => {
+                list.sort_by_key(|c| (c.cost.unwrap_or(99), c.level.unwrap_or(99), &c.card_number))
+            }
+            3 => list.sort_by_cached_key(|c| c.name.to_lowercase()),
+            4 | 5 => list.sort_by_key(|c| {
+                (
+                    std::cmp::Reverse(if self.browsing_order == 4 { c.ap } else { c.hp }),
+                    c.cost.unwrap_or(99),
+                    &c.card_number,
+                )
+            }),
+            _ => list.sort_by_cached_key(|c| {
+                (
+                    release_rank(&c.card_number, self.browsing_order == 6),
+                    &c.card_number,
+                )
+            }),
+        }
+        a.set_matches(list.len() as i32);
+        self.grid.borrow_mut().results = list
+            .iter()
+            .map(|c| self.catalog.by_id[&c.card_number])
+            .collect();
+        self.scroll_to(a, distance);
+    }
+
     fn render_at(&self, a: &App, _page: i32, distance: f32) {
         let screen = a.get_screen();
-        let q = a.get_query().trim().to_lowercase();
         let light = self.catalog.theme == "LIGHT"
             || self.catalog.theme == "SYSTEM" && self.catalog.system_light;
+        self.drain_warmup(a, true);
         self.catalog.colors.apply(a, light, self.catalog.black);
-        let tabs: Vec<_> = self
-            .prefs
-            .tabs
-            .iter()
-            .filter_map(|id| {
-                self.lib
-                    .decks
-                    .iter()
-                    .find(|r| r.id == *id)
-                    .map(|r| row(&r.deck.name, id))
-            })
-            .collect();
-        a.set_active_tab(if screen == 2 {
-            self.prefs
-                .tabs
-                .iter()
-                .position(|t| t == &self.record().id)
-                .map_or(-1, |i| i as i32)
-        } else {
-            -1
-        });
-        a.set_open_tabs(items(tabs));
+        self.refresh_tabs(a);
         if screen != 2 {
             self.page_art(a, Batch::default());
         }
@@ -385,105 +498,24 @@ impl State {
             if screen == 3
                 && let Err(e) = self.settings(a)
             {
-                a.set_error(e.into());
+                a.invoke_show_toast(e.into(), ToastKind::Error);
             }
             if screen == 4 {
                 self.deck_choices(a);
             }
             return;
         }
-        a.set_undoable(
-            self.undo.is_some() || self.undo_edit.is_some() || self.dialogs.undo.is_some(),
-        );
         a.set_side(self.side);
-        a.set_only(self.only);
         a.set_grid(self.prefs.grid);
         a.set_deck_grid(self.prefs.deck_grid);
         a.set_cap(self.catalog.rules.main_deck_size.max(1));
         a.set_folder(self.prefs.folder.as_str().into());
-        a.set_filtered(
-            self.browsing_order != a.get_default_sort() as usize
-                || self.filters.iter().any(|v| !v.is_empty())
-                || self.only
-                || a.get_type_index() != 0
-                || a.get_color_index() != 0,
-        );
         if screen == 0 {
             self.grid.borrow_mut().reset(a);
 
-            self.library(a, &q);
+            self.library(a, &a.get_query().trim().to_lowercase());
         } else {
-            let in_order = q.is_empty() && self.browsing_order == 0;
-            let mut list: Vec<_> = if in_order {
-                self.catalog
-                    .by_release
-                    .iter()
-                    .map(|&i| &self.catalog.cards[i])
-                    .collect()
-            } else {
-                self.catalog.search(&q, "*", "*")
-            };
-            let deck_colors = rules::colors(self.deck(), &self.catalog);
-            self.card_controls(a, &deck_colors);
-            let colors = a.get_color_index();
-            let types = a.get_type_index();
-            let [set, rarity, level, cost, ap, hp, traits] = &self.filters;
-            let needles: Vec<_> = traits
-                .split(',')
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_lowercase)
-                .collect();
-            list.retain(|c| {
-                (screen != 2
-                    || c.playable()
-                        && c.kind != "RESOURCE"
-                        && (!self.only
-                            || deck_colors.is_empty()
-                            || c.colors
-                                .iter()
-                                .all(|color| deck_colors.contains(color.as_str()))))
-                    && matches_mask(types, &TYPES, &c.kind)
-                    && (colors == 0 || c.colors.iter().any(|v| matches_mask(colors, &COLORS, v)))
-                    && matches_value(set, &c.set_code)
-                    && matches_value(rarity, &c.rarity)
-                    && matches_number(level, c.level)
-                    && matches_number(cost, c.cost)
-                    && matches_number(ap, c.ap)
-                    && matches_number(hp, c.hp)
-                    && (needles.is_empty()
-                        || c.traits.iter().any(|v| {
-                            let name = v.to_lowercase();
-                            needles.iter().any(|t| name.contains(t))
-                        }))
-            });
-            match self.browsing_order {
-                0 if in_order => (),
-                1 => list
-                    .sort_by_key(|c| (c.level.unwrap_or(99), c.cost.unwrap_or(99), &c.card_number)),
-                2 => list
-                    .sort_by_key(|c| (c.cost.unwrap_or(99), c.level.unwrap_or(99), &c.card_number)),
-                3 => list.sort_by_cached_key(|c| c.name.to_lowercase()),
-                4 | 5 => list.sort_by_key(|c| {
-                    (
-                        std::cmp::Reverse(if self.browsing_order == 4 { c.ap } else { c.hp }),
-                        c.cost.unwrap_or(99),
-                        &c.card_number,
-                    )
-                }),
-                _ => list.sort_by_cached_key(|c| {
-                    (
-                        release_rank(&c.card_number, self.browsing_order == 6),
-                        &c.card_number,
-                    )
-                }),
-            }
-            a.set_matches(list.len() as i32);
-            self.grid.borrow_mut().results = list
-                .iter()
-                .map(|c| self.catalog.by_id[&c.card_number])
-                .collect();
-            self.scroll_to(a, distance);
+            self.render_results(a, distance);
         }
         if screen == 2 {
             let d = self.deck();
@@ -655,7 +687,6 @@ impl State {
         self.undo = None;
         self.undo_edit = None;
         self.dialogs.undo = None;
-        a.set_undoable(false);
         self.views
             .retain(|id, _| id == "cards" || self.prefs.tabs.contains(id));
         a.set_card_menu(0);
@@ -671,6 +702,16 @@ impl State {
         a.set_query("".into());
         a.set_type_index(0);
         a.set_color_index(0);
+        // Only split the first cold library -> editor paint. Restoring an
+        // editor at startup and switching open tabs stay atomic.
+        a.set_defer_results(
+            cfg!(windows)
+                && screen == 2
+                && a.get_screen() == 0
+                && a.get_editing_id().is_empty()
+                && !a.get_show_launch()
+                && a.window().is_visible(),
+        );
         a.set_screen(screen);
         self.filters = Default::default();
         self.only = false;
@@ -717,7 +758,7 @@ impl State {
         }
         self.remember();
         a.set_dialog(0);
-        a.set_message("".into());
+        a.invoke_dismiss_toast();
         if let Some((id, index)) = selection {
             self.inspect(a, &id, Some(index));
         }
@@ -756,6 +797,9 @@ impl State {
     fn reload(&mut self, a: &App, lib: Library) {
         let id = self.record().id.clone();
         self.lib = lib;
+        self.after_reload(a, &id);
+    }
+    fn after_reload(&mut self, a: &App, id: &str) {
         self.prefs
             .tabs
             .retain(|id| self.lib.decks.iter().any(|r| &r.id == id));
@@ -770,22 +814,23 @@ impl State {
         }
     }
     fn save(&mut self, a: &App, deck: Deck) -> Result<()> {
-        let r = self.record();
-        let lib = self.db.save(r, &deck, false)?;
+        let id = self.record().id.clone();
+        if let Some(lib) = self.db.save_cached(&mut self.lib, self.current, &deck)? {
+            self.lib = lib;
+        }
         self.undo = None;
         self.undo_edit = None;
         self.dialogs.undo = None;
-        self.reload(a, lib);
+        self.after_reload(a, &id);
         if a.get_screen() == 2 && a.get_editor_section() == 4 {
             self.show_history(a, None)?;
         }
-        a.set_message("Saved".into());
+        a.invoke_show_toast("Saved".into(), ToastKind::Success);
         Ok(())
     }
     fn offer_undo(&mut self, a: &App, old: Deck, notice: &str) {
         self.undo_edit = Some((self.record().head.clone(), old));
-        a.set_undoable(true);
-        a.set_message(notice.into());
+        a.invoke_show_toast(notice.into(), ToastKind::Undo);
     }
     fn create(&mut self, a: &App, d: Deck) -> Result<()> {
         let id = self.db.import(&[d])?;
@@ -806,15 +851,13 @@ impl State {
                 }
                 return;
             }
-            self.variant = index.unwrap_or_else(|| self.preferred_in(c, self.deck(), side))
+            let variant = index.unwrap_or_else(|| self.preferred_in(c, self.deck(), side))
                 % c.variants.len().max(1);
-            self.show_browser_card(a, c, self.variant);
-            let mut tile = self.tile_with_art(c, Some(self.variant), a.get_detail().art);
+            self.show_browser_card(a, c, variant);
+            let mut tile = self.tile_with_art(c, Some(variant), a.get_detail().art);
             tile.in_side = side;
             tile.count = self.deck().copies(id, c.section(side));
             a.set_detail(tile);
-            a.set_print_count(c.variants.len() as i32);
-            a.set_print_index(self.variant as i32);
             a.set_dialog(3);
         }
     }
@@ -1066,8 +1109,7 @@ impl State {
                 self.current = 0;
                 self.navigate(a, 0);
                 self.undo = Some(old);
-                a.set_undoable(true);
-                a.set_message("Deck deleted".into());
+                a.invoke_show_toast("Deck deleted".into(), ToastKind::Undo);
             }
             "undo" => {
                 if self.dialogs.undo.is_some() {
@@ -1077,12 +1119,12 @@ impl State {
                         return Err("This deck has changed since that edit.".into());
                     }
                     self.save(a, old.clone())?;
-                    a.set_message("Restored".into());
+                    a.invoke_show_toast("Restored".into(), ToastKind::Success);
                 } else if let Some(old) = &self.undo {
                     self.lib = self.db.undo(old)?;
                     self.undo = None;
                     self.navigate(a, 0);
-                    a.set_message("Restored".into());
+                    a.invoke_show_toast("Restored".into(), ToastKind::Success);
                 }
             }
             "text" => {
@@ -1245,7 +1287,7 @@ impl State {
                 if a.get_editor_section() == 4 {
                     self.act(a, "section", 4)?;
                 }
-                a.set_message("Version kept".into());
+                a.invoke_show_toast("Version kept".into(), ToastKind::Success);
             }
             "restore" => {
                 let mut d = self.deck().clone();
@@ -1268,35 +1310,40 @@ impl State {
             }
             "choose" => return self.native(a, cmd, i),
             "cover" | "printing" | "move" => {
+                if cmd == "printing" && a.get_print_index() == index {
+                    return Ok(());
+                }
                 let mut d = self.deck().clone();
-                let cid = a.get_detail().id.to_string();
-                let side = a.get_detail().in_side;
-                let Some(c) = self.catalog.card(&cid) else {
+                let detail = a.get_detail();
+                let cid = detail.id.as_str();
+                let side = detail.in_side;
+                let Some(c) = self.catalog.card(cid) else {
                     return Ok(());
                 };
-                if cmd == "printing" {
-                    self.variant = i;
-                }
                 let zone = c.section(side);
                 let entry = d
                     .entries
                     .iter_mut()
                     .find(|e| e.card_number == cid && e.section == zone);
                 if cmd == "cover" {
-                    d.cover_card = Some(cid.clone())
+                    d.cover_card = Some(cid.to_owned())
                 } else if cmd == "printing" {
-                    let Some((printing, _)) = c.variants.get(self.variant) else {
+                    let Some((printing, _)) = c.variants.get(i) else {
                         return Ok(());
                     };
                     if let Some(entry) = entry {
                         entry.printing_id = Some(printing.clone());
+                        self.save(a, d)?;
                     } else {
-                        self.pending_prints
-                            .insert((self.record().id.clone(), cid, side), printing.clone());
-                        a.set_dialog(0);
+                        self.pending_prints.insert(
+                            (self.record().id.clone(), cid.to_owned(), side),
+                            printing.clone(),
+                        );
                         self.refresh_view(a);
-                        return Ok(());
                     }
+                    // A deck row can be on the opposite side from the card browser.
+                    self.inspect_in(a, cid, Some(i), side);
+                    return Ok(());
                 } else {
                     let Some(entry) = entry else {
                         return Err("This card is no longer in the deck.".into());
@@ -1304,7 +1351,7 @@ impl State {
                     let print = entry.printing_id.clone();
                     let dest = c.section(!side);
                     let limit = self.catalog.rules.limit(c, !side);
-                    if d.copies(&cid, dest) >= limit {
+                    if d.copies(cid, dest) >= limit {
                         return Err("Copy limit reached in destination.".into());
                     }
                     d.adjust(c, zone, -1, i32::MAX);
@@ -1356,9 +1403,8 @@ fn wire(a: &App, state: State) -> Rc<RefCell<State>> {
             a.$handler(move|$($arg),*|{
                 let $app=&weak.unwrap();
                 let $s=&mut *shared.borrow_mut();
-                $app.set_error("".into());
                 let result:Result<()>=$body;
-                if let Err(e)=result{$app.set_error(e.into())}
+                if let Err(e)=result{$app.invoke_show_toast(e.into(), ToastKind::Error)}
             });
         }};
     }
@@ -1375,7 +1421,11 @@ fn wire(a: &App, state: State) -> Rc<RefCell<State>> {
         Ok(())
     });
     wire!(on_refresh, |s, a| {
-        s.render(a, 0);
+        if matches!(a.get_screen(), 1 | 2) {
+            s.render_results(a, 0.);
+        } else {
+            s.render(a, 0);
+        }
         Ok(())
     });
     {
@@ -1385,6 +1435,7 @@ fn wire(a: &App, state: State) -> Rc<RefCell<State>> {
             let a = weak.unwrap();
             let s = shared.borrow();
             s.drain_view_art(&a);
+            s.drain_warmup(&a, false);
             if a.get_grid_loading() {
                 s.drain_art(&a);
             }
@@ -1393,6 +1444,10 @@ fn wire(a: &App, state: State) -> Rc<RefCell<State>> {
         let shared = state.clone();
         a.on_move_grid(move |top| shared.borrow().move_grid(&weak.unwrap(), top));
     }
+    wire!(on_prepare_editor, |s, a, id| {
+        s.prepare_editor(a, &id);
+        Ok(())
+    });
     wire!(on_request_preview, |s, a, id| {
         s.preview_card(a, &id);
         Ok(())
@@ -1772,9 +1827,41 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
         card_number: number.clone(),
         section: "MAIN".into(),
         quantity: 2,
-        printing_id: Some(printing.clone()),
+        printing_id: None,
     }];
     s.save(a, with_art)?;
+    s.inspect_in(a, &number, None, false);
+    for index in [1, 0, 1] {
+        s.act(a, "printing", index)?;
+        let detail = a.get_detail();
+        assert_eq!((a.get_dialog(), a.get_print_index()), (3, index));
+        assert_eq!(detail.id, number);
+        assert_eq!(detail.count, 2);
+        assert!(!detail.in_side);
+        let chosen = s.deck().entries[0].printing_id.as_deref().unwrap();
+        assert!(detail.info.starts_with(chosen));
+    }
+    let saved = s.record().head.clone();
+    s.act(a, "printing", 1)?;
+    assert_eq!(s.record().head, saved);
+    // A pending choice must stay local to this side until the first copy is added.
+    s.inspect_in(a, &number, None, true);
+    s.act(a, "printing", 1)?;
+    assert_eq!((a.get_dialog(), a.get_print_index()), (3, 1));
+    assert!(a.get_detail().in_side && a.get_detail().count == 0);
+    assert_eq!(s.record().head, saved);
+    a.set_dialog(0);
+    s.adjust_in(a, &number, 1, true)?;
+    s.inspect_in(a, &number, None, true);
+    assert_eq!(a.get_print_index(), 1);
+    s.act(a, "printing", 0)?;
+    assert_eq!((a.get_dialog(), a.get_print_index()), (3, 0));
+    assert!(a.get_detail().in_side && a.get_detail().count == 1);
+    a.set_dialog(0);
+    s.adjust_in(a, &number, -1, true)?;
+    s.inspect_in(a, &number, None, false);
+    assert_eq!(a.get_print_index(), 1);
+    a.set_dialog(0);
     s.act(a, "text", 0)?;
     a.set_body(format!("1 {number}").into());
     s.act(a, "parse", 0)?;
@@ -1798,7 +1885,7 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
         !a.get_undoable(),
         "Delete undo must not follow unrelated actions"
     );
-    fs::write(s.profile.join("checks.txt"),format!("{cases} text round trips, draft rules, settings, multi-filter, per-tab state, import preview, backup, PNG and print sheet passed. Save, side, folder, match, version, restore, text import, reload, delete and undo passed. Catalog reuse, artwork toggle, printing and tag retention and missing-card decrements passed.")).map_err(|e|e.to_string())?;
+    fs::write(s.profile.join("checks.txt"),format!("{cases} text round trips, draft rules, settings, multi-filter, per-tab state, import preview, backup, PNG and print sheet passed. Save, side, folder, match, version, restore, text import, reload, delete and undo passed. Catalog reuse, artwork toggle, main and side printing selection, printing and tag retention and missing-card decrements passed.")).map_err(|e|e.to_string())?;
     Ok(())
 }
 fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
@@ -1829,7 +1916,8 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
             .select()?;
     }
     let review = flag("--review");
-    let frame_review = review && flag("--frame-review");
+    let editor_timing = review && flag("--editor-timing");
+    let frame_review = review && (flag("--frame-review") || editor_timing);
     let small = flag("--small");
     let scroll = flag("--scroll");
     let tools = flag("--tools");
@@ -1896,6 +1984,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
     let data_ready = start.elapsed();
     let mut state = State {
         views: HashMap::new(),
+        tab_rows: Rc::new(VecModel::default()),
         updates: update::Updates::load(&db, base, testing),
         db,
         sync,
@@ -1911,7 +2000,6 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
         side: false,
         only: false,
         colors_applied: false,
-        variant: 0,
         pending_prints: HashMap::new(),
         dialogs: Default::default(),
         versions: vec![],
@@ -1924,6 +2012,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
         browsing_order: 0,
         images: Default::default(),
         grid: Default::default(),
+        editor_warmup: Default::default(),
         page_images: Default::default(),
         detail_images: Default::default(),
         tour_images: Default::default(),
@@ -1937,6 +2026,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
     }
     let prefetch = state.warm();
     let a = App::new()?;
+    a.set_open_tabs(state.tab_rows.clone().into());
     window::bind(&a, probe || tools || scroll || frame_review);
     inspect::bind(&a);
     state.updates.start(&a, testing);
@@ -2020,16 +2110,25 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
     let weak = a.as_weak();
     if scroll {
         sweep::install(&a, state, &tick, base.join("native-benchmark"));
+    } else if editor_timing {
+        sweep::editor_timing(&a, &tick, base.to_owned());
     } else if frame_review {
         sweep::frames(&a, &tick, base.to_owned());
+    } else if review && flag("--tab-review") {
+        sweep::tab_review(&a, &tick, base.to_owned());
+    } else if review && flag("--resize-review") {
+        sweep::resize_review(&a, &tick, base.to_owned());
+    } else if review && flag("--toast-review") {
+        sweep::toast_review(&a, &tick, base.to_owned());
     } else if review && flag("--motion-review") {
         sweep::motion_review(&a, &tick, base.to_owned());
     } else if review {
         let mut step = if flag("--desktop-review") { 31 } else { 0 };
         let mut preview_ticks = 0;
+        let mut original_print = None;
         let mut browse_ticks = 0;
         let mut navigation_ticks = 0;
-        let mut waiting_on_deal = false;
+        let mut waiting_on_animation = false;
         if step == 31 {
             a.invoke_open_deck("prototype-0".into());
             a.invoke_navigate(1);
@@ -2139,7 +2238,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                     "tour-twilight",
                     "tour-skip",
                 ];
-                if step == 1 && a.get_loading() {
+                if (step == 1 && a.get_loading()) || (step == 3 && a.get_detail_loading()) {
                     browse_ticks += 1;
                     assert!(browse_ticks < 40, "Browser artwork timed out");
                     return;
@@ -2152,9 +2251,10 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                     return;
                 }
                 navigation_ticks = 0;
-                if matches!(step, 5..=7) {
-                    waiting_on_deal = !waiting_on_deal;
-                    if waiting_on_deal {
+                // Encoding the full PNG on step 65 can consume the next tick.
+                if matches!(step, 5..=7 | 66) {
+                    waiting_on_animation = !waiting_on_animation;
+                    if waiting_on_animation {
                         return;
                     }
                 }
@@ -2165,11 +2265,31 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                         assert!(preview_ticks < 80, "Image rendering timed out");
                         return;
                     }
-                    assert!(a.get_export_picture().size().width > 0);
+                    let poster = a.get_export_picture();
+                    assert_eq!(poster.size().width, 2160);
+                    assert!(a.get_export_preview().size().width > 0);
+                    let full = poster.to_rgba8().unwrap();
+                    image::save_buffer(
+                        dir.join("deck-export.png"),
+                        full.as_bytes(),
+                        full.width(),
+                        full.height(),
+                        image::ColorType::Rgba8,
+                    )
+                    .unwrap();
                 }
                 let pixels = a.window().take_snapshot().unwrap();
                 image::save_buffer(
-                    dir.join(format!("{}.png", names[step])),
+                    dir.join(format!(
+                        "{}.png",
+                        if original_print.is_some() {
+                            "alternate-art"
+                        } else if step == 7 && !a.get_reveal() {
+                            "shields-hidden"
+                        } else {
+                            names[step]
+                        }
+                    )),
                     pixels.as_bytes(),
                     pixels.width(),
                     pixels.height(),
@@ -2208,7 +2328,25 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                     1 => a.invoke_open_deck("prototype-0".into()),
                     2 => a.invoke_inspect(a.get_rows().row_data(0).unwrap().id),
                     3 => {
-                        a.set_dialog(0);
+                        let cx = width / 2.;
+                        let cy = a
+                            .window()
+                            .size()
+                            .to_logical(a.window().scale_factor())
+                            .height
+                            / 2.;
+                        if a.get_print_count() > 1 {
+                            let current = a.get_print_index();
+                            let next = original_print.unwrap_or(if current == 0 { 1 } else { 0 });
+                            click(cx + 22. + next as f32 * 90., cy + 110.);
+                            assert_eq!((a.get_dialog(), a.get_print_index()), (3, next));
+                            if original_print.take().is_none() {
+                                original_print = Some(current);
+                                return;
+                            }
+                        }
+                        click(cx + 329., cy - 235.);
+                        assert_eq!(a.get_dialog(), 0);
                         a.set_query("Gundam".into());
                         a.invoke_refresh();
                     }
@@ -2223,6 +2361,10 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                         a.set_reveal(true);
                         a.invoke_act("section-game".into(), 3);
                         assert_eq!(a.get_hand().row_count(), 6);
+                    }
+                    7 if a.get_reveal() => {
+                        a.set_reveal(false);
+                        return;
                     }
                     7..=9 => a.invoke_act("section".into(), [1, 3, 4][step - 7]),
                     10 => click(width - 44., 128.),
@@ -2586,14 +2728,20 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
             },
         );
     } else {
+        let mut last_poll_error = None;
         tick.start(
             slint::TimerMode::Repeated,
             Duration::from_millis(950),
             move || {
                 if let Some(a) = weak.upgrade() {
                     let mut s = state.borrow_mut();
-                    if let Err(e) = window::poll(&mut s, &a).and_then(|_| s.poll(&a)) {
-                        a.set_error(e.into())
+                    // A persistent background failure should only notify once per outage.
+                    let error = window::poll(&mut s, &a).and_then(|_| s.poll(&a)).err();
+                    if last_poll_error != error {
+                        if let Some(e) = &error {
+                            a.invoke_show_toast(e.as_str().into(), ToastKind::Error);
+                        }
+                        last_poll_error = error;
                     }
                 }
             },

@@ -1,13 +1,11 @@
 use crate::TYPES;
 use crate::{
-    model::{Catalog, Deck},
     store::{Library, Result, err, now, validate},
     transfer,
 };
-use ab_glyph::{Font, FontArc, ScaleFont, point};
 #[cfg(test)]
 use base64::{Engine, engine::general_purpose::STANDARD};
-use image::{Rgb, RgbImage, imageops};
+use image::{Rgb, RgbImage};
 use qrcode::QrCode;
 #[cfg(test)]
 use serde_json::Value;
@@ -59,107 +57,16 @@ pub fn qr(s: &str, size: u32) -> Result<RgbImage> {
         Rgb([if dark { 0 } else { 255 }; 3])
     }))
 }
-pub fn poster(d: &Deck, c: &Catalog, order: i32, dir: &Path) -> Result<RgbImage> {
-    let cards: Vec<_> = sorted(d, c, order)
-        .into_iter()
-        .filter(|e| e.section == "MAIN")
-        .collect();
-    if cards.len() > 80 {
-        return Err("Use a text file for decks larger than 80 unique cards.".into());
-    }
-    let mut img = RgbImage::from_pixel(
-        2160,
-        460 + cards.len().div_ceil(5) as u32 * 632,
-        Rgb([14, 21, 34]),
-    );
-    let font = FontArc::try_from_vec(
-        fs::read(
-            Path::new(&std::env::var("WINDIR").unwrap_or_else(|_| "C:/Windows".into()))
-                .join("Fonts/segoeuib.ttf"),
-        )
-        .map_err(err)?,
-    )
-    .map_err(err)?;
-    let write = |buf: &mut RgbImage, txt: &str, x: i32, y: i32, size: f32, width: i32| {
-        let face = font.as_scaled(size);
-        let mut cursor = x as f32;
-        for ch in txt.chars() {
-            let glyph = face.scaled_glyph(ch);
-            let step = face.h_advance(glyph.id);
-            if cursor + step > (x + width) as f32 {
-                break;
-            }
-            let mut glyph = glyph;
-            glyph.position = point(cursor, y as f32);
-            if let Some(path) = font.outline_glyph(glyph) {
-                let rect = path.px_bounds();
-                path.draw(|xx, yy, a| {
-                    if let Some(px) = buf.get_pixel_mut_checked(
-                        (rect.min.x as i32 + xx as i32) as u32,
-                        (rect.min.y as i32 + yy as i32) as u32,
-                    ) {
-                        for p in &mut px.0 {
-                            *p = (*p as f32 * (1. - a) + 248. * a) as u8
-                        }
-                    }
-                })
-            }
-            cursor += step
-        }
-    };
-    let stats = crate::rules::Analysis::new(c, d);
-    write(&mut img, "LOCK ON     /     DECK LIST", 60, 85, 42., 1610);
-    write(&mut img, &d.name, 60, 173, 82., 1610);
-    let types = stats
-        .types
-        .iter()
-        .map(|(k, v)| format!("{k} {v}"))
-        .collect::<Vec<_>>()
-        .join("    ");
-    write(&mut img, &types, 60, 253, 43., 1610);
-    let curve = stats
-        .levels
-        .iter()
-        .map(|(k, v)| format!("Lv{k}  ×{v}"))
-        .collect::<Vec<_>>()
-        .join("    ");
-    write(&mut img, &curve, 60, 327, 39., 1610);
-    imageops::replace(&mut img, &qr(&text(d, c, order, true), 364)?, 1740, 36);
-    for (i, e) in cards.iter().enumerate() {
-        let (x, y) = (52 + 414 * (i % 5) as i32, 437 + 632 * (i / 5) as i32);
-        if let Some(card) = c.card(&e.card_number) {
-            let art = card
-                .variants
-                .iter()
-                .find(|p| Some(&p.0) == e.printing_id.as_ref())
-                .map(|v| &v.1)
-                .or(card.art.as_ref());
-            if let Some(src) = art
-                .and_then(|f| fs::read(dir.join(f)).ok())
-                .and_then(|b| image::load_from_memory(&b).ok())
-            {
-                let src = src
-                    .resize_exact(398, 556, imageops::FilterType::Triangle)
-                    .to_rgb8();
-                imageops::replace(&mut img, &src, x as i64, y as i64);
-            } else {
-                write(&mut img, &card.name, x, y + 275, 34., 398);
-            }
-        }
-        write(
-            &mut img,
-            &format!("{}×    {}", e.quantity, e.card_number),
-            x + 20,
-            y + 602,
-            39.,
-            377,
-        );
-    }
-    Ok(img)
-}
+#[path = "poster.rs"]
+mod poster;
+#[path = "poster_data.rs"]
+mod poster_data;
+pub use poster::{poster, thumbnail};
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::{Catalog, Deck};
     use crate::store::{Store, id};
     use serde_json::json;
 

@@ -230,7 +230,7 @@ impl State {
                 .collect::<Vec<_>>()
                 .join(",");
         }
-        self.render(a, 0);
+        self.render_results(a, 0.);
     }
 
     pub(super) fn card_action(&mut self, a: &App, command: &str, i: usize) {
@@ -280,7 +280,7 @@ impl State {
             }
             _ => return,
         }
-        self.render(a, 0);
+        self.render_results(a, 0.);
     }
 }
 

@@ -4,8 +4,8 @@
 
 ## Local storage
 
-- Windows opens a SQLite database in `native-profile/native.sqlite` under the active data directory. [Store](../src/store.rs) tracks revisions, parent links, settings and paired devices. The desktop app loads the installed catalog and uses a separate disk cache for artwork.
-- Android stores private app data with atomic file updates. [History](../android/core/src/history.rs) manages deck revisions. The activity sends edits through a serial JNI queue and saves the validated journal.
+- Windows opens a SQLite database in `native-profile/native.sqlite` under the active data directory. [Store](../src/store.rs) tracks revisions, parent links, settings and paired devices. A successful edit updates the cached record after commit if its generation and folder still match. A stale generation or a structural change triggers a library reload. The desktop app loads the installed catalog and uses a separate disk cache for artwork.
+- Android stores private app data with atomic file updates. [History](../android/core/src/history.rs) manages deck revisions. The activity sends edits through a serial JNI queue and saves the validated journal. Tab switches store the selected deck ID in private preferences. The next full save records the current selection and clears the preference. Startup falls back to the saved index when the ID is missing or no longer valid.
 - The [catalog format](CATALOG_FORMAT.md) describes cards, printings and optional rulesets. Both apps can start with the bundled sample. The full release adds the card catalog and artwork for offline use.
 - [Rules](../src/rules.rs) check decks against the selected ruleset. [Transfer validation](../src/transfer.rs) also allows incomplete decks and unknown card numbers so a saved list can move between different catalogs.
 

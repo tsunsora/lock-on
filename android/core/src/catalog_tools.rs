@@ -25,15 +25,29 @@ pub struct Filters {
     sort: usize,
     pub deck_colors: bool,
 }
-pub fn results<'a>(cat: &'a Catalog, query: &str, f: &Filters, deck: &Deck) -> Vec<&'a Card> {
+pub fn results<'a>(
+    cat: &'a Catalog,
+    query: &str,
+    f: &Filters,
+    deck: &Deck,
+    include: impl Fn(&Card) -> bool,
+) -> Vec<&'a Card> {
     let colors = f.deck_colors.then(|| crate::rules::colors(deck, cat));
     let number = |values: &[i32], n: Option<i32>| {
         values.is_empty() || n.is_some_and(|v| values.contains(&v))
     };
     let needle = f.traits.trim().to_lowercase();
-    let mut list = cat.search(query, "*", "*");
+    // Reuse the prepared catalog order and discard non-deck cards before any
+    // requested secondary sort. Main and side copies still share one tile.
+    let ordered = query.trim().is_empty() && f.sort == 0;
+    let mut list = if ordered {
+        cat.by_release.iter().map(|&i| &cat.cards[i]).collect()
+    } else {
+        cat.search(query, "*", "*")
+    };
     list.retain(|c| {
-        (f.colors.is_empty() || c.colors.iter().any(|v| f.colors.contains(v)))
+        include(c)
+            && (f.colors.is_empty() || c.colors.iter().any(|v| f.colors.contains(v)))
             && (f.types.is_empty() || f.types.contains(&c.kind))
             && (f.sets.is_empty() || f.sets.contains(&c.set_code))
             && (f.rarities.is_empty() || f.rarities.contains(&c.rarity))
@@ -47,6 +61,7 @@ pub fn results<'a>(cat: &'a Catalog, query: &str, f: &Filters, deck: &Deck) -> V
             && (needle.is_empty() || c.traits.iter().any(|v| v.to_lowercase().contains(&needle)))
     });
     match f.sort {
+        0 if ordered => (),
         1 => list.sort_by_key(|c| (c.level.unwrap_or(99), c.cost.unwrap_or(99), &c.card_number)),
         2 => list.sort_by_key(|c| (c.cost.unwrap_or(99), c.level.unwrap_or(99), &c.card_number)),
         3 => list.sort_by_cached_key(|c| c.name.to_lowercase()),
@@ -198,7 +213,7 @@ mod tests {
         let f: Filters =
             serde_json::from_value(json!({"colors":["BLUE","RED"],"types":["UNIT"],"sort":4}))
                 .unwrap();
-        let matches = results(&cat, "", &f, &Deck::default());
+        let matches = results(&cat, "", &f, &Deck::default(), |_| true);
         assert!(!matches.is_empty());
         assert!(
             matches

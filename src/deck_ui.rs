@@ -83,7 +83,7 @@ impl State {
         }
         self.reload(a, lib);
         a.set_dialog(0);
-        a.set_message(notice.into());
+        a.invoke_show_toast(notice.into(), ToastKind::Undo);
         Ok(())
     }
     pub(super) fn move_folder(&mut self, a: &App, to: &str) -> Result<()> {
@@ -200,7 +200,7 @@ impl State {
         self.dialogs.undo = None;
         self.remember();
         self.reload(a, lib);
-        a.set_message("Restored".into());
+        a.invoke_show_toast("Restored".into(), ToastKind::Success);
         Ok(())
     }
     pub(super) fn text_input(&self, a: &App) -> Result<Deck> {

@@ -76,7 +76,8 @@ The footer stays in place. Use **Back**, **Next**, the step markers or the left 
   2. **Deck** groups cards by type, then sorts by level and cost. A fixed row shows each group’s count. Tap a count to jump to that group or the side deck. Switch views here too. Desktop starts with a named list beside the catalog and phones start with whole cards. An explicit view preference in Settings wins on either device. In the Windows deck grid, quantity controls sit directly under the artwork. Names are available in the list, details and screen-reader labels. When artwork is unavailable, the name appears on the card back.
      - On phones the first legality problem opens Analysis. An empty deck offers **Add cards**.
      - The **Side deck** comes after the deck, never counted toward size, colors or legality. Each row has **To deck** (moves one copy in) and − / +.
-     - Card details have no − / +: copies come and go with − / + in the card list and the deck list. They offer **Move 1 to side deck** or **Move 1 to deck**, depending on where the card already is, and the printings pick the art the deck uses, or the art the next copy added comes in as when the card isn't in the deck yet.
+     - Selecting a printing updates the preview without closing card details. On Windows, the selected thumbnail is outlined. If you select art before adding the card, the next copy you add to that section uses it. Use the card or deck list to adjust quantities and **Move 1 to side deck** or **Move 1 to deck** in details to move a copy.
+     - On Android, card details include quantity controls for each section. Use **Printing** beside the move button for a section with copies. Choosing a printing closes the picker and updates both the preview and enlarged view.
      - In the card list, a card with side deck copies is tagged **Side n**.
      - Card details also offer **Use as deck cover**.
      - Notes go at the end.
@@ -86,7 +87,7 @@ The footer stays in place. Use **Back**, **Next**, the step markers or the left 
      - **Level** and **Cost** curves with the average above the bars. The tallest bars use a stronger slate shade. Empty bins show zero.
      - one bar split by type with a legend, and one split by color
   4. **Test (sample hand):**
-     - The opening hand deals 5 cards back first. Slide along the fan and lift your finger to inspect a card.
+     - The opening hand deals 5 cards back first. Face-down cards and hidden shields use the same blue Gundam card back. Slide along the fan and lift your finger to inspect a card.
      - **Mulligan** puts all 5 cards on the bottom of the deck and draws 5 new cards. You can do this once.
      - **Keep hand** sets 6 shields and starts turn 1. **Reveal** and **Hide** turn the shields over.
      - **Draw card** adds one card and advances the turn. The hand and deck counts update with each draw.
@@ -101,7 +102,7 @@ The footer stays in place. Use **Back**, **Next**, the step markers or the left 
      - Every older version newest first, with its device as an icon, time, card count, cards added and taken away, and **Renamed** or **Created**.
      - Edits join the current version until you choose **Keep as a version**, it syncs, or the deck sits for 30 minutes.
      - Opening a version shows in place what restoring would change, and **Restore these cards** brings them back with Undo. Name, notes, folder and matches stay as they are.
-- **Export** opens on List with the exact plain text that Copy and Save file use. **Card list** switches the preview to thumbnails, quantities and numbers. Both previews and Image share the chosen order within card types. Image saves a 2160-pixel-wide PNG of the main deck with five cards per row. View full size opens the image for zooming. Phones also offer QR code for sharing the deck list.
+- **Export** opens on List with the exact plain text that Copy and Save file use. **Card list** switches the preview to thumbnails, quantities and numbers. Both previews and Image share the chosen order within card types. Image shows the main deck in rows of five with a cover, card counts, printing numbers and a level chart. The embedded QR code includes main and resource cards. The PNG is 2160 pixels wide on Windows and 1200 on Android. **View full size** opens the Windows zoom viewer. Phones also offer QR code for sharing the deck list.
 - **Leaving:** back or the navigation, which saves first. On the desktop's wide windows there is no back button: click another tab or **Decks** (or press Esc) to leave the deck open in its tab, or close the tab.
 
 ### Compare versions (level 2)

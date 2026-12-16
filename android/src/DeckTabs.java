@@ -1,6 +1,10 @@
 package app.lockon.rustlab;
 
 import android.content.ClipData;
+import android.transition.ChangeBounds;
+import android.transition.Fade;
+import android.transition.TransitionManager;
+import android.transition.TransitionSet;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
@@ -10,45 +14,89 @@ import org.json.*;
 final class DeckTabs {
     private final MainActivity a;
     private final Map<String,Position> views=new HashMap<>();
-    private final Set<String> open=new LinkedHashSet<>();
+    private final Map<String,TextView> open=new LinkedHashMap<>();
     private final HorizontalScrollView strip;
     private final LinearLayout chips;
+    private final View marker;
+    private boolean reveal;
+    private int arrival;
     String key="";
     private JSONArray ids=new JSONArray();
     private JSONArray names=new JSONArray();
-    private static final class Position {
-        String query;
+    static final class Position {
+        final String id;
+        String query="";
         android.os.Parcelable scroll;
         JSONObject filters;
+        Position(String id,JSONObject filters){this.id=id;this.filters=filters;}
+        String view(){
+            JSONObject v=CatalogTools.put(new JSONObject(),"id",id);
+            return CatalogTools.put(CatalogTools.put(v,"query",query),"filters",filters).toString();
+        }
     }
     DeckTabs(MainActivity owner,LinearLayout root){
         a=owner;
-        strip=new HorizontalScrollView(a);chips=a.box(false);strip.addView(chips);
-        strip.setVisibility(View.GONE);root.addView(strip,a.F,a.W);
+        chips=a.box(false);
+        marker=new View(a);
+        marker.setBackground(a.pill(a.BLUE,12));
+        // Lay out the plate under the selected label. ChangeBounds then moves
+        // both edges to their new positions without stretching the text.
+        FrameLayout rail=new FrameLayout(a){
+            @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
+                super.onLayout(changed,l,t,r,b);
+                TextView selected=open.get(key);
+                if(selected!=null)marker.layout(selected.getLeft(),0,selected.getRight(),getHeight());
+            }
+        };
+        rail.addView(marker,0,0);
+        rail.addView(chips,a.W,a.W);
+        strip=new HorizontalScrollView(a){
+            @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
+                super.onLayout(changed,l,t,r,b);
+                if(!reveal&&!changed)return;
+                reveal=false;
+                int x=Math.max(marker.getRight()-getWidth(),Math.min(getScrollX(),marker.getLeft()));
+                if(x==getScrollX())return;
+                if(a.motion()&&!changed)smoothScrollTo(x,0);
+                else scrollTo(x,0);
+            }
+        };
+        strip.addView(rail,a.W,a.W);
+        LinearLayout.LayoutParams row=new LinearLayout.LayoutParams(a.F,a.W);
+        row.topMargin=a.dp(8);
+        strip.setVisibility(View.GONE);root.addView(strip,row);
     }
     void remember(){
         if(key.isEmpty())return;
-        Position p=new Position();p.query=a.search.getText().toString();
+        Position p=new Position(key,a.tools.currentFilters());p.query=a.search.getText().toString();
         // GridView's selection is not its scroll position in touch mode.
         p.scroll=a.list.onSaveInstanceState();
-        p.filters=a.tools.currentFilters();
         views.put(key+(a.inDeck?":deck":":cards"),p);
     }
-    void restore(boolean deck){
-        Position p=views.get(key+(deck?":deck":":cards"));
-        String query=p==null?"":p.query;
-        boolean switched=a.inDeck!=deck;
+    private Position position(String id,boolean deck){
+        Position p=views.get(id+(deck?":deck":":cards"));
+        return p!=null?p:new Position(id,a.tools.defaults());
+    }
+    Position destination(int index){return position(ids.optString(index),true);}
+    // Bind controls before the single destination page is rendered. Restore the
+    // scroll position only after GridView has received the matching dataset.
+    Runnable bind(Position p,boolean deck){
+        int fallback=a.inDeck==deck?0:deck?18:-18;
         a.inDeck=deck;a.tabs();
+        if(!android.text.TextUtils.equals(a.search.getText(),p.query))a.search.setText(p.query);
+        a.search.setSelection(p.query.length());a.search.removeCallbacks(a.filter);
+        a.tools.setFilters(p.filters);
+        return ()->{
+            int dx=arrival!=0?arrival:fallback;
+            arrival=0;
+            if(p.scroll!=null)a.list.onRestoreInstanceState(p.scroll);
+            if(dx!=0)a.arrive(a.list.getVisibility()==View.VISIBLE?a.list:a.empty,dx);
+        };
+    }
+    void restore(boolean deck){
+        Position p=position(key,deck);
         a.getPreferences(0).edit().putBoolean("editor",deck).apply();
-        if(!android.text.TextUtils.equals(a.search.getText(),query))a.search.setText(query);
-        a.search.setSelection(query.length());a.search.removeCallbacks(a.filter);
-        JSONObject f=p==null?a.tools.defaults():p.filters;
-        a.tools.setFilters(f);
-        JSONObject view=CatalogTools.put(CatalogTools.put(new JSONObject(),"query",query),"filters",f);
-        a.apply("view",view.toString(),deck?1:0,()->{
-            if(p!=null)a.list.onRestoreInstanceState(p.scroll);
-            if(switched)a.arrive(a.list.getVisibility()==View.VISIBLE?a.list:a.empty,deck?18:-18);
-        });
+        a.apply("view",p.view(),deck?1:0,bind(p,deck));
     }
     private boolean sameTabs(JSONArray next,JSONArray labels){
         if(ids.length()!=next.length()||!key.equals(next.optString(a.active)))return false;
@@ -56,6 +104,76 @@ final class DeckTabs {
             if(!ids.optString(i).equals(next.optString(i))||!names.optString(i).equals(labels.optString(i)))return false;
         }
         return true;
+    }
+    private void transition(boolean visible){
+        LinearLayout root=(LinearLayout)strip.getParent();
+        if(!a.motion()){
+            TransitionManager.endTransitions(strip);
+            TransitionManager.endTransitions(root);
+            return;
+        }
+        if(!strip.isLaidOut()&&!visible)return;
+        if(visible!=(strip.getVisibility()==View.VISIBLE)){
+            // Only the content between the header and bottom navigation moves.
+            // Exclude the grid's rows so a strip reveal never captures the cards.
+            ChangeBounds move=new ChangeBounds();
+            for(int i=root.indexOfChild(strip)+1;i<=root.indexOfChild(a.empty);i++)
+                move.addTarget(root.getChildAt(i));
+            TransitionSet change=new TransitionSet();
+            change.addTransition(move.setDuration(140));
+            change.addTransition(new Fade().addTarget(strip).setDuration(visible?140:90));
+            change.setInterpolator(a.ease);
+            change.excludeChildren(a.list,true);
+            TransitionManager.beginDelayedTransition(root,change);
+        }else if(visible){
+            TransitionSet change=new TransitionSet();
+            change.addTransition(new ChangeBounds().addTarget(marker).addTarget(TextView.class).setDuration(140));
+            change.addTransition(new Fade(Fade.IN).setDuration(140));
+            change.addTransition(new Fade(Fade.OUT).setDuration(90));
+            change.setInterpolator(a.ease);
+            TransitionManager.beginDelayedTransition(strip,change);
+        }
+    }
+    private TextView chip(String id){
+        TextView chip=a.button("",v->{
+            if(!a.ready||id.equals(key))return;
+            // Sync or a library reorder can change an existing chip's index.
+            for(int i=0;i<ids.length();i++)if(id.equals(ids.optString(i))){
+                a.send("switch","",i);return;
+            }
+        });
+        chip.setSingleLine();chip.setMaxWidth(a.dp(185));chip.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        chip.setTextSize(13);chip.setMinHeight(a.dp(44));chip.setBackground(null);
+        chip.setOnLongClickListener(v->{
+            if(id.equals(key)||!a.ready)return false;
+            Set<String> remaining=new LinkedHashSet<>(open.keySet());
+            remaining.remove(id);
+            show(remaining);
+            return true;
+        });
+        return chip;
+    }
+    private void show(Set<String> next){
+        boolean visible=next.size()>1;
+        transition(visible);
+        for(String id:new ArrayList<>(open.keySet()))if(!next.contains(id))chips.removeView(open.remove(id));
+        views.keySet().removeIf(k->!next.contains(k.substring(0,k.lastIndexOf(':'))));
+        for(String id:next){
+            TextView label=open.get(id);
+            if(label==null){
+                label=chip(id);
+                open.put(id,label);
+                chips.addView(label);
+            }
+            for(int i=0;i<ids.length();i++)if(id.equals(ids.optString(i))){
+                label.setText(names.optString(i));break;
+            }
+            label.setSelected(id.equals(key));
+            label.setTextColor(id.equals(key)?a.MINT:a.SUB);
+        }
+        reveal=visible;
+        strip.setVisibility(visible?View.VISIBLE:View.GONE);
+        chips.requestLayout();
     }
     void update(JSONObject page){
         JSONArray next=page.optJSONArray("ids"),labels=page.optJSONArray("names");
@@ -65,30 +183,16 @@ final class DeckTabs {
         key=ids.optString(a.active);
         Set<String> valid=new HashSet<>();
         for(int i=0;i<ids.length();i++)valid.add(ids.optString(i));
-        open.retainAll(valid);open.add(key);
-        while(open.size()>6){
-            for(String id:new ArrayList<>(open))if(!id.equals(key)){open.remove(id);break;}
-        }
-        views.keySet().removeIf(k->!open.contains(k.substring(0,k.lastIndexOf(':'))));
-        chips.removeAllViews();
-        for(String id:open)for(int i=0;i<ids.length();i++)if(id.equals(ids.optString(i))){
-            final int index=i;
-            TextView chip=a.button(names.optString(i),v->{if(a.ready&&!id.equals(key))a.send("switch","",index);});
-            chip.setSingleLine();chip.setMaxWidth(a.dp(185));chip.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            chip.setTextSize(13);chip.setMinHeight(a.dp(44));chip.setTextColor(id.equals(key)?a.MINT:a.SUB);
-            chip.setBackground(id.equals(key)?a.pill(a.BLUE,12):null);
-            chip.setOnLongClickListener(v->{
-                if(id.equals(key))return false;
-                open.remove(id);chips.removeView(v);if(open.size()<2)strip.setVisibility(View.GONE);
-                return true;
-            });
-            chips.addView(chip);
-        }
-        strip.setVisibility(open.size()>1?View.VISIBLE:View.GONE);
+        Set<String> tabs=new LinkedHashSet<>(open.keySet());
+        tabs.retainAll(valid);tabs.add(key);
+        if(tabs.size()>6)tabs.remove(tabs.iterator().next());
         if(!previous.isEmpty()&&!previous.equals(key)){
-            a.arrive(a.title,10);
-            if(a.inDeck)a.arrive(a.list,18);
+            List<String> before=new ArrayList<>(open.keySet());
+            int direction=open.containsKey(key)&&before.indexOf(key)<before.indexOf(previous)?-1:1;
+            a.arrive(a.title,direction*10);
+            arrival=direction*18;
         }
+        show(tabs);
     }
     void cycle(int direction){
         if(ids.length()>1&&a.ready)a.send("switch","",(a.active+direction+ids.length())%ids.length());

@@ -127,6 +127,61 @@ impl Batch {
 }
 
 impl State {
+    // While the library is idle, prepare one screen of small images, with
+    // the likely deck first. Only the cache receives these speculative jobs.
+    pub(super) fn prepare_editor(&self, a: &App, id: &str) {
+        if !self.catalog.art || a.get_screen() != 0 {
+            return;
+        }
+        let Some(record) = self.lib.decks.iter().find(|r| r.id == id) else {
+            return;
+        };
+        self.drain_warmup(a, true);
+        let deck = &record.deck;
+        let entries = deck
+            .entries
+            .iter()
+            .filter(|e| e.section == "MAIN")
+            .filter_map(|e| self.catalog.card(&e.card_number))
+            .take(16);
+        let colors = rules::colors(deck, &self.catalog);
+        let restrict = self.catalog.auto_colors
+            && !colors.is_empty()
+            && colors.len() >= self.catalog.rules.max_colors;
+        let results = self
+            .catalog
+            .by_release
+            .iter()
+            .map(|&i| &self.catalog.cards[i])
+            .filter(|c| {
+                c.playable()
+                    && c.kind != "RESOURCE"
+                    && (!restrict || c.colors.iter().all(|v| colors.contains(v.as_str())))
+            })
+            .take(if a.get_default_sort() == 0 { 20 } else { 0 });
+        let keys = entries.chain(results).filter_map(|c| {
+            let print = self.preferred_in(c, deck, false);
+            c.variants
+                .get(print)
+                .map(|v| &v.1)
+                .or(c.art.as_ref())
+                .map(|key| (key, art::Kind::Preview))
+        });
+        let pending = self.images.borrow_mut().request(&self.art_dir, keys);
+        self.editor_warmup.replace(Some(pending));
+        a.set_warming(true);
+    }
+
+    pub(super) fn drain_warmup(&self, a: &App, cancel: bool) {
+        let mut request = self.editor_warmup.borrow_mut();
+        if let Some(pending) = request.as_ref()
+            && (self.images.borrow_mut().drain(pending) || cancel)
+        {
+            *request = None;
+            a.set_warming(false);
+        }
+    }
+
     // Replacing a model replaces its receiver, so a late result cannot be
     // delivered to a reused index after navigation or a printing change.
     pub(super) fn page_art(&self, a: &App, mut batch: Batch) {

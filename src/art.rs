@@ -10,6 +10,11 @@ use std::{
     collections::{HashMap, HashSet},
     fs,
     path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread,
 };
 
@@ -19,7 +24,29 @@ const SMALL_WIDTH: u32 = 72;
 const BUDGET: usize = 36 * 1024 * 1024;
 // A viewport's previews, including the small variants, fit within the budget.
 const MAX_BATCH: usize = 70;
-pub type Pending = std::sync::mpsc::Receiver<(String, Decoded)>;
+pub struct Pending {
+    results: mpsc::Receiver<(String, Decoded)>,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl Pending {
+    fn channel() -> (mpsc::Sender<(String, Decoded)>, Self) {
+        let (sender, results) = mpsc::channel();
+        (
+            sender,
+            Self {
+                results,
+                cancelled: Arc::default(),
+            },
+        )
+    }
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        self.cancelled.store(true, Ordering::Relaxed);
+    }
+}
 
 pub(super) struct Decoded {
     preview: Pixels,
@@ -48,7 +75,7 @@ impl Kind {
 // Sample the illustration on a half-percent grid, excluding the printed
 // frame, cost and rules. Score the busiest of four regions on each line
 // so a small subject can stand out against a plain background.
-fn cover_center(image: &image::RgbaImage) -> f64 {
+pub(super) fn cover_center(image: &image::RgbaImage) -> f64 {
     let (w, h) = image.dimensions();
     if w < 200 || h < 200 {
         return 0.30;
@@ -88,7 +115,10 @@ fn cover_center(image: &image::RgbaImage) -> f64 {
     center as f64 / 100.
 }
 
-fn decode(dir: &Path, key: &str, kind: Kind) -> Option<Decoded> {
+pub(super) fn load(dir: &Path, key: &str) -> Option<image::RgbaImage> {
+    if key.is_empty() {
+        return None;
+    }
     let data = fs::read(dir.join(key)).ok()?;
     // libwebp uses native SIMD for the catalog's static WebP files.
     let decoded = if data.get(8..12) == Some(b"WEBP") {
@@ -98,6 +128,11 @@ fn decode(dir: &Path, key: &str, kind: Kind) -> Option<Decoded> {
     }
     .or_else(|| image::load_from_memory(&data).ok())?
     .into_rgba8();
+    Some(decoded)
+}
+
+fn decode(dir: &Path, key: &str, kind: Kind) -> Option<Decoded> {
+    let decoded = load(dir, key)?;
     let (w, h) = decoded.dimensions();
     let source = || Pixels::clone_from_slice(decoded.as_raw(), w, h);
     // Skia samples only adjacent texels. Filter before shrinking to avoid
@@ -195,10 +230,10 @@ impl Cache {
     }
     pub fn drain(&mut self, pending: &Pending) -> bool {
         loop {
-            match pending.try_recv() {
+            match pending.results.try_recv() {
                 Ok((key, pixels)) => self.accept(&key, pixels),
-                Err(std::sync::mpsc::TryRecvError::Empty) => return false,
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => return true,
+                Err(mpsc::TryRecvError::Empty) => return false,
+                Err(mpsc::TryRecvError::Disconnected) => return true,
             }
         }
     }
@@ -299,7 +334,7 @@ impl Cache {
         dir: &Path,
         keys: impl Iterator<Item = (&'a String, Kind)>,
     ) -> Pending {
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = Pending::channel();
         let mut seen = HashSet::new();
         // The selected full card precedes its preview. Gallery strips are
         // independent and share the same bounded cache and worker pool.
@@ -323,23 +358,32 @@ impl Cache {
         }
         if let Some(pool) = &self.workers {
             let dir = dir.to_owned();
+            let cancelled = rx.cancelled.clone();
             pool.spawn(move || {
-                // Dropping a viewport disconnects its receiver. Stop scheduling
-                // unneeded work as soon as a worker observes the disconnect.
-                let _ = missing.into_par_iter().try_for_each(|(key, kind)| {
-                    if let Some(buf) = decode(&dir, &key, kind) {
-                        tx.send((kind.cache_key(&key).into_owned(), buf))
-                            .map_err(|_| ())?;
-                    }
-                    Ok::<_, ()>(())
-                });
+                // Claim work from the front so all visible jobs start before
+                // overscan. Splitting the slice can start workers at its tail.
+                let _ = missing
+                    .into_iter()
+                    .par_bridge()
+                    .try_for_each(|(key, kind)| {
+                        // Check before every disk read, even after a missing file
+                        // where there was no send to detect a dropped receiver.
+                        if cancelled.load(Ordering::Relaxed) {
+                            return Err(());
+                        }
+                        if let Some(buf) = decode(&dir, &key, kind) {
+                            tx.send((kind.cache_key(&key).into_owned(), buf))
+                                .map_err(|_| ())?;
+                        }
+                        Ok::<_, ()>(())
+                    });
             });
         }
         rx
     }
     #[cfg(test)]
     fn complete(&mut self, pending: Pending) {
-        for (key, pixels) in pending {
+        for (key, pixels) in &pending.results {
             self.accept(&key, pixels);
         }
     }
@@ -356,9 +400,18 @@ mod tests {
         }
     }
     #[test]
+    fn switching_viewports_only_cancels_the_discarded_batch() {
+        let (_tx, old) = Pending::channel();
+        let (_tx, current) = Pending::channel();
+        let worker = old.cancelled.clone();
+        drop(old);
+        assert!(worker.load(Ordering::Relaxed));
+        assert!(!current.cancelled.load(Ordering::Relaxed));
+    }
+    #[test]
     fn late_thumbnail_cannot_replace_full_artwork() {
         let mut cache = Cache::default();
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = Pending::channel();
         tx.send(("key".to_string(), fixture(Pixels::new(16, 24), None)))
             .unwrap();
         drop(tx);

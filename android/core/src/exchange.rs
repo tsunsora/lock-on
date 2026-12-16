@@ -19,6 +19,8 @@ fn validate(d: &Deck) -> Result<()> {
 #[path = "../../../src/lists.rs"]
 #[allow(dead_code)]
 mod lists;
+#[path = "../../../src/poster_data.rs"]
+mod poster_data;
 
 // Android draws the grid at an integer scale, with a four-module quiet zone.
 fn qr(text: &str) -> Result<String> {
@@ -129,39 +131,10 @@ pub(super) fn request(cat: &Catalog, deck: &Deck, arg: &str, n: i32) -> Result<S
             if arg == "qr" {
                 return Ok(json!({"grid":grid?}).to_string());
             }
-            let cards: Vec<_> = lists::sorted(deck, cat, n).into_iter()
-                .filter(|e| e.section == "MAIN")
-                .map(|e| {
-                    let c = cat.card(&e.card_number);
-                    let key = c.and_then(|card| {
-                        card.variants.iter().find(|(id,_)| Some(id) == e.printing_id.as_ref())
-                            .map(|(_,key)| key).or(card.art.as_ref())
-                    });
-                    json!({
-                        "id": e.card_number, "printing": e.printing_id.as_ref().unwrap_or(&e.card_number),
-                        "qty": e.quantity, "art": key.map_or("", String::as_str), "name": c.map_or("", |c| c.name.as_str())
-                    })
-                }).collect();
-            if cards.len() > 80 {
-                return Err("Use a list for more than 80 distinct main deck cards.".into());
-            }
-            if cards.is_empty() {
-                return Err("Add main deck cards before making an image.".into());
-            }
-            let stats = crate::rules::Analysis::new(cat, deck);
-            let types = stats
-                .types
-                .iter()
-                .map(|(k, v)| format!("{k} {v}"))
-                .collect::<Vec<_>>()
-                .join("   ·   ");
-            let levels = stats
-                .levels
-                .iter()
-                .map(|(k, v)| format!("Lv{k} ×{v}"))
-                .collect::<Vec<_>>()
-                .join("   ");
-            Ok(json!({"grid":grid.unwrap_or_default(),"cards":cards, "name":deck.name, "total":deck.count("MAIN"),"types":types,"levels":levels}).to_string())
+            let mut poster =
+                serde_json::to_value(poster_data::layout(deck, cat, n)?).map_err(err)?;
+            poster["grid"] = grid.unwrap_or_default().into();
+            Ok(poster.to_string())
         }
         _ => Err("Unknown export format".into()),
     }
@@ -194,7 +167,13 @@ mod tests {
         let poster: Value =
             serde_json::from_str(&request(&cat, &imported, "poster", 0).unwrap()).unwrap();
         assert_eq!(poster["cards"].as_array().unwrap().len(), 1);
-        assert!(poster["grid"].as_str().unwrap().len() >= 21 * 21);
+        assert_eq!(poster["cards"][0]["qty"], 4);
+        assert_eq!(poster["cards"][0]["printing"], "SMP-001");
+        assert_eq!(poster["total"], 4);
+        assert_eq!(
+            poster["grid"],
+            qr(&lists::text(&imported, &cat, 0, true)).unwrap()
+        );
         assert!(
             request(&cat, &imported, "sheet", 0)
                 .unwrap()

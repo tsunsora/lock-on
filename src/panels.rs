@@ -46,7 +46,7 @@ pub(super) fn system_reduces_motion() -> bool {
 
 enum Work {
     Catalog(Value, String),
-    Poster(image::RgbImage),
+    Poster(SharedPixelBuffer<Rgba8Pixel>, SharedPixelBuffer<Rgba8Pixel>),
     Checked(String),
     Artwork(String),
 }
@@ -59,7 +59,7 @@ pub struct Panels {
     preview: Option<Value>,
     incoming: Vec<Deck>,
     catalog_origin: String,
-    poster: Option<image::RgbImage>,
+    poster: Option<SharedPixelBuffer<Rgba8Pixel>>,
     order: i32,
     address: usize,
     devices: Vec<(String, String, bool)>,
@@ -80,7 +80,7 @@ fn bitmap(a: &App, img: image::RgbImage) {
 fn save(path: &str, bytes: impl AsRef<[u8]>, a: &App) -> Result<()> {
     if let Some(dest) = rfd::FileDialog::new().set_file_name(path).save_file() {
         fs::write(dest, bytes).map_err(err)?;
-        a.set_message("Saved to disk".into());
+        a.invoke_show_toast("Saved to disk".into(), ToastKind::Success);
     }
     Ok(())
 }
@@ -111,7 +111,7 @@ impl State {
             let _ = tx.send(job());
         });
         self.panels.job = Some(rx);
-        a.set_message("Working…".into());
+        a.invoke_show_toast("Working…".into(), ToastKind::Working);
         a.set_dialog(0);
         Ok(())
     }
@@ -141,6 +141,7 @@ impl State {
         self.updates.poll(&self.db, a)?;
         if !matches!(a.get_dialog(), 50 | 51) && self.panels.poster.take().is_some() {
             a.set_export_picture(Image::default());
+            a.set_export_preview(Image::default());
         }
         if let Some(rx) = &self.panels.job {
             match rx.try_recv() {
@@ -151,18 +152,15 @@ impl State {
                     if a.get_dialog() == 21 && a.get_hint() == "Checking…" {
                         a.set_hint("Check failed".into());
                     }
-                    a.set_message("".into());
+                    if a.get_toast_kind() == ToastKind::Working {
+                        a.invoke_dismiss_toast();
+                    }
                     match item.map_err(err)?? {
-                        Work::Poster(img) => {
+                        Work::Poster(full, preview) => {
                             if a.get_dialog() == 51 {
-                                let pixels =
-                                    SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(
-                                        img.as_raw(),
-                                        img.width(),
-                                        img.height(),
-                                    );
-                                a.set_export_picture(Image::from_rgb8(pixels));
-                                self.panels.poster = Some(img);
+                                a.set_export_picture(Image::from_rgba8(full.clone()));
+                                a.set_export_preview(Image::from_rgba8(preview));
+                                self.panels.poster = Some(full);
                             }
                         }
                         Work::Checked(note) => {
@@ -177,17 +175,20 @@ impl State {
                                     .into(),
                                 );
                             }
-                            a.set_message(note.into())
+                            a.invoke_show_toast(note.into(), ToastKind::Info)
                         }
                         Work::Artwork(note) => {
                             self.images.borrow_mut().clear();
                             self.refresh_view(a);
-                            a.set_message(note.into())
+                            a.invoke_show_toast(note.into(), ToastKind::Info)
                         }
                         Work::Catalog(v, origin) => {
                             catalog::check(&v)?;
                             self.panels.download = Some((v, origin));
-                            a.set_message("Catalog ready for review".into())
+                            a.invoke_show_toast(
+                                "Catalog ready for review".into(),
+                                ToastKind::Success,
+                            )
                         }
                     }
                 }
@@ -513,10 +514,10 @@ impl State {
                 {
                     if private {
                         fs::write(dest, self.db.private_archive()?).map_err(err)?;
-                        a.set_message("Private archive saved".into());
+                        a.invoke_show_toast("Private archive saved".into(), ToastKind::Success);
                     } else {
                         exchange::save_backup(&dest, &self.db.library()?)?;
-                        a.set_message("Backup saved".into());
+                        a.invoke_show_toast("Backup saved".into(), ToastKind::Success);
                     }
                 }
                 return Ok(());
@@ -875,7 +876,7 @@ impl State {
                 self.dialogs.conflicts.clear();
                 a.set_dialog(0);
                 self.reload(a, lib);
-                a.set_message("Conflict resolved".into());
+                a.invoke_show_toast("Conflict resolved".into(), ToastKind::Success);
             }
             "catalog" => {
                 let v = catalog::raw(&self.db)?;
@@ -1070,7 +1071,10 @@ impl State {
                 if a.get_pasting_list() && !backup {
                     self.create(a, decks.remove(0))?;
                     if unknown > 0 {
-                        a.set_message(format!("{unknown} unknown cards").into());
+                        a.invoke_show_toast(
+                            format!("{unknown} unknown cards").into(),
+                            ToastKind::Info,
+                        );
                     }
                     return Ok(());
                 }
@@ -1112,7 +1116,7 @@ impl State {
                     self.reload(a, self.db.library()?);
                     if a.get_import_backup() {
                         a.set_dialog(0);
-                        a.set_message("Backup restored as copies".into());
+                        a.invoke_show_toast("Backup restored as copies".into(), ToastKind::Success);
                     } else {
                         self.open(a, &key);
                     }
@@ -1147,6 +1151,7 @@ impl State {
                 a.set_body(exchange::text(self.deck(), &self.catalog, order, false).into());
                 self.panels.poster = None;
                 a.set_export_picture(Image::default());
+                a.set_export_preview(Image::default());
                 if cmd == "list-export" || cmd == "sort-export" && dialog == 30 {
                     let mut rows = vec![];
                     let mut previous = "";
@@ -1191,9 +1196,28 @@ impl State {
                     let deck = self.deck().clone();
                     let db = self.db.clone();
                     let dir = self.art_dir.clone();
+                    let scale = a.window().scale_factor();
+                    let view = a.window().size();
+                    // Match FullImage's margins and maximum logical width.
+                    let inset = (48. * scale).round() as u32;
+                    let bounds = (
+                        view.width
+                            .saturating_sub(inset)
+                            .min((1080. * scale).round() as u32),
+                        view.height.saturating_sub(inset),
+                    );
                     self.work(a, move || {
                         let catalog = catalog::load(&db)?;
-                        exchange::poster(&deck, &catalog, order, &dir).map(Work::Poster)
+                        let img = exchange::poster(&deck, &catalog, order, &dir)?;
+                        let preview = exchange::thumbnail(&img, bounds)?;
+                        let pixels = |i: &image::RgbaImage| {
+                            SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
+                                i.as_raw(),
+                                i.width(),
+                                i.height(),
+                            )
+                        };
+                        Ok(Work::Poster(pixels(&img), pixels(&preview)))
                     })?;
                     a.set_export_busy(true);
                     show(a, "Export deck", 51)
@@ -1220,7 +1244,7 @@ impl State {
                     .map_err(err)?
                     .set_text(a.get_body().to_string())
                     .map_err(err)?;
-                a.set_message("Copied deck".into());
+                a.invoke_show_toast("Copied deck".into(), ToastKind::Success);
             }
             "save-text" => save(
                 &format!("{}.txt", a.get_export_file()),
@@ -1238,9 +1262,16 @@ impl State {
                         .set_file_name(format!("{}.png", a.get_export_file()))
                         .save_file()
                 {
-                    img.save_with_format(dest, image::ImageFormat::Png)
-                        .map_err(err)?;
-                    a.set_message("Saved deck image".into());
+                    image::save_buffer_with_format(
+                        dest,
+                        img.as_bytes(),
+                        img.width(),
+                        img.height(),
+                        image::ColorType::Rgba8,
+                        image::ImageFormat::Png,
+                    )
+                    .map_err(err)?;
+                    a.invoke_show_toast("Saved deck image".into(), ToastKind::Success);
                 }
             }
             _ => return Err(format!("Unknown action {cmd}")),

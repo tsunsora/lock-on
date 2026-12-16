@@ -74,6 +74,15 @@ struct Screen<'a> {
     editable: bool,
 }
 
+#[derive(serde::Deserialize)]
+struct View {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    query: String,
+    filters: catalog_tools::Filters,
+}
+
 fn named(name: &str) -> (String, Deck) {
     (
         history::id(),
@@ -97,7 +106,7 @@ impl Session {
     fn take_history(&mut self) -> Result<Vec<u8>, String> {
         match self.pending_history.take() {
             Some(bytes) => Ok(bytes),
-            // Selection, settings and first launch save without changing history.
+            // Settings and first launch save without changing history.
             None => {
                 serde_json::to_vec(&self.history).map_err(|_| "Unable to encode history".into())
             }
@@ -120,6 +129,17 @@ impl Session {
         }
         if let Some(response) = catalog_tools::handle(self, op, arg, n)? {
             return Ok(response);
+        }
+        // Keep profile loading separate from building the one visible page.
+        // Legacy selection indices are still validated against the loaded history.
+        if matches!(op, "loadProfile" | "restoreProfile") {
+            let action = if op == "loadProfile" {
+                "load"
+            } else {
+                "restore"
+            };
+            self.mutate(action, arg, n)?;
+            return Ok("{}".into());
         }
         let cat = self.catalog.as_ref().ok_or("Load a catalog first")?;
         let (key, deck) = &self.library[self.active];
@@ -155,6 +175,13 @@ impl Session {
             "persist"=>return Ok(json!({"backup":String::from_utf8(self.take_history()?).unwrap(),"active":self.active}).to_string()),
             "switch" => {
                 if n < 0 || n as usize >= self.library.len() {return Err("No such deck".into());}
+                if !arg.is_empty() {
+                    let view:View=serde_json::from_str(arg).map_err(|_|"Invalid view")?;
+                    if self.library[n as usize].0!=view.id {return Err("Deck list changed. Select the deck again.".into());}
+                    self.filters=view.filters;
+                    self.query=view.query;
+                    self.deck_only=true;
+                }
                 self.active=n as usize;
                 self.practice=Default::default();
             }
@@ -164,10 +191,13 @@ impl Session {
                 return Ok(json!({"backup":transfer::encode(decks, history::now())?, "active":self.active}).to_string());
             }
             "search" => {self.query=arg.to_owned();self.deck_only=n==1;}
-            "view" => {
-                let v:serde_json::Value=serde_json::from_str(arg).map_err(|_|"Invalid view")?;
-                self.filters=serde_json::from_value(v["filters"].clone()).map_err(|_|"Invalid view filters")?;
-                self.query=v["query"].as_str().unwrap_or("").to_owned();
+            "view" | "startView" => {
+                let view:View=serde_json::from_str(arg).map_err(|_|"Invalid view")?;
+                if op=="startView" && let Some(i)=self.library.iter().position(|(id,_)|*id==view.id) {
+                    self.active=i;
+                }
+                self.filters=view.filters;
+                self.query=view.query;
                 self.deck_only=n==1;
             }
             _=>self.mutate(op,arg,n)?,
@@ -201,32 +231,34 @@ impl Session {
             .iter()
             .map(|e| ((e.card_number.as_str(), e.section.as_str()), e))
             .collect();
-        let cards = catalog_tools::results(cat, &self.query, &self.filters, deck)
-            .into_iter()
-            .filter_map(|c| {
-                let number = c.card_number.as_str();
-                let main = entries.get(&(number, c.section(false)));
-                let side = entries.get(&(number, "CONSIDERING"));
-                if self.deck_only && main.is_none() && side.is_none() {
-                    return None;
-                }
-                Some(Tile {
-                    id: &c.card_number,
-                    name: &c.name,
-                    kind: &c.kind,
-                    cost: c.cost.unwrap_or(-1),
-                    qty: main.map_or(0, |e| e.quantity),
-                    side: side.map_or(0, |e| e.quantity),
-                    art: main
-                        .or(side)
-                        .and_then(|e| e.printing_id.as_ref())
-                        .and_then(|p| c.variants.iter().find(|(id, _)| id == p))
-                        .map(|v| v.1.as_str())
-                        .or(c.art.as_deref())
-                        .unwrap_or(""),
-                })
-            })
-            .collect();
+        let cards = catalog_tools::results(cat, &self.query, &self.filters, deck, |c| {
+            let number = c.card_number.as_str();
+            !self.deck_only
+                || entries.contains_key(&(number, c.section(false)))
+                || entries.contains_key(&(number, "CONSIDERING"))
+        })
+        .into_iter()
+        .map(|c| {
+            let number = c.card_number.as_str();
+            let main = entries.get(&(number, c.section(false)));
+            let side = entries.get(&(number, "CONSIDERING"));
+            Tile {
+                id: &c.card_number,
+                name: &c.name,
+                kind: &c.kind,
+                cost: c.cost.unwrap_or(-1),
+                qty: main.map_or(0, |e| e.quantity),
+                side: side.map_or(0, |e| e.quantity),
+                art: main
+                    .or(side)
+                    .and_then(|e| e.printing_id.as_ref())
+                    .and_then(|p| c.variants.iter().find(|(id, _)| id == p))
+                    .map(|v| v.1.as_str())
+                    .or(c.art.as_deref())
+                    .unwrap_or(""),
+            }
+        })
+        .collect();
         serde_json::to_string(&Screen {
             ids: self.library.iter().map(|(id, _)| id.as_str()).collect(),
             cards,

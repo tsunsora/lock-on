@@ -266,6 +266,12 @@ final class DeckTools {
             }).setNegativeButton("Close",null).show();
         });
     }
+    private static void detailArt(MainActivity a,ImageView art,JSONObject card,String color){
+        String key=card.optString("art");
+        a.load(art,key,true);
+        art.setVisibility(key.isEmpty()||!a.enabled("showArtwork",true)?View.GONE:View.VISIBLE);
+        art.setOnClickListener(v->CardInspect.open(a,card,color));
+    }
     static void detail(MainActivity a,JSONObject card){
         String id=card.optString("id");a.query("cardInfo",id,0,c->{
             String kind=c.optString("kind");
@@ -297,8 +303,7 @@ final class DeckTools {
             summary.setPadding(0,0,0,a.dp(10));l.addView(summary,a.F,a.W);
             ImageView art=new ImageView(a);
             int height=Math.max(168,Math.min(255,a.getResources().getConfiguration().screenHeightDp*27/100));
-            l.addView(art,a.F,a.dp(height));a.load(art,card.optString("art"),true);
-            if(card.optString("art").isEmpty()||!a.enabled("showArtwork",true))art.setVisibility(View.GONE);
+            l.addView(art,a.F,a.dp(height));
             StringBuilder stats=new StringBuilder();
             for(String key:new String[]{"level","cost","ap","hp"})if(!c.isNull(key)){
                 if(stats.length()>0)stats.append("   ");
@@ -315,7 +320,7 @@ final class DeckTools {
             JSONArray colors=c.optJSONArray("colors");
             String color=colors==null?"":colors.optString(0);
             art.setContentDescription("Inspect "+card.optString("name"));
-            art.setOnClickListener(v->CardInspect.open(a,card,color));
+            detailArt(a,art,card,color);
             if(a.editable&&c.optBoolean("playable")){
                 JSONArray variants=c.optJSONArray("variants");
                 for(int j=0;j<2;j++){
@@ -339,7 +344,13 @@ final class DeckTools {
                             String[] labels=new String[variants.length()+1];labels[0]="Default artwork";
                             for(int p=0;p<variants.length();p++)labels[p+1]=variants.optJSONArray(p).optString(0);
                             a.alert("Choose printing").setItems(labels,(d,index)->{
-                                dialog.dismiss();a.send("printing",obj("id",id,"printing",index==0?"":labels[index]).toString(),side);
+                                String selection=index==0?"":labels[index];
+                                a.apply("printing",obj("id",id,"printing",selection).toString(),side,()->{
+                                    if(!dialog.isShowing())return;
+                                    // The grid prefers main-deck art. Preview the section just edited.
+                                    String key=variants.optJSONArray(Math.max(0,index-1)).optString(1);
+                                    detailArt(a,art,obj("id",id,"name",card.optString("name"),"art",key),color);
+                                });
                             }).setNegativeButton("Cancel",null).show();
                         }),a.flex());
                         for(int i=0;i<row.getChildCount();i++){

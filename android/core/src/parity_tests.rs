@@ -328,3 +328,70 @@ fn save_reuses_the_validated_journal_and_preserves_the_selected_deck() {
     assert_eq!(page["deck"]["name"], "Two");
     assert_eq!(page["total"], 1);
 }
+
+#[test]
+fn switch_builds_only_the_destination_view_without_mutating_history() {
+    let mut s = start();
+    request(&mut s, "new", "First", 0);
+    request(&mut s, "step", "SMP-001", 1);
+    request(&mut s, "side", "SMP-001", 1);
+    request(&mut s, "side", "SMP-002", 1);
+    request(&mut s, "step", "SMP-008", 1);
+    request(&mut s, "new", "Next", 0);
+    request(&mut s, "search", "Crimson", 0);
+    let previous = s.take_history().unwrap();
+    let view =
+        json!({"id":s.library[0].0,"query":"Orbital","filters":{"colors":["BLUE"],"sort":3}});
+    assert!(s.request("switch", &view.to_string(), 1).is_err());
+    assert_eq!(s.active, 1);
+    assert_eq!(s.query, "Crimson");
+    let page = request(&mut s, "switch", &view.to_string(), 0);
+    assert_eq!(page["deck"]["name"], "First");
+    assert_eq!(page["cards"].as_array().unwrap().len(), 2);
+    assert_eq!(page["cards"][0]["id"], "SMP-002");
+    assert_eq!(page["cards"][1]["qty"], 1);
+    assert_eq!(page["cards"][1]["side"], 1);
+    assert!(s.deck_only && s.pending_history.is_none());
+    assert_eq!(s.take_history().unwrap(), previous);
+}
+
+#[test]
+fn startup_resolves_saved_id_with_fallback_to_the_atomic_profile() {
+    let mut source = start();
+    request(&mut source, "new", "First", 0);
+    request(&mut source, "new", "Second", 0);
+    let first = source.library[0].0.clone();
+    let saved = String::from_utf8(source.take_history().unwrap()).unwrap();
+    for (id, name) in [
+        (first.as_str(), "First"),
+        ("missing", "Second"),
+        ("", "Second"),
+    ] {
+        let mut s = Session::default();
+        request(&mut s, "prepare", catalog::SAMPLE, 0);
+        assert_eq!(request(&mut s, "loadProfile", &saved, 1), json!({}));
+        let page = request(
+            &mut s,
+            "startView",
+            &json!({"id":id,"filters":{}}).to_string(),
+            1,
+        );
+        assert_eq!(page["deck"]["name"], name);
+        assert_eq!(page["cards"], json!([]));
+        assert!(s.pending_history.is_none());
+    }
+    let mut legacy = Session::default();
+    request(&mut legacy, "prepare", catalog::SAMPLE, 0);
+    assert_eq!(
+        request(&mut legacy, "restoreProfile", r#"{"name":"Legacy"}"#, 0),
+        json!({})
+    );
+    let page = request(
+        &mut legacy,
+        "startView",
+        r#"{"filters":{"types":["RESOURCE"]}}"#,
+        0,
+    );
+    assert_eq!(page["deck"]["name"], "Legacy");
+    assert_eq!(page["cards"].as_array().unwrap().len(), 2);
+}

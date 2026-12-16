@@ -54,7 +54,7 @@ Lock On is a working tool first. In impeccable's terms every screen is an **Oper
   - **Opening** a deck adds its tab after the open one, or at the end from Decks; a deck that is already open goes to its tab. At most 12 stay open: another closes the leftmost.
   - **Closing:** the × on the open or hovered tab, a middle-click, or `Ctrl+W`. The tab to the right opens next, else the one to the left, else Decks.
   - `Ctrl+Tab` and `Ctrl+Shift+Tab` move through Decks and the tabs. Each tab keeps its place, and the open tabs come back at the next launch, on this device only.
-  - The editor's header (name, colours, legality) sits in its own row under the tabs. Deleting a deck closes its tab. Moving between tabs fades and nothing slides.
+  - The editor's header (name, colours, legality) sits in its own row under the tabs. Deleting a deck closes its tab. New tabs rise and fade in. Closing a tab removes its actions immediately and lets the adjacent tabs fill the gap. The accent follows the selected tab while the desktop editor fades in place. Clicking the active tab keeps the current section and Undo.
 
 ## 2. Speed of building
 
@@ -172,7 +172,7 @@ Lock On follows the philosophy of Nintendo's recent menus (Switch 2 era) inside 
 - **V6. Dark and light are equals.** Both themes use the same colour roles, and each is composed on its own, never inverted from the other. Contrast is at least 4.5:1 for text and 3:1 for large text, controls, icons, focus lines and tags, including text over the sky and over card art.
 - **V7. Decoration is never the only signal, and rarely there at all.**
   - **The sky:** one quiet gradient from top to bottom, a tone shift within one colour of the ink ramp: pale grey-blue by day, deep dusk at twilight. Nothing glows or floats in it. (Its teal, blush, violet and gold glows and the diagonal beam were turned down on 2026-11-05 so cards stand out, and removed on 2026-11-10: colour washes behind content compete with the cards, which are the one bright thing on a screen.)
-  - **The Lock On mark:** a bold ring with four short studs and a big center dot, all in one colour, thick enough to hold at 16 px. The app icon is flat: the mark in cobalt blue (#2F5FD0) on a single white tile, with no gradient, glow or shading. On Android 13 and later the themed icon is the mark alone, tinted by the system. The mark appears in the player card's badge, on face-down shields and as the launcher icon.
+  - **The Lock On mark:** a bold ring with four short studs and a big center dot, all in one colour, thick enough to hold at 16 px. The app icon is flat: the mark in cobalt blue (#2F5FD0) on a single white tile, with no gradient, glow or shading. On Android 13 and later the themed icon is the mark alone, tinted by the system. The mark appears in the player card's badge and as the launcher icon. Face-down cards in practice use the [Gundam card back](../assets/gundam-card-back.webp).
   - **States that need attention,** a deck conflict and a failed sync, use the error role's tint, its icon and words that explain them (I4, T3). No coloured edge bar or stripe pattern marks them (K8).
   - All of these are original shapes, not official logos or artwork.
 - **V8. Game deck-builder patterns.**

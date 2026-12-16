@@ -80,11 +80,12 @@ final class CatalogTools {
             });
         });
     }
-    void start(){
-        setFilters(defaults());
+    boolean startsInEditor(){
         String start=a.pref("settings.start","CARDS");
-        if(start.equals("EDITOR")||start.equals("LAST")&&local().getBoolean("editor",false))a.select(true);
-        else if(current.optBoolean("deck_colors")||current.optInt("sort")!=0)a.send("filters",filterText(),0);
+        return start.equals("EDITOR")||start.equals("LAST")&&local().getBoolean("editor",false);
+    }
+    void start(){
+        String start=a.pref("settings.start","CARDS");
         if(start.equals("DECKS"))DeckTools.browse(a);
         else if(start.equals("SYNC"))SyncTools.menu(a);
         else if(start.equals("SETTINGS"))settings();

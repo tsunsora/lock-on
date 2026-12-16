@@ -230,7 +230,13 @@ fn mirror_history(c: &Connection, revisions: &[Value], decks: &[Value]) -> Resul
     Ok(())
 }
 
-fn write(c: &Connection, deck: &str, d: &Deck, base: Option<&str>, freeze: bool) -> Result<()> {
+fn write(
+    c: &Connection,
+    deck: &str,
+    d: &Deck,
+    base: Option<&str>,
+    freeze: bool,
+) -> Result<Revision> {
     validate(d)?;
     let parents = heads(c, Some(deck))?;
     if let Some(b) = base
@@ -254,7 +260,7 @@ fn write(c: &Connection, deck: &str, d: &Deck, base: Option<&str>, freeze: bool)
                 c.execute("update rev set shared=1 where rid=?", [&last.revision_id])
                     .map_err(err)?;
             }
-            return Ok(());
+            return Ok(last.clone());
         }
         if last.origin_device_id == local
             && (0..1_800_000).contains(&now().saturating_sub(last.created_at))
@@ -279,13 +285,14 @@ fn write(c: &Connection, deck: &str, d: &Deck, base: Option<&str>, freeze: bool)
                     saved.insert(f.clone());
                     set(c, "folders", &json!(saved).to_string())?;
                 }
-                return Ok(());
+                return Ok(rev);
             }
             rev.revision_id = id();
             rev.parents = vec![last.revision_id.clone()];
         }
     }
-    insert(c, &rev, freeze)
+    insert(c, &rev, freeze)?;
+    Ok(rev)
 }
 fn library(c: &Connection) -> Result<Library> {
     let mut out = Library {
@@ -410,6 +417,51 @@ impl Store {
             library(c)
         })
     }
+    /// Patch one committed row, or return a complete replacement if the
+    /// caller's snapshot no longer describes the rest of the library.
+    pub fn save_cached(
+        &self,
+        lib: &mut Library,
+        index: usize,
+        d: &Deck,
+    ) -> Result<Option<Library>> {
+        let r = lib
+            .decks
+            .get(index)
+            .ok_or("Reopen this deck before editing.")?;
+        let (saved, generation, replacement) = self.tx(|c| {
+            // Check under the writer lock. write still validates the exact
+            // head, even if a sync created competing heads on this deck.
+            let fresh = lib.generation == generation(c)?
+                && !d.deleted
+                && d.folder == r.deck.folder
+                && d.folder
+                    .as_ref()
+                    .is_none_or(|f| lib.folders.binary_search(f).is_ok());
+            let saved = write(c, &r.id, d, Some(&r.head), false)?;
+            let replacement = if fresh { None } else { Some(library(c)?) };
+            Ok((saved, generation(c)?, replacement))
+        })?;
+        if replacement.is_none() {
+            // Match the SQL order (ts DESC, rid ASC), even for identical
+            // timestamps, clock changes, and coalesced local revisions.
+            let slot = lib.decks.partition_point(|row| {
+                row.updated > saved.created_at
+                    || (row.updated == saved.created_at && row.head < saved.revision_id)
+            });
+            let row = &mut lib.decks[index];
+            row.head = saved.revision_id;
+            row.updated = saved.created_at;
+            row.deck = saved.snapshot;
+            if slot < index {
+                lib.decks[slot..=index].rotate_right(1);
+            } else if slot > index + 1 {
+                lib.decks[index..slot].rotate_left(1);
+            }
+            lib.generation = generation;
+        }
+        Ok(replacement)
+    }
     pub fn import(&self, decks: &[Deck]) -> Result<String> {
         self.tx(|c| {
             let mut key = String::new();
@@ -418,7 +470,7 @@ impl Store {
                     return Err("Cannot import a deleted deck as a copy".into());
                 }
                 key = id();
-                write(c, &key, d, None, false)?
+                write(c, &key, d, None, false)?;
             }
             if key.is_empty() {
                 return Err("No active decks found".into());
@@ -726,6 +778,90 @@ mod tests {
     use super::*;
     fn db() -> Store {
         Store::open(&std::env::temp_dir().join(id()), &[], None).unwrap()
+    }
+    fn assert_current(store: &Store, cached: &Library) {
+        let actual = store.library().unwrap();
+        assert_eq!(cached.generation, actual.generation);
+        assert_eq!(cached.catalog_generation, actual.catalog_generation);
+        assert_eq!(cached.folders, actual.folders);
+        assert_eq!(cached.decks.len(), actual.decks.len());
+        for (a, b) in cached.decks.iter().zip(actual.decks) {
+            assert_eq!(a.id, b.id);
+            assert_eq!(a.head, b.head);
+            assert_eq!(a.updated, b.updated);
+            assert_eq!(a.conflict, b.conflict);
+            assert_eq!(json!(a.deck), json!(b.deck));
+        }
+    }
+    #[test]
+    fn cached_edits_match_database_order_and_revision_coalescing() {
+        let db = db();
+        let deck = Deck {
+            name: "Test".into(),
+            folder: Some("Folder".into()),
+            ..Default::default()
+        };
+        db.import(&[deck.clone(), deck.clone(), deck]).unwrap();
+        db.pull(0, 10).unwrap();
+        let mut lib = db.library().unwrap();
+        let key = lib.decks[2].id.clone();
+        for i in [1, 2, 2, 3] {
+            let index = lib.decks.iter().position(|r| r.id == key).unwrap();
+            let before = lib.decks[index].clone();
+            let mut edited = before.deck;
+            edited.name = format!("Edit {i}");
+            assert!(db.save_cached(&mut lib, index, &edited).unwrap().is_none());
+            assert_current(&db, &lib);
+            let after = lib.decks.iter().find(|r| r.id == key).unwrap();
+            assert_eq!(after.head != before.head, i == 1);
+            assert_eq!(after.deck.name, edited.name);
+        }
+    }
+    #[test]
+    fn cached_edits_refresh_after_other_writes_and_keep_conflicts() {
+        let db = db();
+        let mut d = Deck {
+            name: "Initial".into(),
+            ..Default::default()
+        };
+        db.import(&[d.clone()]).unwrap();
+        let base = db.pull(0, 10).unwrap()["revisions"][0].clone();
+        let mut lib = db.library().unwrap();
+        db.clone().import(&[d.clone()]).unwrap();
+        d.name = "Edited".into();
+        lib = db.save_cached(&mut lib, 0, &d).unwrap().unwrap();
+        assert_current(&db, &lib);
+        let index = lib
+            .decks
+            .iter()
+            .position(|r| r.deck.name == d.name)
+            .unwrap();
+        let mut fork = base;
+        fork["revisionId"] = json!("conflict");
+        db.push(&json!({"revisions":[fork]})).unwrap();
+        let generation = lib.generation;
+        d.name = "Rejected".into();
+        assert!(db.save_cached(&mut lib, index, &d).is_err());
+        assert_eq!(lib.generation, generation);
+        assert_eq!(lib.decks[index].deck.name, "Edited");
+        assert!(db.library().unwrap().decks.iter().any(|r| r.conflict));
+    }
+    #[test]
+    fn cached_edit_reloads_folder_changes_and_deletions() {
+        let db = db();
+        let mut d = Deck {
+            name: "Initial".into(),
+            ..Default::default()
+        };
+        db.import(&[d.clone()]).unwrap();
+        let mut lib = db.library().unwrap();
+        d.folder = Some("New".into());
+        lib = db.save_cached(&mut lib, 0, &d).unwrap().unwrap();
+        assert_current(&db, &lib);
+        d.deleted = true;
+        lib = db.save_cached(&mut lib, 0, &d).unwrap().unwrap();
+        assert_current(&db, &lib);
+        assert!(lib.decks.is_empty());
     }
     #[test]
     fn echoed_private_version_is_immutable_before_first_pull() {

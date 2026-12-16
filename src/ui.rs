@@ -318,6 +318,52 @@ component Action inherits Rectangle {
     if key.has-focus: FocusLine { border-radius: root.border-radius; }
 }
 
+export enum ToastKind { success, info, working, undo, error }
+
+component Toast inherits Rectangle {
+    in property <string> message;
+    in property <ToastKind> kind;
+    in property <length> max-width-hint;
+    callback dismiss();
+    callback undo();
+    property <bool> failed: kind == ToastKind.error;
+    property <bool> reversible: kind == ToastKind.undo;
+    property <bool> note: kind == ToastKind.info || kind == ToastKind.working;
+    property <length> space: reversible ? 204px : 112px;
+    property <color> tint: failed ? (Palette.light ? #ab293c : #ffb4b7) : Palette.accent;
+    width: Motion.snap(min(max-width-hint, 540px, max(180px, copy.preferred-width + space)));
+    height: Motion.snap(max(56px, min(132px, copy.preferred-height + 28px)));
+    border-radius: 15px;
+    background: Palette.light ? Palette.surface : Palette.control.mix(Palette.ink, 95%);
+    drop-shadow-color: Palette.light ? #10152334 : #00000066;
+    drop-shadow-blur: 18px;
+    drop-shadow-offset-y: 5px;
+    TouchArea { }
+    Rectangle {
+        x: 14px; width: 30px; height: self.width; border-radius: 15px;
+        background: root.tint.with-alpha(Palette.light ? 12% : 16%);
+        Image {
+            width: 18px; height: 18px; colorize: root.tint;
+            source: root.failed ? @image-url("../assets/alert.svg")
+                : root.note ? @image-url("../assets/info.svg") : @image-url("../assets/check.svg");
+        }
+    }
+    copy := Label {
+        x: 56px; width: root.width - root.space; height: root.height - 20px;
+        text: root.message; font-size: 15px; font-weight: 600; wrap: word-wrap;
+    }
+    if root.reversible: Action {
+        x: root.width - 136px; width: 84px; height: 36px;
+        selected: true; glyph: @image-url("../assets/undo.svg"); icon-size: 16px;
+        label: "Undo"; fire => { root.undo(); }
+    }
+    Action {
+        x: root.width - 44px; width: 36px; height: 36px;
+        label: "Dismiss notification"; icon-only: true; plain: true; quiet: true;
+        glyph: @image-url("../assets/x.svg"); fire => { root.dismiss(); }
+    }
+}
+
 // Use the same centered cap height at every scale. The checkbox supplies
 // the full color name to accessibility tools, independently of this mark.
 component ColorInitial inherits Rectangle {
@@ -602,25 +648,29 @@ component Field inherits Rectangle {
     }
 }
 
+component CardBack inherits Rectangle {
+    // The play guide shows a stack. Only the top card belongs in the tile.
+    Image {
+        width: parent.width; height: parent.height;
+        source: @image-url("../assets/gundam-card-back.webp");
+        source-clip-height: 424; image-fit: ImageFit.cover;
+    }
+}
+
 component Art inherits Rectangle {
     in property <Tile> item;
     in property <bool> cover;
     in property <bool> thumbnail;
     in property <bool> labeled-elsewhere;
+    in property <bool> pending;
     in property <image> source: root.item.art;
     // Reuse the device-sized, clipped thumbnail as its row scrolls. Artwork
     // and size changes invalidate this layer. Full-size views stay live.
     cache-rendering-hint: root.thumbnail && root.item.filled;
     border-radius: self.width < 60px ? 4px : 8px; clip: true;
-    if !root.item.filled: Rectangle {
-        // The play guide shows a stack. Only the top card belongs in the tile.
-        Image {
-            width: parent.width; height: parent.height;
-            source: @image-url("../assets/gundam-card-back.webp");
-            source-clip-height: 424; image-fit: ImageFit.cover;
-        }
+    if !root.item.filled: CardBack {
         // Add identifying information only when the back would be ambiguous.
-        if !root.labeled-elsewhere && root.width >= 90px && root.height >= 115px: Rectangle {
+        if !root.pending && !root.labeled-elsewhere && root.width >= 90px && root.height >= 115px: Rectangle {
             property <color> panel: root.item.tint.mix(#0a1426, 38%);
             property <bool> numbered: root.item.cost != "" || root.item.level != "";
             Rectangle {
@@ -884,14 +934,8 @@ component PracticeFace inherits Rectangle {
     Rectangle {
         y:(1 - root.fraction)*12px;
         transform-scale-x: max(0.01,abs(cos(180deg * root.turn)))*100%;
-        if root.turn <= 0.5: Rectangle {
-            border-radius:6px; background:#102655; border-width:2px; border-color:#5091d9;
-            Rectangle {
-                width:parent.width - 8px; height:parent.height - 8px;
-                border-width:1px; border-radius:3px; border-color:#91bded;
-                Image {source:@image-url("../assets/lock-on-window.png");width:Motion.snap(parent.width*0.5);height:self.width;}
-                Rectangle {y:parent.height - 8px;width:16px;height:2px;background:#fbd263;}
-            }
+        if root.turn <= 0.5: CardBack {
+            border-radius: Motion.snap(min(8px, self.width * 0.065)); clip: true;
         }
         if root.turn > 0.5: Art {
             item:root.card;
@@ -1016,6 +1060,7 @@ component CardViewer inherits Rectangle {
 // resizes, to keep a small image centred and a large image inside its margins.
 component FullImage inherits Arrival {
     in property <image> picture;
+    in property <image> fitted;
     in-out property <float> zoom:1;
     callback close();
     background:#000000d4; clip:true;
@@ -1039,10 +1084,11 @@ component FullImage inherits Arrival {
         root.pan(x,y);
     }
     poster := Image {
-        source:root.picture;image-fit:contain;
-        width:root.base*root.fit*root.zoom;height:self.width*root.aspect;
-        x:(parent.width - self.width)/2 + clamp(root.dx,-root.room-x,root.room-x);
-        y:(parent.height - self.height)/2 + clamp(root.dy,-root.room-y,root.room-y);
+        source:root.zoom==1 && self.width<=root.fitted.width*Motion.pixel + 1px ? root.fitted : root.picture;
+        image-fit:contain;
+        width:Motion.snap(root.base*root.fit*root.zoom);height:Motion.snap(root.base*root.fit*root.zoom*root.aspect);
+        x:Motion.snap((parent.width - self.width)/2 + clamp(root.dx,-root.room-x,root.room-x));
+        y:Motion.snap((parent.height - self.height)/2 + clamp(root.dy,-root.room-y,root.room-y));
     }
     TouchArea {
         property <length> start-x;
@@ -1392,6 +1438,7 @@ export component App inherits Window {
         root.direction = root.route-index < root.previous-index ? -1 : 1;
         root.previous-index = root.route-index;
         detail-cue.finish();
+        swap-cue.finish();
         if (!root.show-launch && !root.reduce-motion) { page-cue.play(); }
     }
     property <float> travel: pow(1 - page-cue.elapsed / page-cue.length, 3);
@@ -1412,7 +1459,6 @@ export component App inherits Window {
     in property <int> matches;
     in property <int> main-count;
     in property <string> current;
-    in property <string> message;
     in property <Tile> detail;
     in property <image> detail-thumbnail;
     in property <[Tile]> hand;
@@ -1480,6 +1526,9 @@ export component App inherits Window {
     callback request-preview(string);
     changed scroll-y => {root.preview-slot = -1;}
     callback pick-stat(int, int, int);
+    // A cold deck open paints the deck and search controls first. The
+    // catalog model is already populated and can keep receiving artwork.
+    in property <bool> defer-results;
     property <bool> catalog-shown: root.screen == 1 || root.screen == 2;
     property <length> detail-width: min(408px, root.width * 0.41);
     property <length> card-width: max(320px, root.browser-width - (root.screen == 1 && root.show-detail ? root.detail-width + 8px : 0px));
@@ -1505,7 +1554,8 @@ export component App inherits Window {
     changed card-viewport => { if (root.catalog-shown) { root.move-grid(-1); } }
     callback move-grid(int);
     callback drain-art();
-    Timer { interval: 12ms; running: root.loading; triggered => {root.drain-art();} }
+    in property <bool> warming;
+    Timer { interval: root.grid-loading ? 8ms : 12ms; running: root.loading || root.warming; triggered => {root.drain-art();} }
     callback open-deck(string);
     callback edit-name(string,bool);
     callback adjust(string,int);
@@ -1517,12 +1567,10 @@ export component App inherits Window {
     in property <string> folder;
     in property <string> heading;
     in property <string> hint;
-    in property <string> error;
     in property <bool> side;
     in property <bool> grid;
     in property <bool> deck-grid;
     in property <image> picture;
-    in property <bool> undoable;
     in property <bool> filtered;
     in property <int> print-count;
     in property <int> print-index;
@@ -1559,7 +1607,11 @@ export component App inherits Window {
     in property <bool> reduce-motion;
     changed reduce-motion => {
         Motion.reduced = root.reduce-motion;
-        if (root.reduce-motion) { root.reset-card(); }
+        if (root.reduce-motion) {
+            root.reset-card();
+            exit-cue.finish();
+            swap-cue.finish();
+        }
     }
     in-out property <bool> show-launch;
     in property <bool> show-artwork;
@@ -1889,10 +1941,35 @@ export component App inherits Window {
     property <length> margin: 24px + root.page-drift;
     property <length> browser-width: root.screen == 2 ? root.divider-x - root.divider-width / 2 - 36px : root.width - 40px;
     in property <[OptionRow]> open-tabs;
-    in property <int> active-tab;
+    in property <int> active-tab: -1;
+    // A removed tab is only a painting. Commands always target the current
+    // model, even while the remaining tabs are moving into its space.
+    property <length> retiring-x;
+    property <length> retiring-width;
+    property <string> retiring-title;
+    property <bool> retiring-selected;
+    exit-cue := DeckCue { length: 120ms; }
+    swap-cue := DeckCue { length: 140ms; }
+    out property <float> tab-exit: 1 - exit-cue.elapsed / exit-cue.length;
+    out property <float> tab-swap: root.screen == 2 ? 1 - swap-cue.elapsed / swap-cue.length : 0;
+    public function retire-tab(index:int, title:string) {
+        if !root.show-launch && !root.reduce-motion {
+            root.retiring-x = root.tab-offset + index * root.tab-width;
+            root.retiring-width = root.tab-width - 4px;
+            root.retiring-title = title;
+            root.retiring-selected = index == root.active-tab;
+            exit-cue.play();
+        }
+    }
+    public function swap-deck() {
+        if !root.show-launch && !root.reduce-motion {
+            page-cue.finish();
+            swap-cue.play();
+        }
+    }
     property <length> tab-left: sync-shown ? 424px : 337px;
-    property <length> tab-width: clamp((root.width - tab-left - 12px) / max(1, open-tabs.length), 96px, 184px);
-    property <length> tab-offset;
+    out property <length> tab-width: clamp((root.width - tab-left - 12px) / max(1, open-tabs.length), 96px, 184px);
+    in-out property <length> tab-offset;
     property <length> tab-overflow: max(0px, open-tabs.length * tab-width - (root.width - tab-left - 12px));
     function reveal-tab() {
         root.tab-offset = clamp(root.tab-offset, -root.tab-overflow, 0px);
@@ -1921,7 +1998,26 @@ export component App inherits Window {
             glyph:[@image-url("../assets/decks.svg"),@image-url("../assets/cards.svg"),@image-url("../assets/sync.svg"),@image-url("../assets/settings.svg")][i];
             fire=>{keys.focus(); if (i==2) {root.act("sync",0);} else if (root.screen != (i==3 ? 3 : i)) {root.navigate(i==3 ? 3 : i);}}
         }
-        if root.open-tabs.length>0: Rectangle {x:root.tab-left - 12px; width:1px; height:24px; background:Palette.line;}
+        Rectangle {
+            x:root.tab-left - 12px; width:1px; height:24px; background:Palette.line;
+            opacity:root.open-tabs.length>0 ? 1 : 0;
+            animate opacity { duration:Motion.short; }
+        }
+        // Keep the exit in viewport coordinates. Closing the rightmost tab
+        // can clamp the scroll offset before the next frame.
+        if root.tab-exit > 0: Rectangle {
+            x:root.tab-left; width:root.width - root.tab-left - 12px; clip:true;
+            Rectangle {
+                x:Motion.snap(root.retiring-x); width:root.retiring-width;
+                y:Motion.snap(2px + 6px * root.tab-exit); height:40px; border-radius:8px;
+                transform-scale-x: 90% + 10% * root.tab-exit; transform-scale-y:self.transform-scale-x;
+                opacity:root.tab-exit * root.tab-exit;
+                background:root.retiring-selected ? Palette.selected : Palette.control;
+                Label {x:12px; width:parent.width - 44px; text:root.retiring-title; font-weight:500;
+                    color:root.retiring-selected ? Palette.accent : Palette.muted;}
+                Image {x:parent.width - 25px; width:18px; height:18px; source:@image-url("../assets/x.svg");colorize:Palette.muted;}
+            }
+        }
         Flickable {
             x:root.tab-left; y:0px; width:root.width - root.tab-left - 12px; height:56px;
             content-x <=> root.tab-offset;
@@ -1929,18 +2025,45 @@ export component App inherits Window {
             for tab[i] in root.open-tabs: Rectangle {
                 property <bool> current:i == root.active-tab;
                 property <bool> close: current || tab-touch.has-hover || close-tab.has-hover;
-                x:root.tab-width*i; width:root.tab-width - 4px; y:8px; height:40px; border-radius:8px;
-                background:current ? Palette.selected : tab-touch.has-hover ? Palette.button : Palette.control;
-                animate background { duration: Motion.short; }
-                Label {x:12px; width:parent.width - (parent.close ? 44px : 24px); text:tab.label;
-                    color:parent.current ? Palette.accent : Palette.muted; font-weight:500;}
-                tab-touch := TouchArea {mouse-cursor:pointer; clicked=>{root.open-deck(tab.action);}
+                property <length> slot-x:root.tab-width*i;
+                property <length> span:root.tab-width;
+                animate slot-x, span {duration:Motion.long; easing:cubic-bezier(0.2,0,0,1);}
+                x:Motion.snap(self.slot-x); width:Motion.snap(self.slot-x + self.span) - self.x - 4px;
+                y:8px; height:40px;
+                tab-enter := DeckCue {length:190ms; on-entry:!root.show-launch && !root.reduce-motion;}
+                property <float> arrival: 1 - pow(1 - tab-enter.elapsed/tab-enter.length,3);
+                // Only the paint rises. Hit targets stay at the final height.
+                Rectangle {
+                    property <bool> selected: parent.current;
+                    property <bool> show-close: parent.close;
+                    y:Motion.snap(7px * (1 - parent.arrival));
+                    opacity:parent.arrival;
+                    transform-scale-x: 90% + 10% * parent.arrival;
+                    transform-scale-y:self.transform-scale-x;
+                    border-radius:8px;
+                    background:self.selected ? Palette.selected : tab-touch.has-hover || close-tab.has-hover ? Palette.button : Palette.control;
+                    animate background { duration:Motion.medium; easing:ease-out; }
+                    Label {x:12px; width:parent.width - (parent.show-close ? 44px : 24px); text:tab.label;
+                        color:parent.selected ? Palette.accent : Palette.muted; font-weight:500;
+                        animate color {duration:Motion.short;}
+                    }
+                    Image {x:parent.width - 25px; width:18px; height:18px; source:@image-url("../assets/x.svg");
+                        colorize:close-tab.has-hover ? Palette.ink : Palette.muted;
+                        opacity:parent.show-close ? 1 : 0; animate opacity { duration:Motion.short; }}
+                }
+                tab-touch := TouchArea {mouse-cursor:pointer; clicked=>{if !parent.current {root.open-deck(tab.action);}}
                     pointer-event(e)=>{if(e.kind == PointerEventKind.up && e.button == PointerEventButton.middle){root.act("close-at",i);}} }
                 close-tab := TouchArea {x:parent.width - 32px; width:32px; mouse-cursor:pointer;
-                    if parent.close: Image {width:18px;height:18px;source:@image-url("../assets/x.svg");colorize:Palette.muted;}
                     clicked=>{root.act("close-at",i);}
                     pointer-event(e)=>{if(e.kind == PointerEventKind.up && e.button == PointerEventButton.middle){root.act("close-at",i);}}
                 }
+            }
+            if root.active-tab >= 0: Rectangle {
+                property <length> center: (root.active-tab + 0.5) * root.tab-width - 2px;
+                animate center {duration:Motion.long; easing:cubic-bezier(0.2,0,0,1);}
+                x:Motion.snap(self.center - self.width/2); y:45px;
+                width:Motion.snap(28px + 18px * sin(180deg * root.tab-swap)); height:3px;
+                border-radius:2px; background:Palette.accent;
             }
         }
     }
@@ -1982,6 +2105,33 @@ export component App inherits Window {
     property <length> title-width:min(190px, library-heading.preferred-width + 12px);
     property <length> library-left: root.rail-width + 16px;
     property <bool> show-library:root.screen == 0 && !root.empty-library;
+    callback prepare-editor(string);
+    property <string> hovered-deck;
+    property <bool> primed;
+    // Never start work for each tile as the pointer passes across a row.
+    changed hovered-deck => {
+        if root.hovered-deck == "" { intent.stop(); }
+        else if intent.running { intent.restart(); }
+        else { intent.start(); }
+    }
+    intent := Timer {
+        running: false; interval: 95ms;
+        triggered => {
+            self.stop();
+            if root.show-library && root.hovered-deck != "" && root.moving < 0 {
+                root.primed = true;
+                root.prepare-editor(root.hovered-deck);
+            }
+        }
+    }
+    Timer {
+        interval: 160ms;
+        running: root.show-library && !root.primed && root.cards.length > 0 && !root.page-loading;
+        triggered => {
+            root.primed = true;
+            root.prepare-editor(root.cards[0].id);
+        }
+    }
     property <length> lib-sort-width:root.width >= 1070px ? 150px : 40px;
     property <length> sort-x: root.width - 236px - root.lib-sort-width;
     if root.show-library: Rectangle {
@@ -2078,6 +2228,10 @@ export component App inherits Window {
                 Label {x:parent.width - 45px; width:35px; y:parent.ty + 37px; height:25px; text:deck.tag; color:Palette.muted;horizontal-alignment:right; font-size:12px;}
                 deck-touch := TouchArea {
                     mouse-cursor:pointer;
+                    changed has-hover => {
+                        if self.has-hover {root.hovered-deck = deck.id;}
+                        else if root.hovered-deck == deck.id {root.hovered-deck = "";}
+                    }
                     moved=>{if(self.pressed && (abs(self.mouse-x - self.pressed-x)>7px || abs(self.mouse-y - self.pressed-y)>7px)){
                         root.moving=i;root.move-x=self.absolute-position.x+self.mouse-x;root.move-y=self.absolute-position.y+self.mouse-y;
                     }}
@@ -2252,8 +2406,9 @@ export component App inherits Window {
             if root.filtered: Action {x:parent.width - 64px; width:64px; label:"Clear"; fire=>{root.act("clear",0);}}
         }
     }
-    if root.catalog-shown: results := ScrollView {
-        cache-rendering-hint: root.travel > 0 || root.card-menu == 5;
+    if root.catalog-shown && !root.defer-results: results := ScrollView {
+        opacity:1 - 0.24 * root.tab-swap * root.tab-swap;
+        cache-rendering-hint: root.travel > 0 || root.card-menu == 5 || root.tab-swap > 0;
         property <length> inset: root.card-list ? 0px : root.lift-room;
         x: root.margin; y: root.results-top - self.inset; width: root.card-width; height: root.card-viewport + self.inset;
         content-width: self.visible-width;
@@ -2286,7 +2441,7 @@ export component App inherits Window {
             Art {
                 x: root.card-list ? 12px : 0px; y: root.card-list ? 8px : -parent.lift;
                 width: root.card-list ? 48px : parent.width; height: parent.art-height;
-                item: item; thumbnail: true;
+                item: item; thumbnail: true; pending: root.grid-loading;
                 Rectangle {
                     border-radius: parent.border-radius; border-color: Palette.accent;
                     border-width: (root.screen == 1 && root.show-detail && item.id == root.detail.id) || (root.screen == 2 && item.count > 0) ? 2px : card-hover.has-hover ? 1px : 0px;
@@ -2421,6 +2576,7 @@ export component App inherits Window {
     in-out property <string> edit-notes;
     if root.screen == 2: Rectangle {
         x:0px;y:56px;width:root.width;height:36px;background:Palette.surface;clip:true;
+        opacity:1 - 0.55 * root.tab-swap * root.tab-swap;
         if root.deck-cover.width > 0: Image {x:parent.width - 340px; y:-86px;width:340px; height:475px;source:root.deck-cover;opacity:0.45;}
         if root.deck-cover.width > 0: Rectangle {x:parent.width - 340px; width:340px; background:@linear-gradient(90deg, Palette.surface, transparent);}
         deck-name := Heading {x:16px; width:min(self.preferred-width,root.width*0.35);font-size:19px;text:root.current;}
@@ -2484,7 +2640,8 @@ export component App inherits Window {
         }
     }
     if root.screen == 2: right-panel := Rectangle {
-        cache-rendering-hint: root.card-menu == 5;
+        opacity:1 - 0.32 * root.tab-swap * root.tab-swap;
+        cache-rendering-hint: root.card-menu == 5 || root.tab-swap > 0;
         x:root.divider-x + root.divider-width / 2 + root.page-drift; y:100px; width:root.right-width; height:parent.height - 112px;
         background:Palette.tile; border-radius:12px; border-color:Palette.line; border-width:1px;
         Label {x:16px;y:12px;width:34px;height:32px;text:"Main";color:Palette.muted;font-size:12px;}
@@ -2497,10 +2654,13 @@ export component App inherits Window {
         }
         Label {x:80px;y:12px;width:36px;height:32px;text:"/" + root.cap;font-size:12px;color:Palette.muted;}
         Rectangle {x:112px; y:24px; width:parent.width - 217px; height:6px; background:Palette.line;border-radius:3px;
-            Rectangle {x:0px; width:parent.width * min(root.main-count,root.cap)/root.cap; border-radius:3px;
+            Rectangle {
+                // Resize with the track immediately. Only a change in deck fullness should tween.
+                property <float> fraction: clamp(root.main-count / max(1, root.cap), 0, 1);
+                x:0px; width:parent.width * self.fraction; border-radius:3px;
                 background:root.main-count > root.cap ? (Palette.light ? #b32644 : #ff939e)
                     : root.main-count == root.cap ? (Palette.light ? #9a6200 : #ffc34d) : Palette.accent;
-                animate width, background {duration:Motion.medium;easing:ease-out;} }
+                animate fraction, background {duration:Motion.medium;easing:ease-out;} }
         }
         Action {x:parent.width - 84px;y:12px;width:32px;height:32px;icon-only:true;label:"Export";glyph:@image-url("../assets/export.svg");fire=>{root.act("export",0);}}
         Action {x:parent.width - 44px;y:12px;width:32px;height:32px;icon-only:true;label:"More";glyph:@image-url("../assets/more.svg");fire=>{root.context-at(root.width - 20px,150px);root.act("tools",0);}}
@@ -2578,7 +2738,7 @@ export component App inherits Window {
                         if root.deck-grid: Rectangle {
                             face := Art {
                                 x:5px; y:grid-hit.has-hover && !root.reduce-motion ? -clamp(cell.headroom, 0px, Motion.snap(3px)) : 0px;
-                                width:deck-locations.art-width; height:deck-locations.art-height; item:root.rows[group.start+n];
+                                width:deck-locations.art-width; height:deck-locations.art-height; item:root.rows[group.start+n]; pending:root.page-loading;
                                 animate y {duration:Motion.short;easing:ease-out;}
                                 if grid-hit.has-hover: FocusLine {}
                                 EditRim {item:root.rows[group.start+n];border-radius:8px;}
@@ -3253,6 +3413,7 @@ export component App inherits Window {
     in property <string> export-file;
     in property <[Tile]> export-cards;
     in property <image> export-picture;
+    in property <image> export-preview;
     in property <bool> export-busy;
     in property <bool> pasting-list;
     in property <bool> import-backup;
@@ -3307,7 +3468,7 @@ export component App inherits Window {
                 }
                 if root.dialog==20: Image {width:parent.width - 24px;height:parent.height - 24px;source:root.picture;image-fit:contain;}
                 if root.dialog==51 && root.export-picture.width>0: Image {
-                    source:root.export-picture;image-fit:contain;width:parent.width - 16px;height:parent.height - 16px;
+                    source:root.export-preview;image-fit:contain;width:parent.width - 16px;height:parent.height - 16px;
                     TouchArea {mouse-cursor:pointer;clicked=>{root.dialog=50;}}
                 }
                 if root.dialog==51 && root.export-picture.width==0: Label {
@@ -3344,7 +3505,7 @@ export component App inherits Window {
                     x:0px;y:210px;width:parent.width;height:40px;label:"View full size";available:root.export-picture.width>0;fire=>{root.dialog=50;}
                 }
                 if root.dialog==20: Action {y:92px;width:parent.width;label:"Back to list";fire=>{root.act("text-export",0);}}
-                if root.notify && root.message!="Working…": Label {x:0px;y:parent.height - 146px;height:28px;text:root.message;color:Palette.accent;}
+                if root.toast-active && (root.toast-kind == ToastKind.success || root.toast-kind == ToastKind.info): Label {x:0px;y:parent.height - 146px;height:28px;text:root.toast-text;color:Palette.accent;}
                 Label {x:0px;y:parent.height - 104px;width:parent.width;height:22px;font-weight:600;
                     text:root.export-file + (root.dialog==51 ? ".png" : root.dialog==20 ? " QR.png" : ".txt");}
                 Label {x:0px;y:parent.height - 80px;width:parent.width;height:22px;font-size:13px;color:Palette.muted;
@@ -3359,7 +3520,7 @@ export component App inherits Window {
     }
     in-out property <float> image-zoom:1;
     if root.dialog==50: FullImage {
-        picture:root.export-picture;zoom<=>root.image-zoom;
+        picture:root.export-picture;fitted:root.export-preview;zoom<=>root.image-zoom;
         init=>{root.image-zoom=1;}
         close=>{root.dialog=51;}
     }
@@ -3591,17 +3752,39 @@ export component App inherits Window {
         aim(x, y) => { root.aim-card(x, y); }
         close => { root.card-menu = 0; }
     }
-    property <bool> notify;
-    changed message => {root.notify = root.message != ""; if(root.notify){hide-toast.restart();}}
-    hide-toast := Timer {running:false;interval:3600ms;triggered=>{root.notify=false;self.stop();}}
-    if root.dialog==0 && root.notify && root.error=="" && root.card-menu != 5: Arrival {
-        y:root.height - 66px + self.rise;width:min(510px,root.width - 80px);height:48px;border-radius:10px;
-        background:Palette.ink;
-        Label {x:16px; width:parent.width - (root.undoable ? 112px : 32px);color:Palette.surface;text:root.message;}
-        if root.undoable: Action {x:parent.width - 90px;width:82px;label:"Undo";fire=>{root.act("undo",0);}}
+    // Each notification is an event, even when the text is identical.
+    out property <string> toast-text;
+    out property <ToastKind> toast-kind;
+    out property <bool> toast-active: toast-clock.running;
+    out property <bool> undoable: toast-active && toast-kind == ToastKind.undo;
+    out property <string> error: toast-active && toast-kind == ToastKind.error ? toast-text : "";
+    public function show-toast(message: string, kind: ToastKind) {
+        root.toast-text = message;
+        root.toast-kind = kind;
+        if toast-clock.running { toast-clock.restart(); } else { toast-clock.start(); }
     }
-    if root.error != "": Rectangle {y:parent.height - 66px;width:min(700px,parent.width - 50px);height:56px;background:#84263b;border-radius:9px;
-        Text {x:15px; width:parent.width - 30px; text:root.error; color:#ffffff;wrap:word-wrap;vertical-alignment:center;overflow:elide;}
+    public function dismiss-toast() { toast-clock.stop(); }
+    toast-clock := Timer {
+        running: false;
+        interval: root.toast-kind == ToastKind.error ? 6000ms
+            : root.toast-kind == ToastKind.undo ? 5000ms
+            : root.toast-kind == ToastKind.success ? 2200ms : 3400ms;
+        triggered => { self.stop(); }
+    }
+    out property <float> toast-opacity: toast-active ? 1 : 0;
+    animate toast-opacity { duration: root.toast-active ? Motion.medium : Motion.short; easing: ease-out; }
+    if root.toast-opacity > 0 && (root.toast-kind == ToastKind.error || (root.dialog == 0 && root.card-menu != 5)): Toast {
+        message: root.toast-text; kind: root.toast-kind; max-width-hint: root.width - 48px;
+        x: Motion.snap((root.width - self.width) / 2);
+        y: Motion.snap(root.height - self.height - 24px + (1 - root.toast-opacity) * 6px);
+        opacity: root.toast-opacity;
+        dismiss => { root.dismiss-toast(); }
+        undo => {
+            if root.undoable {
+                root.dismiss-toast();
+                root.act("undo", 0);
+            }
+        }
     }
     if root.show-launch: Launch { reduce: root.reduce-motion; done => { root.show-launch = false; } }
 }

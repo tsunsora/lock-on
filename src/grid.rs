@@ -45,12 +45,37 @@ impl Grid {
             }
             keep
         });
+        // A jump, search or tab change may replace the entire request. Let
+        // the next viewport start work immediately, even before the next tick.
+        if self.requested == 0 {
+            self.pending = None;
+        }
         old
     }
 
-    // Finish the previous request before launching work for the most recent viewport.
-    // Bounded batches also cover maximized windows with hundreds of visible thumbnails.
+    fn prioritize(&mut self, visible: std::ops::Range<usize>) {
+        if self.pending.is_some() {
+            let (active, waiting) = self.missing.split_at(self.requested);
+            if active.iter().any(|(i, _)| visible.contains(i))
+                || !waiting.iter().any(|(i, _)| visible.contains(i))
+            {
+                return;
+            }
+            // Only offscreen work remains in flight and a newly exposed
+            // row needs images. Return those jobs to the back of the queue.
+            self.pending = None;
+            self.requested = 0;
+        }
+        self.missing.sort_by_key(|(i, _)| !visible.contains(i));
+    }
+
     fn request(&mut self, state: &State, a: &App) {
+        if !self.missing.is_empty() {
+            let first = a.get_top_row().max(0) as usize;
+            let end =
+                ((-a.get_scroll_y() + self.layout.viewport) / self.layout.pitch).ceil() as usize;
+            self.prioritize(first * self.layout.columns..end * self.layout.columns);
+        }
         if self.pending.is_some() {
             return;
         }
@@ -296,16 +321,56 @@ impl State {
 mod tests {
     use super::*;
 
+    fn pending() -> art::Pending {
+        art::Cache::default().request(std::path::Path::new("."), std::iter::empty())
+    }
+
+    #[test]
+    fn new_visible_rows_can_preempt_overscan_without_losing_slots() {
+        let mut grid = Grid {
+            window: 0..8,
+            requested: 1,
+            pending: Some(pending()),
+            missing: vec![(1, "old".into()), (6, "next".into()), (4, "shown".into())],
+            ..Default::default()
+        };
+        grid.prioritize(0..3);
+        assert!(grid.pending.is_some());
+        assert_eq!(grid.requested, 1);
+        grid.prioritize(3..6);
+        assert!(grid.pending.is_none());
+        assert_eq!(grid.requested, 0);
+        assert_eq!(grid.missing[0].1, "shown");
+        assert_eq!(grid.missing.len(), 3);
+    }
+
+    #[test]
+    fn large_jump_drops_the_pending_batch_immediately() {
+        let mut grid = Grid {
+            window: 0..8,
+            requested: 1,
+            pending: Some(pending()),
+            missing: vec![(0, "old".into())],
+            ..Default::default()
+        };
+        grid.replace_window(80..88);
+        assert!(grid.pending.is_none());
+        assert!(grid.missing.is_empty());
+        assert_eq!(grid.requested, 0);
+    }
+
     #[test]
     fn pending_images_follow_positions_when_slots_wrap() {
         let mut grid = Grid {
             window: 12..20,
             requested: 2,
+            pending: Some(pending()),
             missing: vec![(12, "gone".into()), (18, "kept".into())],
             ..Default::default()
         };
         grid.replace_window(16..24);
         assert_eq!(grid.requested, 1);
+        assert!(grid.pending.is_some());
         // Index 20 reuses the slot for 12. It must never receive 12's image.
         assert_eq!(grid.missing, [(18, "kept".to_string())]);
         grid.replace_window(11..19);
@@ -315,6 +380,7 @@ mod tests {
         grid.replace_window(11..19);
         assert!(grid.missing.is_empty());
         assert_eq!(grid.requested, 0);
+        assert!(grid.pending.is_none());
     }
 
     #[test]

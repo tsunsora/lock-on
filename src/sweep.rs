@@ -100,6 +100,279 @@ pub(super) fn install(a: &App, state: Rc<RefCell<State>>, tick: &Timer, dir: Pat
     );
 }
 
+// Exercise the live tab targets, including a replacement at the same index.
+// Capture the top strip only so encoding a frame doesn't consume the next cue.
+pub(super) fn tab_review(app: &App, timer: &Timer, dir: PathBuf) {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let weak = app.as_weak();
+    let mut step = 0;
+    let mut since = Instant::now();
+    timer.start(slint::TimerMode::Repeated, Duration::from_millis(24), move || {
+        let a = weak.unwrap();
+        let window = a.window();
+        let scale = window.scale_factor();
+        let width = window.size().to_logical(scale).width;
+        let left = if a.get_sync_shown() {424.} else {337.};
+        let x = |i: usize| left + a.get_tab_offset() + a.get_tab_width() * i as f32;
+        let open = |i: usize| a.invoke_open_deck(format!("prototype-{i}").into());
+        let active = |i: usize| {
+            assert_eq!(a.get_editing_id(),format!("prototype-{i}"), "step {step}");
+            let tab = a.get_open_tabs().row_data(a.get_active_tab() as usize).unwrap();
+            assert_eq!(tab.action, a.get_editing_id());
+        };
+        let capture = |name: &str| {
+            let frame = window.take_snapshot().unwrap();
+            let h = (94. * scale) as u32;
+            image::save_buffer(dir.join(format!("tabs-{name}.png")),
+                &frame.as_bytes()[..(frame.width()*h*4) as usize],frame.width(),h,image::ColorType::Rgba8).unwrap();
+        };
+        let delay = if matches!(step, 1 | 3 | 6 | 8 | 10) {40} else {300};
+        if since.elapsed() < Duration::from_millis(delay) { return; }
+        match step {
+            0 => {a.set_reduce_motion(false); open(0);}
+            1 => capture("opening"),
+            2 => {
+                active(0);
+                a.set_query("Gundam".into());
+                a.invoke_refresh();
+                open(1);
+                assert!(a.get_tab_swap()>0.);
+            }
+            3 => capture("second"),
+            4 => {open(2);}
+            5 => {
+                capture("three");
+                pointer(&a,x(1)+28.,28.,true);
+                active(1);
+                assert!(a.get_tab_swap()>0.);
+            }
+            6 => capture("switch"),
+            7 => {
+                capture("selected");
+                pointer(&a,x(2)-20.,28.,true);
+                active(2);
+                assert_eq!(a.get_active_tab(),1);
+                assert!(a.get_tab_exit()>0. && a.get_tab_swap()>0.);
+            }
+            8 => capture("closing"),
+            9 => {
+                capture("closed");
+                let position=slint::LogicalPosition::new(x(0)+28.,28.);
+                let button=PointerEventButton::Middle;
+                window.dispatch_event(WindowEvent::PointerMoved{position});
+                window.dispatch_event(WindowEvent::PointerPressed{position,button});
+                window.dispatch_event(WindowEvent::PointerReleased{position,button});
+                active(2);
+                assert_eq!(a.get_active_tab(),0);
+                assert!(a.get_tab_exit()>0.);
+                assert_eq!(a.get_tab_swap(),0.);
+            }
+            10 => capture("inactive-close"),
+            11 => {
+                a.invoke_act("closeTab".into(),0);
+                assert_eq!(a.get_screen(),0);
+                assert_eq!(a.get_open_tabs().row_count(),0);
+            }
+            12 => {
+                capture("empty");
+                for i in 0..6 {open(i);}
+            }
+            13 => {
+                active(5);
+                assert!(x(6)<=width-11.);
+                capture("last");
+                open(0);
+                a.set_query("Gundam".into());
+                a.invoke_refresh();
+                for i in [2,1,4,3,5,0] {open(i);}
+                active(0);
+                assert_eq!(a.get_query(),"Gundam");
+            }
+            14 => {
+                assert!(x(0)>=left-1.);
+                assert_eq!(a.get_tab_swap(),0.);
+                capture("first");
+                a.set_editor_section(1);
+                pointer(&a,x(0)+28.,28.,true);
+                assert_eq!(a.get_editor_section(),1);
+                a.set_reduce_motion(true);
+            }
+            15 => {
+                a.invoke_act("cycle".into(),1);
+                active(1);
+                a.invoke_act("closeTab".into(),0);
+                active(2);
+                assert_eq!((a.get_tab_exit(),a.get_tab_swap()),(0.,0.));
+                capture("reduced");
+                a.invoke_act("cycle".into(),-1);
+                active(0);
+                assert_eq!(a.get_query(),"Gundam");
+            }
+            16 => {
+                fs::write(dir.join("tab-checks.txt"),"Open, select, close, middle-click, last tab, reveal, rapid switches, per-deck search, reselection, cycling and Reduced Motion passed.").unwrap();
+                slint::quit_event_loop().unwrap();
+            }
+            _ => unreachable!()
+        }
+        step+=1;
+        since=Instant::now();
+    });
+}
+
+// Sample the first narrow frame, before a pixel-width animation could settle.
+pub(super) fn resize_review(app: &App, timer: &Timer, dir: PathBuf) {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let weak = app.as_weak();
+    let mut step = 0;
+    let mut changed = Instant::now();
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(100),
+        move || {
+            let a = weak.unwrap();
+            let window = a.window();
+            // Encoding a high-DPI capture can outlast the timer. Let the previous
+            // count change settle before dragging, then sample the drag immediately.
+            if step > 0
+                && (changed.elapsed() < Duration::from_millis(300)
+                    || window.has_active_animations())
+            {
+                assert!(
+                    changed.elapsed() < Duration::from_secs(8),
+                    "Gauge did not settle"
+                );
+                return;
+            }
+            let scale = window.scale_factor();
+            let width = window.size().to_logical(scale).width;
+            let cap = a.get_cap();
+            let cases = [
+                ("full", cap),
+                ("half", cap / 2),
+                ("over", cap + 1),
+                ("empty", 0),
+            ];
+            let wide = slint::LogicalPosition::new(524., 350.);
+            if step == 0 {
+                a.invoke_open_deck("prototype-0".into());
+                a.set_deck_grid(true);
+                a.set_editor_width(width - 546.);
+                a.set_reduce_motion(false);
+            } else {
+                if step == 1 {
+                    pointer(&a, wide.x, wide.y, false);
+                    window.dispatch_event(WindowEvent::PointerPressed {
+                        position: wide,
+                        button: PointerEventButton::Left,
+                    });
+                }
+                pointer(&a, width - 408., wide.y, false);
+                assert!(
+                    (a.get_editor_width() - 386.).abs() < 1.,
+                    "Drag to minimum deck width"
+                );
+                let pixels = window.take_snapshot().unwrap();
+                let (name, count) = cases[step - 1];
+                image::save_buffer(
+                    dir.join(format!("gauge-{name}.png")),
+                    pixels.as_bytes(),
+                    pixels.width(),
+                    pixels.height(),
+                    image::ColorType::Rgba8,
+                )
+                .unwrap();
+                let sample = |right: f32, y: f32| {
+                    let x = ((width - right) * scale) as usize;
+                    pixels.as_slice()[(y * scale) as usize * pixels.width() as usize + x]
+                };
+                assert_eq!(
+                    sample(107., 127.),
+                    sample(107., 116.),
+                    "Gauge crossed into the Export gap"
+                );
+                assert_eq!(
+                    sample(274., 127.) == sample(125., 127.),
+                    count == 0 || count >= cap,
+                    "Gauge proportion"
+                );
+                pointer(&a, wide.x, wide.y, false);
+                assert!(
+                    (a.get_editor_width() - (width - 546.)).abs() < 1.,
+                    "Drag to maximum deck width"
+                );
+            }
+            if step == cases.len() {
+                window.dispatch_event(WindowEvent::PointerReleased {
+                    position: wide,
+                    button: PointerEventButton::Left,
+                });
+                slint::quit_event_loop().unwrap();
+            } else {
+                a.set_main_count(cases[step].1);
+                changed = Instant::now();
+                step += 1;
+            }
+        },
+    );
+}
+
+// Exercise the actual event-loop timer, including identical notifications.
+pub(super) fn toast_review(app: &App, timer: &Timer, dir: PathBuf) {
+    let weak = app.as_weak();
+    let mut step = 0;
+    timer.start(slint::TimerMode::Repeated, Duration::from_millis(450), move || {
+        let a = weak.unwrap();
+        let size = a.window().size().to_logical(a.window().scale_factor());
+        let saved = || a.invoke_show_toast("Saved".into(), ToastKind::Success);
+        let click = |offset| pointer(&a,size.width/2.+offset,size.height-52.,true);
+        let capture = |name: &str| {
+            let pixels = a.window().take_snapshot().unwrap();
+            image::save_buffer(dir.join(format!("toast-{name}.png")), pixels.as_bytes(), pixels.width(),pixels.height(), image::ColorType::Rgba8).unwrap();
+        };
+        let gone = || {
+            assert!(!a.get_toast_active() && a.get_toast_opacity() == 0., "Toast stuck at {step}");
+        };
+        match step {
+            0 => saved(),
+            1 => { assert!(a.get_toast_active()); capture("saved"); }
+            6 => { gone(); capture("clear"); saved(); }
+            9 => saved(),
+            12 => { assert!(a.get_toast_active(), "Identical save did not renew the timeout"); }
+            15 => {
+                gone();
+                a.invoke_act("new-folder".into(),0);
+                a.set_first("Toast review".into());
+                a.invoke_act("folder".into(),0);
+            }
+            22 => {
+                assert!(a.get_undoable());
+                capture("undo");
+                click(56.);
+                assert_eq!(a.get_toast_text(),"Restored");
+                assert!(!a.get_undoable());
+            }
+            23 => {
+                capture("restored");
+                click(64.);
+                assert!(!a.get_toast_active(),"Dismiss button");
+            }
+            24 => {
+                gone();
+                a.set_reduce_motion(true);
+                a.invoke_show_toast("Could not save this deck. Check that the destination folder is available and try again.".into(),ToastKind::Error);
+            }
+            32 => { assert!(!a.get_error().is_empty()); capture("error"); }
+            39 => {
+                gone();
+                capture("end");
+                slint::quit_event_loop().unwrap();
+            }
+            _ => {}
+        }
+        step+=1;
+    });
+}
+
 // Drive real hit testing, including the path from the editor dialog to the
 // enlarged artwork. This check is opt-in and uses the isolated review profile.
 pub(super) fn motion_review(app: &App, timer: &Timer, dir: PathBuf) {
@@ -259,6 +532,140 @@ pub(super) fn check_scrollbar(a: &App, x: f32, y: f32) {
     assert!(a.get_scroll_y() < 0., "Wheel over scrollbar");
     pointer(a, x, y + view * 0.75, true);
     assert!(-a.get_scroll_y() >= view, "Track click did not page down");
+}
+
+// Local-only redraw timing, no snapshots.
+pub(super) fn editor_timing(app: &App, timer: &Timer, dir: PathBuf) {
+    use std::cell::Cell;
+    use std::fmt::Write;
+    let mut stages = vec!["first-open", "next-open", "third-open", "prime"];
+    for _ in 0..6 {
+        stages.extend(["swap1", "swap2", "swap0"]);
+    }
+    for _ in 0..3 {
+        stages.extend(["G", "Gu", "Gun", "Gundam", ""]);
+    }
+    for _ in 0..7 {
+        stages.extend(["remove", "add"]);
+    }
+    stages.push("browser");
+    for _ in 0..3 {
+        stages.extend([
+            "jump1", "jump2", "jump3", "jump4", "jump5", "jump6", "jump7", "jump8",
+        ]);
+    }
+    let samples = Rc::new(RefCell::new(String::from(
+        "Op,Step,HandlerUs,DrawUs,Missing,Loading,ResultsShown\n",
+    )));
+    let phase = Rc::new(Cell::new((0usize, Instant::now(), 0u128)));
+    let (log, clock, actions, weak) = (
+        samples.clone(),
+        phase.clone(),
+        stages.clone(),
+        app.as_weak(),
+    );
+    app.on_frame_presented(move || {
+        let (step, began, cost) = clock.get();
+        if step == 0 {
+            return;
+        }
+        let us = began.elapsed().as_micros();
+        let a = weak.unwrap();
+        let row = a.get_top_row();
+        let end = -a.get_scroll_y() + a.get_card_viewport();
+        let pitch = a.get_pitch();
+        let missing = a
+            .get_cards()
+            .iter()
+            .filter(|v| !v.filled && !v.id.is_empty() && v.row >= row && v.row as f32 * pitch < end)
+            .count();
+        writeln!(
+            log.borrow_mut(),
+            "{},{step},{cost},{us},{missing},{},{}",
+            actions[step - 1],
+            a.get_loading(),
+            !a.get_defer_results()
+        )
+        .unwrap();
+    });
+    let weak = app.as_weak();
+    let mut jump = 3;
+    let mut card = slint::SharedString::default();
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(6),
+        move || {
+            let (n, t, _) = phase.get();
+            let wait = if n == 0 {
+                700
+            } else if stages[n - 1].starts_with("jump") && !stages[n - 1].ends_with("8") {
+                36
+            } else if n <= 4 {
+                450
+            } else {
+                285
+            };
+            if t.elapsed().as_millis() < wait {
+                return;
+            }
+            if n == stages.len() {
+                fs::write(dir.join("actions.csv"), samples.borrow().as_bytes()).unwrap();
+                slint::quit_event_loop().unwrap();
+                return;
+            }
+            let a = weak.unwrap();
+            let op = stages[n];
+            assert!(!a.get_defer_results(), "catalog did not follow first paint");
+            if op == "remove" && card.is_empty() {
+                card = a
+                    .get_rows()
+                    .iter()
+                    .find(|r| r.count > 1 && !r.in_side)
+                    .unwrap()
+                    .id;
+            }
+            let count = || {
+                a.get_rows()
+                    .iter()
+                    .find(|r| r.id == card && !r.in_side)
+                    .unwrap()
+                    .count
+            };
+            let prev = if matches!(op, "add" | "remove") {
+                count()
+            } else {
+                0
+            };
+            let deck_rows = a.get_rows();
+            let begin = Instant::now();
+            match op {
+                "first-open" | "prime" | "swap0" => a.invoke_open_deck("prototype-0".into()),
+                "next-open" | "swap1" => a.invoke_open_deck("prototype-1".into()),
+                "third-open" | "swap2" => a.invoke_open_deck("prototype-2".into()),
+                "remove" | "add" => {
+                    a.invoke_adjust(card.clone(), if op == "remove" { -1 } else { 1 })
+                }
+                "browser" => a.invoke_navigate(1),
+                s if s.starts_with("jump") => {
+                    // Cross more than a viewport and wrap around the catalog.
+                    a.set_scroll_y(-(((jump * 7) % 24 + 1) as f32 * 5. * a.get_pitch()));
+                    jump += 1;
+                }
+                s => {
+                    a.set_query(s.into());
+                    a.invoke_refresh();
+                }
+            }
+            let spent = begin.elapsed().as_micros();
+            phase.set((n + 1, begin, spent));
+            if matches!(op, "G" | "Gu" | "Gun" | "Gundam" | "") {
+                assert!(a.get_rows() == deck_rows, "Search replaced the deck pane");
+            }
+            if matches!(op, "add" | "remove") {
+                assert_eq!(count(), prev + if op == "add" { 1 } else { -1 });
+            }
+        },
+    );
 }
 
 // Measure completed redraws without taking screenshots or writing during motion.
