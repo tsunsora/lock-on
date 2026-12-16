@@ -14,6 +14,15 @@ pub(super) enum Slot {
 }
 
 impl Slot {
+    fn cached(&self, cache: &mut art::Cache, state: &State, key: &str) -> Option<Image> {
+        let scale = state.panels.scale * state.catalog.scale;
+        match self {
+            Self::Row(_) if !state.prefs.deck_grid => cache.thumbnail(key, 30. * scale),
+            Self::Printing(_) => cache.thumbnail(key, 56. * scale),
+            _ => cache.cached(key, matches!(self, Self::Face)),
+        }
+    }
+
     fn apply(self, a: &App, image: Image) {
         let (model, index) = match self {
             Self::Cover(i) | Self::Left(i) | Self::Right(i) => (a.get_cards(), i),
@@ -64,7 +73,7 @@ impl Batch {
         };
         let mut cache = state.images.borrow_mut();
         let full = matches!(slot, Slot::Face);
-        if let Some(image) = cache.cached(key, full) {
+        if let Some(image) = slot.cached(&mut cache, state, key) {
             return image;
         }
         self.jobs.push_back((key.clone(), slot));
@@ -101,7 +110,10 @@ impl Batch {
         self.pending = None;
         // Missing files retain the placeholder. Each job is consumed once.
         for (key, slot) in self.jobs.drain(..CHUNK.min(self.jobs.len())) {
-            if let Some(image) = cache.cached(&key, matches!(slot, Slot::Face)) {
+            if let Some(image) = slot.cached(&mut cache, state, &key) {
+                if matches!(slot, Slot::Face) {
+                    a.set_detail_thumbnail(cache.cached(&key, false).unwrap_or_default());
+                }
                 slot.apply(a, image);
             }
         }

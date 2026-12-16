@@ -103,6 +103,14 @@ impl Layout {
 }
 
 impl State {
+    fn grid_art(&self, a: &App, cache: &mut art::Cache, key: &str) -> Option<Image> {
+        if a.get_card_list() {
+            cache.thumbnail(key, 48. * self.panels.scale * self.catalog.scale)
+        } else {
+            cache.cached(key, false)
+        }
+    }
+
     pub(super) fn turn_grid(&self, a: &App, page: i32) {
         let layout = Layout::read(a);
         self.scroll_to(a, page as f32 * layout.page_rows() as f32 * layout.pitch);
@@ -182,7 +190,7 @@ impl State {
                     c.art.as_ref()
                 })
             {
-                if let Some(image) = cache.cached(key, false) {
+                if let Some(image) = self.grid_art(a, &mut cache, key) {
                     art = image;
                 } else {
                     grid.missing.push((i, key.clone()));
@@ -257,7 +265,7 @@ impl State {
         let mut unresolved = 0;
         grid.missing.retain(|(index, key)| {
             visited += 1;
-            let Some(art) = cache.cached(key, false) else {
+            let Some(art) = self.grid_art(a, &mut cache, key) else {
                 if visited <= requested {
                     // Failed files keep their placeholder and must not trigger a retry loop.
                     if done {

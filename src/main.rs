@@ -1483,7 +1483,7 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
                 let card = cards.row_data(i % cards.row_count()).unwrap();
                 assert_eq!(card.id, s.catalog.cards[grid.results[i]].card_number);
                 assert_eq!(card.row, (i / cols) as i32);
-                assert!(!card.caption.is_empty());
+                assert_eq!(card.title, s.catalog.cards[grid.results[i]].name);
             }
         }
     }
@@ -1932,7 +1932,12 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
         a.window().set_size(slint::LogicalSize::new(990., 680.));
     }
     if review && !small {
-        a.window().set_size(slint::LogicalSize::new(1320., 828.));
+        let size = if flag("--wide") {
+            (1909., 1010.)
+        } else {
+            (1320., 828.)
+        };
+        a.window().set_size(slint::LogicalSize::new(size.0, size.1));
     }
     state.panels.scale = a.window().scale_factor();
     state.apply_scale(&a);
@@ -2009,6 +2014,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
         let mut step = if flag("--desktop-review") { 31 } else { 0 };
         let mut preview_ticks = 0;
         let mut browse_ticks = 0;
+        let mut navigation_ticks = 0;
         let mut waiting_on_deal = false;
         if step == 31 {
             a.invoke_open_deck("prototype-0".into());
@@ -2098,12 +2104,27 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                     "image-zoom",
                     "image-reset",
                     "paste-deck",
+                    "update-progress",
+                    "grid-resting",
+                    "grid-hover",
+                    "deck-hover",
+                    "color-options",
+                    "color-filter",
+                    "scrollbar-hover",
                 ];
                 if step == 1 && a.get_loading() {
                     browse_ticks += 1;
                     assert!(browse_ticks < 40, "Browser artwork timed out");
                     return;
                 }
+                // A software-rendered frame can outlast the review timer.
+                // Measure spacing and hit targets after navigation settles.
+                if matches!(step, 1 | 2 | 74) && a.get_page_drift() != 0. {
+                    navigation_ticks += 1;
+                    assert!(navigation_ticks < 10, "Page navigation did not settle");
+                    return;
+                }
+                navigation_ticks = 0;
                 if matches!(step, 5..=7) {
                     waiting_on_deal = !waiting_on_deal;
                     if waiting_on_deal {
@@ -2429,8 +2450,59 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                         a.set_body("2 GD01-001".into());
                         act("read-import");
                     }
-                    _ => {
+                    69 => {
                         assert!(a.get_dialog() == 18 && a.get_pasting_list());
+                        // Exercise the download layout without contacting GitHub.
+                        a.invoke_navigate(3);
+                        a.set_settings_section(3);
+                        a.set_update_action("".into());
+                        a.set_update_busy(true);
+                        a.set_update_status("Downloading update…".into());
+                        a.set_update_progress(62);
+                    }
+                    70 => {
+                        a.invoke_navigate(1);
+                        a.set_show_filters(false);
+                        a.set_card_list(false);
+                        a.set_reduce_motion(false);
+                        a.invoke_refresh();
+                    }
+                    71 => sweep::pointer(&a, 72., 260., false),
+                    72 => {
+                        a.invoke_open_deck("prototype-0".into());
+                        if !a.get_deck_grid() {
+                            act("toggle-view");
+                        }
+                        a.set_deck_scroll(0.);
+                        sweep::pointer(&a, width - 90., 285., false);
+                    }
+                    73 => a.invoke_navigate(1),
+                    74 => {
+                        assert_eq!(a.get_color_index(), 0);
+                        click(198., 140.);
+                    }
+                    75 => {
+                        assert_eq!(a.get_color_index(), 1 << 5, "Purple color filter");
+                        // The scrollbar sits below the view toggle. Hover its
+                        // thumb long enough to capture the expanded track.
+                        let height = a
+                            .window()
+                            .size()
+                            .to_logical(a.window().scale_factor())
+                            .height;
+                        let right = if a.get_show_detail() {
+                            view_x + 76.
+                        } else {
+                            width - 16.
+                        };
+                        sweep::pointer(&a, right - 5., height - a.get_card_viewport() + 20., false);
+                    }
+                    _ => {
+                        assert_eq!(
+                            a.get_preview_slot(),
+                            -1,
+                            "Scrollbar triggered a card preview"
+                        );
                         slint::quit_event_loop().unwrap()
                     }
                 }

@@ -179,7 +179,8 @@ pub(super) fn motion_review(app: &App, timer: &Timer, dir: PathBuf) {
             }
             28 => {
                 assert!(a.get_show_detail());
-                point(size.width - 215.,218.,true);
+                // Aim inside the artwork, clear of the gutter and the stats column.
+                point(size.width - 304.,218.,true);
                 assert_eq!(a.get_card_menu(),5,"Browser inspection");
                 capture("browser");
                 let initial = a.window().scale_factor();
@@ -195,7 +196,7 @@ pub(super) fn motion_review(app: &App, timer: &Timer, dir: PathBuf) {
     });
 }
 
-fn pointer(a: &App, x: f32, y: f32, click: bool) {
+pub(super) fn pointer(a: &App, x: f32, y: f32, click: bool) {
     use slint::platform::{PointerEventButton, WindowEvent};
     let position = slint::LogicalPosition::new(x, y);
     let button = PointerEventButton::Left;

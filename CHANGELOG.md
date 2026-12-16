@@ -1,5 +1,14 @@
 # Changelog
 
+## 26.12.26 (2026-12-15)
+
+- Windows gives scrollbars more space beside cards, controls and list dividers. The editor has more room around its draggable divider and above the first deck row.
+- Hovering over a card in the first row keeps both top corners visible. Small thumbnails stay sharp after you open a full-size card.
+- Missing or hidden artwork now shows a blue Gundam Card Game back. Catalog tiles keep the card name and stats visible.
+- Card lists show a single name per row. The color filters use centered black initials, including purple.
+- The deck library has rounded upper corners and more space above the toolbar. The update progress bar and percentage have more room in Settings.
+- Android keeps the features of 26.12.23 and uses the same version as Windows for in-app updates.
+
 ## 26.12.23 (2026-12-15)
 
 - Windows uses GPU acceleration when available for smoother scrolling, navigation and card movement. Software rendering remains available on PCs without compatible graphics support.

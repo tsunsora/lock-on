@@ -36,21 +36,11 @@ impl Card {
             .position(|t| *t == self.kind)
             .map(|i| TYPE_LABELS[i])
             .unwrap_or(&self.kind);
-        let mut caption = format!("{} · {kind}", self.card_number);
-        if !colors.is_empty() {
-            caption.push_str(&format!(" · {colors}"));
-        }
-        for (label, value) in [("AP", self.ap), ("HP", self.hp)] {
-            if let Some(v) = value {
-                caption.push_str(&format!(" · {label} {v}"));
-            }
-        }
         Tile {
             id: self.card_number.as_str().into(),
             title: self.name.as_str().into(),
             kind: kind.into(),
             colors: colors.into(),
-            caption: caption.into(),
             cost: number(self.cost),
             level: number(self.level),
             ap: number(self.ap),
@@ -109,6 +99,11 @@ impl State {
         let key = c.variants.get(index).map(|variant| &variant.1);
         let mut images = Batch::default();
         a.set_detail(c.browser_tile(images.image(self, key, Slot::Face)));
+        a.set_detail_thumbnail(
+            key.filter(|_| self.catalog.art)
+                .and_then(|k| self.images.borrow_mut().cached(k, false))
+                .unwrap_or_default(),
+        );
         a.set_print_index(index as i32);
         a.set_print_count(c.variants.len() as i32);
         a.set_card_effect(c.display().into());
