@@ -101,7 +101,7 @@ impl State {
         a.set_detail(c.browser_tile(images.image(self, key, Slot::Face)));
         a.set_detail_thumbnail(
             key.filter(|_| self.catalog.art)
-                .and_then(|k| self.images.borrow_mut().cached(k, false))
+                .and_then(|k| self.images.borrow_mut().cached(k, art::Kind::Preview))
                 .unwrap_or_default(),
         );
         a.set_print_index(index as i32);

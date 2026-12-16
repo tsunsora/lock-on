@@ -238,6 +238,33 @@ impl State {
         ));
     }
 
+    // Keep the empty library and welcome tour on the same sample of colors.
+    pub(super) fn sample_cards(&self) -> Vec<&Card> {
+        let mut choices: Vec<_> = self
+            .catalog
+            .cards
+            .iter()
+            .filter(|c| c.playable() && !c.kind.contains("RESOURCE"))
+            .collect();
+        choices.sort_by_key(|c| &c.card_number);
+        let mut seen = BTreeSet::new();
+        let mut picks: Vec<_> = choices
+            .iter()
+            .copied()
+            .filter(|c| seen.insert(c.colors.first()))
+            .take(3)
+            .collect();
+        for c in choices {
+            if picks.len() == 3 {
+                break;
+            }
+            if !picks.iter().any(|p| p.card_number == c.card_number) {
+                picks.push(c)
+            }
+        }
+        picks
+    }
+
     pub(super) fn library(&self, a: &App, q: &str) {
         let folders = self.folder_list();
         let mut rail = vec![
@@ -310,30 +337,8 @@ impl State {
         a.set_page(0);
         a.set_pages(1);
         if self.lib.decks.is_empty() {
-            let mut choices: Vec<_> = self
-                .catalog
-                .cards
-                .iter()
-                .filter(|c| c.playable() && !c.kind.contains("RESOURCE"))
-                .collect();
-            choices.sort_by_key(|c| &c.card_number);
-            let mut seen = BTreeSet::new();
-            let mut picks: Vec<_> = choices
-                .iter()
-                .copied()
-                .filter(|c| seen.insert(c.colors.first()))
-                .take(3)
-                .collect();
-            for c in choices {
-                if picks.len() == 3 {
-                    break;
-                }
-                if !picks.iter().any(|p| p.card_number == c.card_number) {
-                    picks.push(c)
-                }
-            }
             a.set_cards(items(
-                picks
+                self.sample_cards()
                     .into_iter()
                     .map(|c| self.tile(c))
                     .filter(|c| c.filled)
@@ -360,11 +365,6 @@ impl State {
                             art,
                         );
                         tile.tag = age(r.updated).into();
-                        tile.colors = colors
-                            .iter()
-                            .map(|s| s.chars().next().unwrap_or('?'))
-                            .collect::<String>()
-                            .into();
                         tile.caption = d
                             .name
                             .split_whitespace()
@@ -390,21 +390,6 @@ impl State {
                                 })
                                 .collect(),
                         );
-                        if !self.prefs.grid && self.catalog.art {
-                            let mut seen = BTreeSet::new();
-                            if let Some(c) = cover {
-                                seen.insert(&c.card_number);
-                            }
-                            let mut fan = d
-                                .entries
-                                .iter()
-                                .filter(|e| e.section == "MAIN")
-                                .filter_map(|e| self.catalog.card(&e.card_number))
-                                .filter(|c| seen.insert(&c.card_number))
-                                .map(|c| self.art_key(c, d));
-                            tile.left = images.image(self, fan.next().flatten(), Slot::Left(i));
-                            tile.right = images.image(self, fan.next().flatten(), Slot::Right(i));
-                        }
                         tile
                     })
                     .collect(),

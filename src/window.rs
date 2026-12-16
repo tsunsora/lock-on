@@ -123,6 +123,19 @@ pub(super) fn bind(app: &super::App, trace_frames: bool) {
         if matches!(event, WindowEvent::RedrawRequested)
             && let Some(app) = app_weak.upgrade()
         {
+            // Winit establishes the monitor scale when it creates the window.
+            // App::new() can still report 1.0. Keep the actual base DPI so a
+            // theme change cannot reset the layout to the pre-show scale.
+            if previous.is_none() {
+                let dpi = if std::env::var_os("SLINT_SCALE_FACTOR").is_some() {
+                    app.window().scale_factor()
+                } else {
+                    window
+                        .with_winit_window(|w| w.scale_factor() as f32)
+                        .unwrap_or_else(|| app.window().scale_factor())
+                };
+                app.invoke_monitor_scale(dpi);
+            }
             // Consume the latest pointer position once per actual draw. Winit
             // clears the pending redraw during draw(), so queue the next one
             // only after this frame and only while the spring is still active.

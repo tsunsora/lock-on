@@ -1,5 +1,16 @@
 # Changelog
 
+## 26.12.31 (2026-12-15)
+
+- The Windows Welcome tour now has six illustrated steps, a practice deck counter and live theme previews. Move with Back, Next or the arrow keys. Closing the card database takes you back to the tour.
+- Switching themes on Windows preserves the display scale.
+- Windows deck gallery tiles now show one wide illustration from the selected cover. Color markers sit beside the deck name. Deck initials appear when artwork is missing or hidden.
+- Decks, Sync and Settings now share the same Windows sidebar spacing and rounded page corners. Use the Sync sidebar to switch between Devices and Send decks.
+- Switching tabs moves the page a shorter distance. Cards keeps its full width and opens its details panel with the page in one motion.
+- The Windows deck grid places quantity controls directly below each card. Names remain in list view, card details and screen-reader labels. Cards with missing or hidden artwork show the name on the card back.
+- Windows lists and panels now have slim, rounded scrollbars that widen and pick up the theme accent on hover. The arrow buttons are gone. You can still drag the thumb, click the track to move one page or use the mouse wheel over the bar.
+- Android keeps the features of 26.12.26 and uses the new version for in-app updates.
+
 ## 26.12.26 (2026-12-15)
 
 - Windows gives scrollbars more space beside cards, controls and list dividers. The editor has more room around its draggable divider and above the first deck row.

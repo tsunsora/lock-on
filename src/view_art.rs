@@ -5,8 +5,7 @@ use std::collections::VecDeque;
 
 pub(super) enum Slot {
     Cover(usize),
-    Left(usize),
-    Right(usize),
+    Tour(usize),
     Banner,
     Row(usize),
     Face,
@@ -14,18 +13,27 @@ pub(super) enum Slot {
 }
 
 impl Slot {
+    fn kind(&self, state: &State) -> art::Kind {
+        match self {
+            Self::Cover(_) if !state.prefs.grid => art::Kind::Cover,
+            Self::Face => art::Kind::Full,
+            _ => art::Kind::Preview,
+        }
+    }
+
     fn cached(&self, cache: &mut art::Cache, state: &State, key: &str) -> Option<Image> {
         let scale = state.panels.scale * state.catalog.scale;
         match self {
             Self::Row(_) if !state.prefs.deck_grid => cache.thumbnail(key, 30. * scale),
             Self::Printing(_) => cache.thumbnail(key, 56. * scale),
-            _ => cache.cached(key, matches!(self, Self::Face)),
+            _ => cache.cached(key, self.kind(state)),
         }
     }
 
     fn apply(self, a: &App, image: Image) {
         let (model, index) = match self {
-            Self::Cover(i) | Self::Left(i) | Self::Right(i) => (a.get_cards(), i),
+            Self::Cover(i) => (a.get_cards(), i),
+            Self::Tour(i) => (a.get_tour_cards(), i),
             Self::Row(i) => (a.get_rows(), i),
             Self::Printing(i) => (a.get_card_prints(), i),
             Self::Banner => return a.set_deck_cover(image),
@@ -43,14 +51,8 @@ impl Slot {
             }
         };
         if let Some(mut tile) = model.row_data(index) {
-            match self {
-                Self::Left(_) => tile.left = image,
-                Self::Right(_) => tile.right = image,
-                _ => {
-                    tile.art = image;
-                    tile.filled = true;
-                }
-            }
+            tile.art = image;
+            tile.filled = true;
             model.set_row_data(index, tile);
         }
     }
@@ -78,7 +80,7 @@ impl Batch {
         }
         self.jobs.push_back((key.clone(), slot));
         if full {
-            cache.cached(key, false).unwrap_or_default()
+            cache.cached(key, art::Kind::Preview).unwrap_or_default()
         } else {
             Image::default()
         }
@@ -94,7 +96,7 @@ impl Batch {
             .jobs
             .iter()
             .take(CHUNK)
-            .map(|(k, s)| (k, matches!(s, Slot::Face)));
+            .map(|(k, s)| (k, s.kind(state)));
         self.pending = Some(state.images.borrow_mut().request(&state.art_dir, keys));
         true
     }
@@ -112,7 +114,9 @@ impl Batch {
         for (key, slot) in self.jobs.drain(..CHUNK.min(self.jobs.len())) {
             if let Some(image) = slot.cached(&mut cache, state, &key) {
                 if matches!(slot, Slot::Face) {
-                    a.set_detail_thumbnail(cache.cached(&key, false).unwrap_or_default());
+                    a.set_detail_thumbnail(
+                        cache.cached(&key, art::Kind::Preview).unwrap_or_default(),
+                    );
                 }
                 slot.apply(a, image);
             }
@@ -135,7 +139,27 @@ impl State {
         self.detail_images.replace(batch);
     }
 
+    // The tour stays open while the page behind it changes. Give it a
+    // separate receiver so navigation cannot cancel its three illustrations.
+    pub(super) fn tour_art(&self, a: &App, open: bool) {
+        let mut batch = Batch::default();
+        let mut cards = Vec::new();
+        if open {
+            for (i, card) in self.sample_cards().into_iter().cycle().take(3).enumerate() {
+                let image = batch.image(self, self.art_key(card, self.deck()), Slot::Tour(i));
+                cards.push(self.tile_with_art(card, None, image));
+            }
+            cards.resize_with(3, Tile::default);
+        }
+        a.set_tour_cards(items(cards));
+        a.set_tour_loading(batch.start(self));
+        self.tour_images.replace(batch);
+    }
+
     pub(super) fn drain_view_art(&self, a: &App) {
+        if a.get_tour_loading() {
+            a.set_tour_loading(self.tour_images.borrow_mut().drain(self, a));
+        }
         if a.get_detail_loading() {
             a.set_detail_loading(self.detail_images.borrow_mut().drain(self, a));
         }

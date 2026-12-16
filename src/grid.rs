@@ -62,7 +62,7 @@ impl Grid {
                     &state.art_dir,
                     self.missing[..self.requested]
                         .iter()
-                        .map(|(_, key)| (key, false)),
+                        .map(|(_, key)| (key, art::Kind::Preview)),
                 ),
             );
         }
@@ -107,7 +107,7 @@ impl State {
         if a.get_card_list() {
             cache.thumbnail(key, 48. * self.panels.scale * self.catalog.scale)
         } else {
-            cache.cached(key, false)
+            cache.cached(key, art::Kind::Preview)
         }
     }
 
@@ -223,12 +223,12 @@ impl State {
         // Show the existing thumbnail immediately. Replacing the receiver drops
         // any late result from a previous hover, even for another printing.
         let image = key.filter(|_| self.catalog.art).and_then(|key| {
-            if let Some(full) = cache.cached(key, true) {
+            if let Some(full) = cache.cached(key, art::Kind::Full) {
                 return Some(full);
             }
-            let pending = cache.request(&self.art_dir, std::iter::once((key, true)));
+            let pending = cache.request(&self.art_dir, std::iter::once((key, art::Kind::Full)));
             grid.preview = Some((key.clone(), pending));
-            cache.cached(key, false)
+            cache.cached(key, art::Kind::Preview)
         });
         a.set_preview_item(card.browser_tile(image.unwrap_or_default()));
         a.set_grid_loading(grid.pending.is_some() || grid.preview.is_some());
@@ -241,7 +241,7 @@ impl State {
             && cache.drain(pending)
         {
             if a.get_preview_slot() >= 0
-                && let Some(image) = cache.cached(key, true)
+                && let Some(image) = cache.cached(key, art::Kind::Full)
             {
                 let mut tile = a.get_preview_item();
                 tile.art = image;

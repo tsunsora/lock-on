@@ -158,6 +158,7 @@ struct State {
     grid: RefCell<grid::Grid>,
     page_images: RefCell<Batch>,
     detail_images: RefCell<Batch>,
+    tour_images: RefCell<Batch>,
     prefs: Prefs,
     side: bool,
     only: bool,
@@ -306,6 +307,14 @@ impl State {
             ..Default::default()
         }
     }
+    fn welcome(&mut self, a: &App) -> Result<()> {
+        if self.lib.decks.is_empty() && self.db.get("welcomed", "false")? != "true" {
+            self.native(a, "pref-tour", 0)?;
+            self.db.set("welcomed", "true")?;
+        }
+        Ok(())
+    }
+
     fn warm(&self) -> Option<art::Pending> {
         if !self.catalog.art {
             return None;
@@ -327,7 +336,12 @@ impl State {
             .take(6)
             .filter_map(|r| self.cover(&r.deck).and_then(|c| self.art_key(c, &r.deck)));
 
-        Some(cache.request(&self.art_dir, covers.map(|k| (k, false))))
+        let kind = if self.prefs.grid {
+            art::Kind::Preview
+        } else {
+            art::Kind::Cover
+        };
+        Some(cache.request(&self.art_dir, covers.map(|k| (k, kind))))
     }
     fn render(&self, a: &App, page: i32) {
         self.render_at(a, page, 0.);
@@ -787,7 +801,7 @@ impl State {
             if a.get_screen() == 1 {
                 self.show_browser_card(a, c, index.unwrap_or(0));
                 if !a.get_show_detail() {
-                    a.set_show_detail(true);
+                    a.invoke_open_details();
                     self.move_grid(a, -1);
                 }
                 return;
@@ -1912,6 +1926,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
         grid: Default::default(),
         page_images: Default::default(),
         detail_images: Default::default(),
+        tour_images: Default::default(),
     };
     state
         .prefs
@@ -1940,6 +1955,8 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
         a.window().set_size(slint::LogicalSize::new(size.0, size.1));
     }
     state.panels.scale = a.window().scale_factor();
+    // Windows applies the initial zoom once the native monitor DPI is known.
+    #[cfg(not(windows))]
     state.apply_scale(&a);
     let ui_ready = start.elapsed();
     if let Some(pending) = prefetch {
@@ -1967,10 +1984,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
     }
     if !testing {
         state.weekly_check(&a)?;
-        if state.lib.decks.is_empty() && state.db.get("welcomed", "false")? != "true" {
-            state.native(&a, "pref-tour", 0)?;
-            state.db.set("welcomed", "true")?;
-        }
+        state.welcome(&a)?;
     }
     let state = wire(&a, state);
     let on_exit = state.clone();
@@ -2108,9 +2122,22 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                     "grid-resting",
                     "grid-hover",
                     "deck-hover",
+                    "deck-end",
                     "color-options",
                     "color-filter",
                     "scrollbar-hover",
+                    "tour-replay",
+                    "tour-keyboard",
+                    "tour-library",
+                    "tour-catalog",
+                    "tour-return",
+                    "tour-practice",
+                    "tour-full",
+                    "tour-back",
+                    "tour-themes",
+                    "tour-sky",
+                    "tour-twilight",
+                    "tour-skip",
                 ];
                 if step == 1 && a.get_loading() {
                     browse_ticks += 1;
@@ -2119,7 +2146,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                 }
                 // A software-rendered frame can outlast the review timer.
                 // Measure spacing and hit targets after navigation settles.
-                if matches!(step, 1 | 2 | 74) && a.get_page_drift() != 0. {
+                if matches!(step, 1 | 2 | 73 | 75) && a.get_page_drift() != 0. {
                     navigation_ticks += 1;
                     assert!(navigation_ticks < 10, "Page navigation did not settle");
                     return;
@@ -2292,7 +2319,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                     35..=37 => {
                         assert_eq!(a.get_screen(), 3, "Settings navigation");
                         assert_eq!(a.get_settings_section(), step as i32 - 35);
-                        click(91., 150. + (step - 34) as f32 * 48.);
+                        click(91., 132. + (step - 34) as f32 * 44.);
                     }
                     38 => {
                         assert_eq!(a.get_settings_section(), 3);
@@ -2324,10 +2351,13 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                     44 => {
                         assert_eq!(a.get_editor_section(), 4);
                         click(231., 28.);
-                        a.set_sync_sending(true);
+                        click(90., 176.);
+                        assert!(a.get_sync_sending(), "Send decks in Sync sidebar");
                     }
                     45 => {
                         assert_eq!(a.get_screen(), 4);
+                        click(90., 132.);
+                        assert!(!a.get_sync_sending(), "Devices in Sync sidebar");
                         // Only replace the in-memory view in this isolated screenshot session.
                         let mut st = state.borrow_mut();
                         st.lib.decks.clear();
@@ -2336,7 +2366,9 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                     }
                     46 => {
                         assert!(a.get_empty_library());
-                        act("pref-tour");
+                        let mut st = state.borrow_mut();
+                        st.db.set("welcomed", "false").unwrap();
+                        st.welcome(&a).unwrap();
                     }
                     47..=52 => {
                         let i = step - 47;
@@ -2348,8 +2380,18 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                             .size()
                             .to_logical(a.window().scale_factor())
                             .height;
-                        let dialog = [360., 456., 360., 360., 360., 420.][i];
-                        click(width / 2. + 203., (height + dialog) / 2. - 40.);
+                        let (cx, cy) = (width / 2., height / 2.);
+                        assert_eq!(a.get_tour_cards().row_count(), 3);
+                        if i == 2 {
+                            // Practice the last copy without changing a real deck.
+                            assert_eq!(a.get_practice_copies(), 3);
+                            click(cx + 139., cy - 94.);
+                            assert_eq!(a.get_practice_copies(), 4);
+                            click(cx - 29., cy - 94.);
+                            assert_eq!(a.get_practice_copies(), 3);
+                            assert!(state.borrow().lib.decks.is_empty());
+                        }
+                        click(cx + 238., cy + 196.);
                     }
                     53 => {
                         assert!(
@@ -2357,6 +2399,8 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                         );
                         {
                             let mut st = state.borrow_mut();
+                            st.welcome(&a).unwrap();
+                            assert_eq!(a.get_dialog(), 0, "Tour must only open once");
                             st.lib = st.db.library().unwrap();
                             st.navigate(&a, 0);
                         }
@@ -2476,15 +2520,14 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                         a.set_deck_scroll(0.);
                         sweep::pointer(&a, width - 90., 285., false);
                     }
-                    73 => a.invoke_navigate(1),
-                    74 => {
+                    73 => sweep::check_deck_grid(&a, width),
+                    74 => a.invoke_navigate(1),
+                    75 => {
                         assert_eq!(a.get_color_index(), 0);
                         click(198., 140.);
                     }
-                    75 => {
+                    76 | 77 => {
                         assert_eq!(a.get_color_index(), 1 << 5, "Purple color filter");
-                        // The scrollbar sits below the view toggle. Hover its
-                        // thumb long enough to capture the expanded track.
                         let height = a
                             .window()
                             .size()
@@ -2495,16 +2538,23 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                         } else {
                             width - 16.
                         };
-                        sweep::pointer(&a, right - 5., height - a.get_card_viewport() + 20., false);
+                        let x = right - 7.;
+                        let y = height - a.get_card_viewport() + 16.;
+                        if step == 76 {
+                            sweep::pointer(&a, x, y, false);
+                        } else {
+                            assert_eq!(
+                                a.get_preview_slot(),
+                                -1,
+                                "Scrollbar triggered a card preview"
+                            );
+                            sweep::check_scrollbar(&a, x, y);
+                            act("settings");
+                            a.set_settings_section(0);
+                        }
                     }
-                    _ => {
-                        assert_eq!(
-                            a.get_preview_slot(),
-                            -1,
-                            "Scrollbar triggered a card preview"
-                        );
-                        slint::quit_event_loop().unwrap()
-                    }
+                    78..=89 => sweep::check_tour(&a, step - 78, click),
+                    _ => unreachable!(),
                 }
                 step += 1;
             },

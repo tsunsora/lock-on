@@ -504,68 +504,6 @@ impl State {
                 }
                 return Ok(());
             }
-            "pref-tour" => {
-                let titles = [
-                    "Lock On",
-                    "Get every card",
-                    "Build a deck",
-                    "Find any card",
-                    "Sync your devices",
-                    "Make it yours",
-                ];
-                if let Some(title) = titles.get(i) {
-                    match i {
-                        1 | 3 => self.navigate(a, 1),
-                        2 => self.navigate(a, 0),
-                        4 if a.get_sync_shown() => self.native(a, "sync", 0)?,
-                        5 => self.navigate(a, 3),
-                        _ => (),
-                    }
-                    if i <= 4 {
-                        let mut cards: Vec<_> = self
-                            .catalog
-                            .cards
-                            .iter()
-                            .filter(|c| c.playable() && c.kind != "RESOURCE")
-                            .collect();
-                        cards.sort_by_key(|c| &c.card_number);
-                        let mut colors = BTreeSet::new();
-                        let mut picks: Vec<_> = cards
-                            .iter()
-                            .copied()
-                            .filter(|c| colors.insert(c.colors.first()))
-                            .take(6)
-                            .collect();
-                        for c in cards {
-                            if picks.len() >= 6 {
-                                break;
-                            }
-                            if !picks.iter().any(|p| p.card_number == c.card_number) {
-                                picks.push(c)
-                            }
-                        }
-                        let start = match i {
-                            1 => 3,
-                            3 => 1,
-                            _ => 0,
-                        };
-                        a.set_tour_cards(items(
-                            picks
-                                .iter()
-                                .cycle()
-                                .skip(start)
-                                .take(3)
-                                .map(|c| self.tile(c))
-                                .collect(),
-                        ));
-                    }
-                    a.set_tour_stop(i as i32);
-                    show(a, title, 31);
-                } else {
-                    self.navigate(a, 0);
-                }
-                return Ok(());
-            }
             "pref-backup" | "pref-archive" => {
                 let private = cmd == "pref-archive";
                 let kind = if private { "private-archive" } else { "backup" };
@@ -719,6 +657,26 @@ impl State {
         let dialog = a.get_dialog();
         match cmd {
             "settings" => self.navigate(a, 3),
+            "pref-tour" => {
+                if i >= 6 {
+                    self.tour_art(a, false);
+                    self.navigate(a, 0);
+                    return Ok(());
+                }
+                if dialog != 31 {
+                    a.set_practice_copies(3);
+                    self.tour_art(a, true);
+                }
+                match i {
+                    1 | 3 => self.navigate(a, 1),
+                    2 => self.navigate(a, 0),
+                    4 if a.get_sync_shown() => self.native(a, "sync", 0)?,
+                    5 => self.navigate(a, 3),
+                    _ => (),
+                }
+                a.set_tour_stop(i as i32);
+                a.set_dialog(31);
+            }
             pref if pref.starts_with("pref-") => return self.preference(a, pref, i),
             "send-choice" | "send-clear" | "send-all" | "send-folder" => {
                 match cmd {

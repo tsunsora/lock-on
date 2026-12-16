@@ -210,6 +210,57 @@ pub(super) fn pointer(a: &App, x: f32, y: f32, click: bool) {
     }
 }
 
+// The first card in the review deck has multiple copies. Click just below
+// the art, then scroll to the final group for the deck-end capture.
+pub(super) fn check_deck_grid(a: &App, width: f32) {
+    let pane = (width * 0.375).max(386.);
+    let span = pane - 36.;
+    let art = span / (span / 116.).floor() - 10.;
+    let left = width - pane + 1.;
+    let y = 252. + art * 88. / 63. + 26.;
+    let first = || a.get_rows().row_data(0).unwrap();
+    let card = first();
+    if card.count > 1 && card.count <= card.limit {
+        pointer(a, left + art / 6., y, true);
+        assert_eq!(first().count, card.count - 1, "Deck grid minus");
+        pointer(a, left + art * 5. / 6., y, true);
+        assert_eq!(first().count, card.count, "Deck grid plus");
+        assert_eq!(first().id, card.id);
+    }
+    a.window()
+        .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+            position: slint::LogicalPosition::new(left + art / 2., 320.),
+            delta_x: 0.,
+            delta_y: -5000.,
+        });
+}
+
+// Exercise the scrollbar through the same hit testing as a physical mouse.
+pub(super) fn check_scrollbar(a: &App, x: f32, y: f32) {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let position = slint::LogicalPosition::new(x, y);
+    let button = PointerEventButton::Left;
+    let view = a.get_card_viewport();
+    let window = a.window();
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    pointer(a, x, y + view * 0.5, false);
+    assert!(-a.get_scroll_y() > view, "Dragging did not move the grid");
+    pointer(a, x, y, false);
+    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    assert!(
+        a.get_scroll_y().abs() < 1.,
+        "Drag did not return to the top"
+    );
+    window.dispatch_event(WindowEvent::PointerScrolled {
+        position,
+        delta_x: 0.,
+        delta_y: -48.,
+    });
+    assert!(a.get_scroll_y() < 0., "Wheel over scrollbar");
+    pointer(a, x, y + view * 0.75, true);
+    assert!(-a.get_scroll_y() >= view, "Track click did not page down");
+}
+
 // Measure completed redraws without taking screenshots or writing during motion.
 // Each phase has its own clock so idle gaps don't inflate the frame intervals.
 pub(super) fn frames(app: &App, timer: &Timer, dir: PathBuf) {
@@ -227,9 +278,13 @@ pub(super) fn frames(app: &App, timer: &Timer, dir: PathBuf) {
             a.get_page_drift(),
             a.get_tilt_x(),
             a.get_tilt_y(),
+            a.get_frame_left(),
         ));
     });
-    app.set_reduce_motion(false);
+    // Settings reloads motion from storage. Use the review profile's preference
+    // for both passes so opening Settings cannot silently change the test.
+    let original_motion = app.get_motion();
+    app.invoke_act("pref-motion".into(), 2);
     let weak = app.as_weak();
     timer.start(
         slint::TimerMode::Repeated,
@@ -256,13 +311,20 @@ pub(super) fn frames(app: &App, timer: &Timer, dir: PathBuf) {
                 let flat = samples
                     .borrow()
                     .last()
-                    .is_some_and(|&(p, _, _, x, y)| p == 10 && x == 0. && y == 0.);
+                    .is_some_and(|&(p, _, _, x, y, _)| p == 10 && x == 0. && y == 0.);
                 if a.get_moving_card() || !flat {
                     assert!(elapsed < 3000, "The card did not return to rest");
                     return;
                 }
-            } else if elapsed < 550 {
+            } else if elapsed < if matches!(phase, 16 | 17) { 45 } else { 550 } {
                 return;
+            }
+            if phase >= 11 && !matches!(phase, 16 | 17) {
+                assert_eq!(a.get_page_drift(), 0.);
+                assert_eq!(
+                    a.get_frame_left(),
+                    if a.get_screen() == 1 { 0. } else { 218. }
+                );
             }
             stage.set((phase + 1, Instant::now()));
             match phase {
@@ -278,15 +340,113 @@ pub(super) fn frames(app: &App, timer: &Timer, dir: PathBuf) {
                     assert!(a.get_projected_card().size().width > 0);
                     pointer(&a, 32., y, false);
                 }
+                // Switch between shared sidebars and full-width Cards. Interrupt
+                // two transitions, then repeat both layouts with motion off.
+                10 => {
+                    a.invoke_dismiss();
+                    a.invoke_navigate(0);
+                }
+                11 | 17 => a.invoke_navigate(4),
+                12 | 14 | 19 => a.invoke_navigate(3),
+                13 | 16 => a.invoke_navigate(1),
+                15 => a.invoke_navigate(0),
+                18 => {
+                    a.invoke_act("pref-motion".into(), 1);
+                    assert!(a.get_reduce_motion());
+                    a.invoke_navigate(1);
+                }
                 _ => {
-                    let mut text = String::from("Phase,ElapsedUs,Drift,TiltX,TiltY\n");
-                    for (p, us, d, x, y) in samples.borrow().iter() {
-                        writeln!(text, "{p},{us},{d},{x},{y}").unwrap();
+                    assert!(a.get_reduce_motion());
+                    let mut text = String::from("Phase,ElapsedUs,Drift,TiltX,TiltY,FrameLeft\n");
+                    for (p, us, d, x, y, left) in samples.borrow().iter() {
+                        match p {
+                            12 | 13 => assert_eq!(*left, 218., "Shared sidebar moved"),
+                            19 | 20 => {
+                                assert_eq!(*d, 0., "Reduced Motion shifted the page");
+                                assert_eq!(*left, if *p == 19 { 0. } else { 218. });
+                            }
+                            _ => {}
+                        }
+                        writeln!(text, "{p},{us},{d},{x},{y},{left}").unwrap();
                     }
+                    a.invoke_act("pref-motion".into(), original_motion);
                     fs::write(dir.join("frames.csv"), text).unwrap();
                     slint::quit_event_loop().unwrap();
                 }
             }
         },
     );
+}
+
+// Replay from Settings with real controls after the first-run walkthrough.
+pub(super) fn check_tour(a: &App, step: usize, click: impl Fn(f32, f32)) {
+    use slint::platform::{Key, WindowEvent};
+    let press = |key: Key| {
+        let text: slint::SharedString = key.into();
+        a.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        a.window().dispatch_event(WindowEvent::KeyReleased { text });
+    };
+    let size = a.window().size().to_logical(a.window().scale_factor());
+    let (x, y) = (size.width / 2., size.height / 2.);
+    let stop = |n| assert_eq!((a.get_dialog(), a.get_tour_stop()), (31, n));
+    match step {
+        0 => {
+            assert_eq!(a.get_screen(), 3);
+            click(x + 109. + 364_f32.min(x - 141.) - 67., 310.);
+        }
+        1 => {
+            stop(0);
+            press(Key::RightArrow);
+        }
+        2 => {
+            stop(1);
+            click(x, y - 51.);
+        }
+        3 => {
+            assert_eq!(a.get_dialog(), 21);
+            click(x + 220., y + 207.);
+        }
+        4 => {
+            stop(1);
+            press(Key::Return);
+        }
+        5 => {
+            stop(2);
+            assert_eq!(a.get_practice_copies(), 3);
+            click(x + 139., y - 94.);
+        }
+        6 => {
+            assert_eq!(a.get_practice_copies(), 4);
+            click(x + 110., y + 196.);
+        }
+        7 => {
+            stop(1);
+            press(Key::LeftArrow);
+            stop(0);
+            click(x - 139., y + 196.);
+        }
+        8 => {
+            stop(5);
+            click(x, y - 126.);
+        }
+        9 => {
+            stop(5);
+            assert_eq!(a.get_theme_choice(), 1);
+            click(x + 160., y - 126.);
+        }
+        10 => {
+            stop(5);
+            assert_eq!(a.get_theme_choice(), 2);
+            click(x - 289., y + 196.);
+        }
+        11 => {
+            stop(0);
+            click(x + 274., y - 215.);
+            assert_eq!((a.get_dialog(), a.get_screen()), (0, 0));
+            assert_eq!(a.get_tour_cards().row_count(), 0);
+            slint::quit_event_loop().unwrap();
+        }
+        _ => unreachable!(),
+    }
 }

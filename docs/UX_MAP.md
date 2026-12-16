@@ -40,9 +40,15 @@ Rectangles are screens. Hexagons are sheets or dialogs that sit over the current
 
 ## Screens
 
+### Welcome tour (Windows)
+
+An empty library opens the tour once on first launch. Replay it from **Settings → General → Welcome tour → Show again**. The six steps introduce Lock On, the offline card library, deck building, card search, device sync and theme selection. Closing **Card database** returns to the library step. The example counter only affects the practice deck. Theme choices apply immediately.
+
+The footer stays in place. Use **Back**, **Next**, the step markers or the left and right arrow keys to move. **Skip tour**, Escape and **Start building** return to Decks. Reduced Motion keeps the same controls without the slide.
+
 ### Decks (top level)
 - **Purpose:** find a deck and start working on it. On the desktop's wide windows this is the **Decks** tab, and each open deck has a tab beside it (N6).
-- **Decks** show color initials, name, status and main deck count. Compact phone rows feature the cover illustration. The gallery displays up to three cards with the chosen cover in front. Match results and the last edit appear when space allows. Desktop opens in a gallery when artwork is enabled. Phones open in compact rows. Without artwork, deck initials take the place of the cards. Switch views beside Sort without clearing search or changing folders.
+- **Decks** show color initials, name, status and main deck count. Compact phone rows feature the cover illustration. Windows gallery tiles show one wide cover illustration with color markers beside the deck name. The phone gallery displays up to three cards with the chosen cover in front. Match results and the last edit appear when space allows. Desktop opens in a gallery when artwork is enabled. Phones open in compact rows. Without artwork, deck initials take the place of the cards. Switch views beside Sort without clearing search or changing folders.
 - **Folders:** a list beside the decks on desktop (**All decks**, **Legal decks**, **Drafts**, each folder with its count, **No folder**, **New folder**), a menu in the heading on phones. The phone library has All, Legal and Drafts tabs. Their counts follow the search. Hold a deck on a phone to show folder drop targets.
   - **New folder** names the folder and can put decks in it in the same step; picking none makes an empty folder. A folder stays, even empty, until it is removed.
   - **Rename** and **Remove folder** are on the folder: its ⋮ button on hover or a right-click in the desktop list, or the folder menu on a phone while the folder is open. Removing asks first, says how many decks it holds, then only takes its decks out, with Undo.
@@ -67,7 +73,7 @@ Rectangles are screens. Hexagons are sheets or dialogs that sit over the current
      - Phone grids place **Add** or the quantity controls directly below the card. Names remain in list view, details and screen-reader labels. Each card gets **Max** at the copy limit and **Off-color** when it would add a third color. Adding to the side deck, the counts are side deck copies, and a card already in the deck is tagged **Deck n**.
      - **Deck colors** narrows the list to the deck's colors.
      - Sort by number, level, cost or name.
-  2. **Deck** groups cards by type, then sorts by level and cost. A fixed row shows each group’s count. Tap a count to jump to that group or the side deck. Switch views here too. Desktop starts with a named list beside the catalog and phones start with whole cards. An explicit view preference in Settings wins on either device.
+  2. **Deck** groups cards by type, then sorts by level and cost. A fixed row shows each group’s count. Tap a count to jump to that group or the side deck. Switch views here too. Desktop starts with a named list beside the catalog and phones start with whole cards. An explicit view preference in Settings wins on either device. In the Windows deck grid, quantity controls sit directly under the artwork. Names are available in the list, details and screen-reader labels. When artwork is unavailable, the name appears on the card back.
      - On phones the first legality problem opens Analysis. An empty deck offers **Add cards**.
      - The **Side deck** comes after the deck, never counted toward size, colors or legality. Each row has **To deck** (moves one copy in) and − / +.
      - Card details have no − / +: copies come and go with − / + in the card list and the deck list. They offer **Move 1 to side deck** or **Move 1 to deck**, depending on where the card already is, and the printings pick the art the deck uses, or the art the next copy added comes in as when the card isn't in the deck yet.
@@ -118,7 +124,7 @@ Rectangles are screens. Hexagons are sheets or dialogs that sit over the current
   - always shows a preview before installing: an update or a replacement, warnings, and any cards your decks use that the new catalog lacks. **Update** / **Replace catalog** confirms, since this can't be undone (C2).
 
 ### Sync (top level)
-Two pages: **Sync devices** (first) and **Send decks**.
+The two pages are **Sync devices** (first) and **Send decks**. On Windows, choose **Devices** or **Send decks** in the left sidebar. The content column lines up with Settings.
 - **Sync devices** (both devices):
   - this device's name with a slowly turning beacon: it can be found on the same Wi-Fi
   - **Paired devices** shows the last sync or error for each device. With one device, Sync now opens its options. With multiple devices, use Sync on the intended row. Active transfers show progress and the result.
