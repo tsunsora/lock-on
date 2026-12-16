@@ -1,0 +1,507 @@
+package app.lockon.rustlab;
+
+import android.graphics.Color;
+import android.text.TextUtils;
+import android.view.*;
+import android.widget.*;
+import java.util.*;
+import java.util.function.IntConsumer;
+import org.json.*;
+
+import static app.lockon.rustlab.MainActivity.*;
+
+/** Phone deck pages. The activity owns the header, navigation and the active deck. */
+final class EditorPages {
+    private final MainActivity a;
+    private final LinearLayout body;
+    private EditorPages(MainActivity owner) {
+        a=owner;
+        body=column(a);
+        body.setPadding(a.dp(16),a.dp(8),a.dp(16),a.dp(16));
+    }
+    static View page(MainActivity a,String section) {
+        if ("TEST".equals(section)) return Practice.page(a);
+        EditorPages pages=new EditorPages(a);
+        ScrollView scroll=new ScrollView(a);
+        scroll.addView(pages.body,F,W);
+        switch(section) {
+            case "ANALYSIS":
+                a.query("analysis","",0,pages::analysis);
+                break;
+            case "MATCHES":
+                return pages.matches(scroll);
+            case "VERSIONS":
+                return pages.history(scroll);
+            default: throw new IllegalArgumentException(section);
+        }
+        return scroll;
+    }
+    static LinearLayout column(MainActivity a) {
+        LinearLayout col=a.box(true);
+        col.setGravity(Gravity.TOP);
+        return col;
+    }
+    static LinearLayout tile(MainActivity a) {
+        LinearLayout box=column(a);
+        box.setBackground(a.pill(PANEL,14));
+        int pad=a.dp(14);
+        box.setPadding(pad,pad,pad,pad);
+        return box;
+    }
+    static void add(LinearLayout parent,View child,int gap) {
+        MainActivity a=(MainActivity)parent.getContext();
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(F,W);
+        if(parent.getChildCount()>0)lp.topMargin=a.dp(gap);
+        parent.addView(child,lp);
+    }
+    static void split(LinearLayout row,View child,int gap) {
+        MainActivity a=(MainActivity)row.getContext();
+        LinearLayout.LayoutParams lp=a.flex();
+        if(row.getChildCount()>0)lp.setMarginStart(a.dp(gap));
+        row.addView(child,lp);
+    }
+    static TextView title(MainActivity a,String text) {
+        TextView t=a.heading(text,17);
+        t.setMinHeight(a.dp(32));
+        return t;
+    }
+    static LinearLayout tabs(MainActivity a,String[] labels,String[] symbols,int index,IntConsumer select) {
+        LinearLayout row=a.box(false);
+        int p=a.dp(4);
+        row.setPadding(p,p,p,p);
+        row.setBackground(a.pill(BLUE,12));
+        for(int i=0;i<labels.length;i++) {
+            final int which=i;
+            TextView b=a.button(labels[i],v->{
+                if(v.isSelected())return;
+                styleTabs(a,row,symbols,which);
+                select.accept(which);
+            });
+            b.setSingleLine();
+            b.setTextSize(14*a.fontScale);
+            b.setMinHeight(a.dp(42));
+            b.setPadding(p,0,p,0);
+            b.setCompoundDrawablePadding(a.dp(6));
+            split(row,b,4);
+        }
+        styleTabs(a,row,symbols,index);
+        return row;
+    }
+    private static void styleTabs(MainActivity a,LinearLayout row,String[] symbols,int selected) {
+        for(int i=0;i<row.getChildCount();i++){
+            TextView b=(TextView)row.getChildAt(i);
+            boolean active=i==selected;
+            int ink=active?BG:INK;
+            b.setSelected(active);
+            b.setBackground(a.pill(active?MINT:Color.TRANSPARENT,9));
+            b.setTextColor(ink);
+            if(symbols!=null)b.setCompoundDrawablesRelative(a.inlineIcon(symbols[i],ink),null,null,null);
+        }
+    }
+    static View empty(MainActivity a,String title,String hint) {
+        LinearLayout group=column(a);
+        group.setGravity(Gravity.CENTER);
+        int pad=a.dp(24);
+        group.setPadding(pad,pad,pad,pad);
+        TextView heading=a.heading(title,18);
+        heading.setGravity(Gravity.CENTER);
+        TextView desc=a.text(hint,14,SUB,false);
+        desc.setGravity(Gravity.CENTER);
+        add(group,heading,0);
+        add(group,desc,6);
+        return group;
+    }
+    private void analysis(JSONObject data) {
+        JSONArray errors=data.optJSONArray("errors"), warnings=data.optJSONArray("warnings"),links=data.optJSONArray("links");
+        if(errors.length()+warnings.length()>0){
+            LinearLayout issues=tile(a);
+            for(int i=0;i<errors.length();i++)add(issues,a.text(errors.optString(i),14,DANGER,false),6);
+            for(int i=0;i<warnings.length();i++)add(issues,a.text(warnings.optString(i),14,SUB,false),6);
+            add(body,issues,12);
+        }
+        LinearLayout stats=a.box(false);
+        int[] counts={data.optInt("burst"),data.optInt("blocker"),links.length()};
+        String[] labels={"Burst","Blockers","Links"};
+        for(int i=0;i<3;i++){
+            LinearLayout cell=tile(a);
+            cell.setPadding(a.dp(10),a.dp(10),a.dp(10),a.dp(10));
+            TextView label=a.text(labels[i],12,SUB,true);
+            if(i==2 && counts[i]>0)label.setCompoundDrawablesRelative(null,null,a.inlineIcon("chevd",MINT),null);
+            add(cell,label,0);
+            add(cell,a.text(""+counts[i],23,INK,true),4);
+            split(stats,cell,8);
+        }
+        add(body,stats,12);
+        if(links.length()>0) {
+            LinearLayout list=tile(a);
+            for(int i=0;i<links.length();i++)add(list,a.text(links.optString(i),14,INK,false),8);
+            list.setVisibility(View.GONE);
+            add(body,list,12);
+            View trigger=stats.getChildAt(2);
+            a.interactive(trigger,14);
+            trigger.setOnClickListener(v->{
+                boolean show=list.getVisibility()!=View.VISIBLE;
+                list.setVisibility(show?View.VISIBLE:View.GONE);
+                ((TextView)((LinearLayout)v).getChildAt(0)).setCompoundDrawablesRelative(null,null,a.inlineIcon(show?"chevu":"chevd",MINT),null);
+                if(show)a.arrive(list,8);
+            });
+        }
+        JSONObject cost=data.optJSONObject("costs"),level=data.optJSONObject("levels");
+        if(cost.length()+level.length()>0){
+            LinearLayout panel=tile(a),header=a.box(false),summary=column(a),bars=a.box(false);
+            TextView label=a.text("",12,SUB,true),avg=a.text("",23,INK,true);
+            add(summary,label,0);add(summary,avg,3);
+            header.addView(summary,a.flex());
+            IntConsumer update=i->{
+                boolean byLevel=i==1;
+                label.setText(byLevel?"Average level":"Average cost");
+                drawCurve(bars,avg,byLevel?level:cost,byLevel);
+            };
+            if(cost.length()>0&&level.length()>0){
+                header.addView(tabs(a,new String[]{"Cost","Level"},null,0,update),a.dp(140),W);
+            }
+            add(panel,header,0);add(panel,bars,10);
+            add(body,panel,12);
+            update.accept(cost.length()==0?1:0);
+        }
+        LinearLayout legend=tile(a);
+        distribution(legend,"Card types",data.optJSONObject("types"));
+        distribution(legend,"Colors",data.optJSONObject("colors"));
+        if(legend.getChildCount()>0)add(body,legend,12);
+    }
+    private void drawCurve(LinearLayout row,TextView average,JSONObject data,boolean level) {
+        row.removeAllViews();
+        int total=0,high=0;
+        double sum=0;
+        TreeMap<Integer,Integer> values=new TreeMap<>();
+        for(Iterator<String> it=data.keys();it.hasNext();) {
+            String key=it.next();
+            int n=data.optInt(key),v=Integer.parseInt(key),bucket=level?v:Math.min(5,v);
+            values.put(bucket,n+values.getOrDefault(bucket,0));
+            total+=n;sum+=(double)n*v;
+            high=Math.max(high,values.get(bucket));
+        }
+        average.setText(String.format(Locale.getDefault(),"%.1f",sum/Math.max(1,total)));
+        if(values.isEmpty())return;
+        int lo=values.firstKey(),hi=values.lastKey();
+        if((long)hi-lo<=11)for(long i=lo;i<=hi;i++)values.putIfAbsent((int)i,0);
+        for(Map.Entry<Integer,Integer> e:values.entrySet()){
+            int n=e.getValue(),key=e.getKey();
+            LinearLayout cell=column(a);
+            cell.setGravity(Gravity.BOTTOM);
+            TextView count=a.text(n==0?"":""+n,12,INK,true);
+            count.setGravity(Gravity.CENTER);
+            cell.addView(count,F,a.dp(20));
+            View bar=new View(a);bar.setBackground(a.pill(n==0?BLUE:MINT,4));
+            int h=a.dp(3+Math.round(66f*n/Math.max(1,high)));
+            cell.addView(bar,F,h);
+            if(a.motion()&&n>0){
+                bar.setPivotY(h);bar.setScaleY(.05f);
+                bar.animate().scaleY(1).setDuration(180).setInterpolator(a.ease);
+            }
+            TextView tick=a.text((!level&&key==5)?"5+":""+key,12,SUB,false);
+            tick.setGravity(Gravity.CENTER);cell.addView(tick,F,a.dp(22));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,a.dp(112),1);
+            if(row.getChildCount()>0)lp.setMarginStart(a.dp(4));
+            row.addView(cell,lp);
+        }
+    }
+    private void distribution(LinearLayout legend,String caption,JSONObject data) {
+        Map<String,Integer> items=new TreeMap<>();
+        for(Iterator<String> it=data.keys();it.hasNext();){
+            String key=it.next();
+            if(!key.isEmpty()&&!"RESOURCE".equals(key)&&data.optInt(key)>0)items.put(key,data.optInt(key));
+        }
+        if(items.isEmpty())return;
+        add(legend,a.text(caption,14,INK,true),14);
+        LinearLayout bar=a.box(false);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(F,a.dp(10));lp.topMargin=a.dp(8);
+        legend.addView(bar,lp);
+        int index=0;
+        LinearLayout line=null;
+        for(Map.Entry<String,Integer> e:items.entrySet()) {
+            int color;
+            switch(e.getKey()) {
+                case "RED":case "COMMAND":color=0xffdf7070;break;
+                case "BLUE":case "UNIT":color=0xff658fe2;break;
+                case "GREEN":case "PILOT":color=0xff46ad84;break;
+                case "PURPLE":case "BASE":color=0xffa17bd9;break;
+                case "WHITE":color=0xffc4cbd4;break;
+                default:color=GOLD;
+            }
+            View part=new View(a);part.setBackground(a.pill(color,4));
+            LinearLayout.LayoutParams span=new LinearLayout.LayoutParams(0,F,e.getValue());
+            if(index>0)span.setMarginStart(a.dp(2));
+            bar.addView(part,span);
+            if(index++%2==0){line=a.box(false);add(legend,line,8);}
+            String name=e.getKey().substring(0,1)+e.getKey().substring(1).toLowerCase(Locale.ROOT);
+            TextView key=a.text(name+"  "+e.getValue(),13,INK,false);
+            android.graphics.drawable.Drawable dot=a.pill(color,6);dot.setBounds(0,0,a.dp(10),a.dp(10));
+            key.setCompoundDrawablesRelative(dot,null,null,null);key.setCompoundDrawablePadding(a.dp(6));
+            split(line,key,6);
+        }
+    }
+    private View matches(ScrollView scroll) {
+        JSONArray games=a.snapshot.optJSONArray("matches");
+        int wins=0,losses=0;
+        Map<String,int[]> opponents=new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for(int i=0;i<games.length();i++){
+            JSONObject g=games.optJSONObject(i);
+            int result="WIN".equals(g.optString("result"))?0:"LOSS".equals(g.optString("result"))?1:2;
+            if(result==0)wins++;
+            if(result==1)losses++;
+            String who=g.optString("opponent").trim();
+            if(!who.isEmpty())opponents.computeIfAbsent(who,key->new int[3])[result]++;
+        }
+        if(games.length()==0) {
+            add(body,empty(a,"No games yet","Log a result to track your win rate."),0);
+        }else{
+            LinearLayout record=tile(a),score=a.box(false);
+            score.addView(a.heading(Math.round(wins*100f/games.length())+"% wins",19),a.flex());
+            score.addView(a.text(wins+"W   "+losses+"L   "+(games.length()-wins-losses)+"D",14,SUB,true));
+            add(record,score,0);
+            LinearLayout strip=a.box(false);
+            for(int i=Math.max(0,games.length()-10);i<games.length();i++){
+                String result=games.optJSONObject(i).optString("result");
+                TextView item=a.text(result.substring(0,1),12,result.equals("WIN")?MINT:result.equals("LOSS")?DANGER:SUB,true);
+                item.setBackground(a.pill(BLUE,5));item.setGravity(Gravity.CENTER);
+                item.setMinHeight(a.dp(24));split(strip,item,3);
+            }
+            add(record,strip,10);add(body,record,0);
+            if(!opponents.isEmpty()){
+                LinearLayout by=tile(a);
+                TextView heading=a.text("By opponent  ·  "+opponents.size(),14,INK,true);
+                heading.setCompoundDrawablesRelative(null,null,a.inlineIcon("chevd",MINT),null);
+                heading.setMinHeight(a.dp(24));
+                add(by,heading,0);
+                LinearLayout names=column(a);
+                names.setVisibility(View.GONE);
+                add(by,names,8);
+                a.interactive(by,14);
+                by.setOnClickListener(v->{
+                    boolean show=names.getVisibility()==View.GONE;
+                    if(show&&names.getChildCount()==0)for(Map.Entry<String,int[]> e:opponents.entrySet()){
+                        LinearLayout line=a.box(false);
+                        int[] n=e.getValue();
+                        line.addView(a.text(e.getKey(),14,INK,false),a.flex());
+                        line.addView(a.text(n[0]+"W   "+n[1]+"L   "+n[2]+"D",13,SUB,true));
+                        add(names,line,8);
+                    }
+                    heading.setCompoundDrawablesRelative(null,null,a.inlineIcon(show?"chevu":"chevd",MINT),null);
+                    names.setVisibility(show?View.VISIBLE:View.GONE);
+                });
+                add(body,by,12);
+            }
+            add(body,title(a,"Games  ·  "+games.length()),14);
+            appendRows(games.length(),index->{
+                JSONObject g=games.optJSONObject(games.length()-1-index);
+                LinearLayout line=a.box(false),details=column(a);
+                line.setPadding(a.dp(12),a.dp(10),a.dp(10),a.dp(10));
+                line.setBackground(a.pill(PANEL,12));a.interactive(line,12);
+                String who=g.optString("opponent"),result=g.optString("result");
+                String label=result.equals("WIN")?"Win":result.equals("LOSS")?"Loss":"Draw";
+                TextView name=a.text(label+(who.isEmpty()?"":"   ·   "+who),15,INK,true);
+                name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);
+                add(details,name,0);
+                add(details,a.text(DeckTools.date(g.optLong("playedAt"))+(g.isNull("wentFirst")?"":g.optBoolean("wentFirst")?"   ·   1st":"   ·   2nd"),12,SUB,false),4);
+                if(!g.optString("notes").isEmpty())add(details,a.text(g.optString("notes"),13,SUB,false),5);
+                line.addView(details,a.flex());
+                TextView mark=a.text("",12,SUB,false);
+                mark.setCompoundDrawablesRelative(a.inlineIcon("edit",SUB),null,null,null);
+                line.addView(mark);
+                line.setOnClickListener(v->DeckTools.game(a,g));
+                return line;
+            });
+        }
+        LinearLayout form=tile(a),row=a.box(false),buttons=a.box(false);
+        AutoCompleteTextView opponent=new AutoCompleteTextView(a);
+        opponent.setAdapter(new ArrayAdapter<>(a,android.R.layout.simple_dropdown_item_1line,new ArrayList<>(opponents.keySet())));
+        opponent.setThreshold(1);
+        styleField(opponent,"Opponent");
+        EditText note=new EditText(a);styleField(note,"Note");note.setVisibility(View.GONE);
+        boolean stack=a.getResources().getDisplayMetrics().widthPixels<a.dp(350)||(a.fontScale>1.1f);
+        if(stack){
+            add(form,opponent,0);row.addView(a.text("Went",14,SUB,true),a.flex());
+        }else row.addView(opponent,a.flex());
+        TextView first=a.button("1st",null),second=a.button("2nd",null);
+        for(TextView choice:new TextView[]{first,second}){
+            choice.setTextSize(14*a.fontScale);
+            choice.setOnClickListener(v->{
+                boolean selected=!v.isSelected();
+                turn(first,choice==first&&selected);turn(second,choice==second&&selected);
+            });
+            row.addView(choice);
+        }
+        turn(first,true);turn(second,false);
+        TextView edit=a.iconButton("note","Add note",v->{
+            boolean show=note.getVisibility()==View.GONE;
+            note.setVisibility(show?View.VISIBLE:View.GONE);
+            v.setBackground(a.pill(show||note.length()>0?BLUE:Color.TRANSPARENT,10));
+            if(show)note.requestFocus();
+        });
+        row.addView(edit);
+        add(form,row,4);add(form,note,6);
+        for(String name:new String[]{"Win","Loss","Draw"}){
+            TextView log=a.button(name,v->{
+                if(!a.ready)return;
+                JSONObject request=new JSONObject();
+                try{
+                    request.put("id","").put("opponent",opponent.getText().toString().trim())
+                        .put("notes",note.getText().toString().trim()).put("result",name.toUpperCase(Locale.ROOT))
+                        .put("wentFirst",first.isSelected()?Boolean.TRUE:second.isSelected()?Boolean.FALSE:JSONObject.NULL);
+                }catch(JSONException invalid){a.notice("Could not log game");return;}
+                a.apply("match",request.toString(),0,()->a.notice(name+" logged"));
+            });
+            log.setTextColor("Win".equals(name)?MINT:INK);
+            log.setBackground(a.pill(BLUE,10));
+            split(buttons,log,8);
+        }
+        add(form,buttons,8);
+        // Keep results within thumb reach. A short viewport scrolls the form with
+        // the log so it remains usable when the software keyboard is open.
+        LinearLayout shell=column(a);
+        shell.addView(scroll,new LinearLayout.LayoutParams(F,0,1));
+        LinearLayout.LayoutParams footer=new LinearLayout.LayoutParams(F,W);
+        footer.setMargins(a.dp(16),0,a.dp(16),a.dp(10));
+        shell.addView(form,footer);
+        // Reparent after layout. Adding the first form inside onLayout left it
+        // unmeasured until the user resized the window.
+        shell.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->shell.post(()->{
+            if(!shell.isAttachedToWindow())return;
+            boolean pin=shell.getHeight()>=a.dp(stack?398:338);
+            ViewGroup target=pin?shell:body;
+            if(form.getParent()==target)return;
+            View focus=form.findFocus();
+            ((ViewGroup)form.getParent()).removeView(form);
+            LinearLayout.LayoutParams inline=new LinearLayout.LayoutParams(F,W);
+            inline.bottomMargin=a.dp(12);
+            target.addView(form,pin?1:0,pin?footer:inline);
+            if(focus!=null)focus.requestFocus();
+        }));
+        return shell;
+    }
+    private void styleField(EditText field,String hint){
+        field.setSingleLine();field.setHint(hint);field.setTextColor(INK);field.setHintTextColor(SUB);
+        field.setBackground(a.pill(BLUE,10));field.setMinHeight(a.dp(46));
+        field.setTextSize(14*a.fontScale);field.setPadding(a.dp(10),0,a.dp(10),0);
+    }
+    private void turn(TextView field,boolean selected){
+        field.setSelected(selected);field.setBackground(a.pill(selected?MINT:Color.TRANSPARENT,10));
+        field.setTextColor(selected?BG:INK);
+    }
+    private int count(JSONObject deck,String section) {
+        int n=0;
+        JSONArray entries=deck.optJSONArray("entries");
+        for(int i=0;i<entries.length();i++){
+            JSONObject e=entries.optJSONObject(i);
+            if(section.equals(e.optString("section")))n+=e.optInt("quantity");
+        }
+        return n;
+    }
+    private View history(ScrollView scroll){
+        LinearLayout shell=column(a);
+        shell.addView(scroll,new LinearLayout.LayoutParams(F,0,1));
+        a.query("versions","",0,data->{
+            if(!shell.isAttachedToWindow())return;
+            boolean conflict=data.optBoolean("conflict");
+            versions(data,conflict);
+            if(!conflict){
+                TextView keep=a.primary("Keep as a version",v->{
+                    if(a.ready)a.apply("keepVersion","",0,()->a.notice("Version kept"));
+                });
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(F,W);
+                lp.setMargins(a.dp(16),0,a.dp(16),a.dp(10));
+                shell.addView(keep,lp);
+            }
+        },error->add(body,empty(a,"Versions unavailable",error),0));
+        return shell;
+    }
+    private LinearLayout expanded;
+    private void versions(JSONObject data,boolean conflict){
+        JSONArray all=data.optJSONArray("versions");
+        LinearLayout current=tile(a);
+        add(current,a.heading(conflict?"Review conflicting versions":"Current deck",17),0);
+        add(current,a.text(count(a.snapshot,"MAIN")+" main  ·  "+count(a.snapshot,"CONSIDERING")+" side",14,SUB,false),4);
+        add(body,current,0);
+        ArrayList<JSONObject> rows=new ArrayList<>();
+        for(int i=0;i<all.length();i++){
+            JSONObject item=all.optJSONObject(i);
+            if(item.optBoolean("head")==conflict && (conflict||!item.optJSONObject("deck").optBoolean("deleted")))rows.add(item);
+        }
+        if(rows.isEmpty()){
+            add(current,a.text("Keep a version to compare future edits.",14,SUB,false),10);
+            return;
+        }
+        if(conflict)add(current,a.text("Choose a version to review. Match logs from all versions will be combined.",14,SUB,false),8);
+        else {
+            JSONArray diff=rows.get(0).optJSONArray("changes");
+            add(current,a.text("Current deck → version "+rows.size(),14,SUB,true),12);
+            LinearLayout changes=column(a);
+            add(current,changes,8);
+            int limit=Math.min(3,diff.length());
+            for(int i=0;i<limit;i++)add(changes,a.text(diff.optString(i),14,INK,false),4);
+            if(diff.length()>limit){
+                TextView more=a.button("Show all "+diff.length()+" changes",null);
+                more.setBackground(a.pill(BLUE,10));
+                more.setOnClickListener(v->{
+                    boolean open=changes.getChildCount()==limit;
+                    if(open)for(int i=limit;i<diff.length();i++)add(changes,a.text(diff.optString(i),14,INK,false),4);
+                    else changes.removeViews(limit,changes.getChildCount()-limit);
+                    more.setText(open?"Show fewer":"Show all "+diff.length()+" changes");
+                });
+                add(current,more,10);
+            }
+        }
+        add(body,title(a,(conflict?"Choose a version":"Earlier versions")+"  ·  "+rows.size()),14);
+        appendRows(rows.size(),i->{
+            JSONObject item=rows.get(i),deck=item.optJSONObject("deck");
+            LinearLayout cell=tile(a);
+            String title=conflict?(deck.optBoolean("deleted")?"Deleted · ":"")+deck.optString("name"):"Version "+(rows.size()-i);
+            TextView heading=a.text(title+"  ·  "+DeckTools.date(item.optLong("time")),14,INK,true);
+            heading.setCompoundDrawablesRelative(null,null,a.inlineIcon("chev",SUB),null);
+            add(cell,heading,0);
+            add(cell,a.text(count(deck,"MAIN")+" main  ·  "+count(deck,"CONSIDERING")+" side",13,SUB,false),6);
+            a.interactive(cell,14);
+            cell.setOnClickListener(v->{
+                boolean opening=expanded!=cell;
+                if(expanded!=null){
+                    expanded.removeViewAt(2);
+                    expanded.setBackground(a.pill(PANEL,14));
+                    ((TextView)expanded.getChildAt(0)).setCompoundDrawablesRelative(null,null,a.inlineIcon("chev",SUB),null);
+                    expanded=null;
+                }
+                if(!opening)return;
+                expanded=cell;
+                heading.setCompoundDrawablesRelative(null,null,a.inlineIcon("chevd",MINT),null);
+                cell.setBackground(a.pill(BLUE,14));
+                LinearLayout details=column(a);
+                add(details,a.text("Current → selected",13,SUB,true),0);
+                JSONArray changes=item.optJSONArray("changes");
+                for(int k=0;k<changes.length();k++)add(details,a.text(changes.optString(k),14,INK,false),5);
+                add(details,a.primary(conflict?"Review this version":"Restore these cards",button->DeckTools.reviewVersion(a,data,item)),12);
+                add(cell,details,12);
+                a.arrive(details,8);
+            });
+            return cell;
+        });
+    }
+
+    // Histories can be long after syncing. Build rows in batches on approach
+    // instead of inflating every version or game as soon as a page opens.
+    private void appendRows(int count,java.util.function.IntFunction<View> row){
+        ScrollView scroll=(ScrollView)body.getParent();
+        class Batch implements Runnable {
+            int shown;
+            public void run(){
+                int end=Math.min(count,shown+32);
+                while(shown<end)add(body,row.apply(shown++),7);
+                if(shown==count)scroll.setOnScrollChangeListener(null);
+            }
+        }
+        Batch batch=new Batch();
+        scroll.setOnScrollChangeListener((view,x,y,oldX,oldY)->{
+            if(y>oldY&&y+view.getHeight()+a.dp(480)>=body.getHeight())batch.run();
+        });
+        batch.run();
+    }
+}

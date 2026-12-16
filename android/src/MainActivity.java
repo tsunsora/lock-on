@@ -3,6 +3,7 @@ package app.lockon.rustlab;
 import android.app.*;
 import android.animation.ValueAnimator;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.view.animation.PathInterpolator;
 import android.content.Intent;
@@ -11,7 +12,6 @@ import android.util.AtomicFile;
 import java.nio.charset.StandardCharsets;
 import android.os.*;
 import android.view.*;
-import android.view.inputmethod.InputMethodManager;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
 import android.text.*;
@@ -31,14 +31,17 @@ public final class MainActivity extends Activity {
     final LruCache<String,Bitmap> cache = new LruCache<String,Bitmap>(24*1024*1024) {
         protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
     };
-    static int BG=0xff0d1527, PANEL=0xff192740, INK=0xfff3f6ff, SUB=0xffb2c3db,
-        MINT=0xff66e3d5, GOLD=0xffffcf70, BLUE=0xff273d5f, DANGER=0xffffaca5;
+    static int BG=0xff0c0e11, PANEL=0xff1d2026, INK=0xffe1e5ed, SUB=0xffb1b5bf,
+        MINT=0xffb1c7ed, GOLD=0xffffcf70, BLUE=0xff303c4d, DANGER=0xffffaca5;
     static final int F=-1, W=-2;
     GridView list;
     DeckTabs openDecks;
+    PhoneShell phone;
+    boolean freshProfile;
+    private DeckTabs.Position initialView;
+    private boolean initialDeck;
     FrameLayout dropZone;
     FilterButton filterButton;
-    private PressButton viewButton;
     boolean grid;
     final CatalogTools tools=new CatalogTools(this);
     AppUpdates updates;
@@ -51,21 +54,27 @@ public final class MainActivity extends Activity {
     String pref(String key,String fallback){return preferences.optString(key,fallback);}
     boolean enabled(String key,boolean fallback){return Boolean.parseBoolean(pref(key,""+fallback));}
     void notice(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
+    private boolean light;
     void palette() {
         String theme=getPreferences(0).getString("theme","DARK");
-        boolean light=theme.equals("LIGHT")||theme.equals("SYSTEM")&&
+        light=theme.equals("LIGHT")||theme.equals("SYSTEM")&&
             (getResources().getConfiguration().uiMode&48)==16;
         if(light)setTheme(android.R.style.Theme_Material_Light_NoActionBar);
-        BG=light?0xfff1f5fb:getPreferences(0).getBoolean("black",false)?Color.BLACK:0xff0d1527;
-        PANEL=light?0xffffffff:0xff192740; INK=light?0xff11213a:0xfff3f6ff;
-        SUB=light?0xff495d78:0xffb2c3db; GOLD=light?0xff895403:0xffffcf70;
-        BLUE=light?0xffdbe7f9:0xff273d5f;
+        BG=light?0xfff6f7fb:getPreferences(0).getBoolean("black",false)?Color.BLACK:0xff0c0e11;
+        PANEL=light?0xffffffff:0xff1d2026; INK=light?0xff11213a:0xffe1e5ed;
+        SUB=light?0xff495d78:0xffb1b5bf; GOLD=light?0xff895403:0xffffcf70;
+        BLUE=light?0xffdbe7f9:0xff303c4d;
         DANGER=light?0xffa62524:0xffffaca5;
         String hex=getPreferences(0).getString("accentHex","");
         boolean system=getPreferences(0).getBoolean("systemColors",false);
-        MINT=light?0xff00695f:0xff66e3d5;
+        MINT=accentColor(hex,system);
+        getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
+        if(light)getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+    }
+    int accentColor(String hex,boolean system){
+        int result=light?0xff385b87:0xffb1c7ed;
         if(system||hex.matches("[a-fA-F0-9]{6}")){
-            int rgb=MINT;
+            int rgb=result;
             if(system){
                 android.util.TypedValue color=new android.util.TypedValue();
                 if(android.os.Build.VERSION.SDK_INT>=31)
@@ -73,27 +82,69 @@ public final class MainActivity extends Activity {
                 else if(getTheme().resolveAttribute(android.R.attr.colorAccent,color,true))rgb=color.data;
             }else rgb=Color.parseColor("#"+hex);
             // Accent serves as both foreground and button fill. Keep contrast on both surfaces.
-            MINT=rgb;
+            result=rgb;
             for(int step=1;step<=10;step++){
-                double ratio=(Color.luminance(MINT)+.05)/(Color.luminance(PANEL)+.05);
+                double ratio=(Color.luminance(result)+.05)/(Color.luminance(PANEL)+.05);
                 if((light?1/ratio:ratio)>=4.5)break;
-                MINT=(int)new android.animation.ArgbEvaluator().evaluate(step/10f,rgb,light?Color.BLACK:Color.WHITE);
+                result=(int)new android.animation.ArgbEvaluator().evaluate(step/10f,rgb,light?Color.BLACK:Color.WHITE);
             }
         }
-        getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
-        if(light)getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        return result;
     }
     private Typeface headings;
-    private View tabMarker;
+    Bitmap cardBack;
     final PathInterpolator ease=new PathInterpolator(.2f,0,0,1);
     float fontScale=1;
     boolean motion(){
         return ValueAnimator.areAnimatorsEnabled()&&!"REDUCED".equals(pref("settings.motion","SYSTEM"));
     }
+    private final java.util.Map<String,Integer> iconIds=new java.util.HashMap<>();
     Drawable icon(String name,int tint){
-        Drawable icon=getDrawable(getResources().getIdentifier("ui_"+name,"drawable",getPackageName())).mutate();
+        int id=iconIds.computeIfAbsent(name,k->getResources().getIdentifier("ui_"+k,"drawable",getPackageName()));
+        Drawable icon=getDrawable(id).mutate();
         icon.setTint(tint);
         return icon;
+    }
+    // Inline marks sit alongside 15–17sp labels. Standalone actions use the full 24dp vector.
+    Drawable inlineIcon(String name,int tint){
+        Drawable d=icon(name,tint);
+        d.setBounds(0,0,dp(20),dp(20));
+        return d;
+    }
+    Spinner picker(String label){
+        Spinner spinner=new Spinner(this);
+        spinner.setContentDescription(label);
+        spinner.setMinimumHeight(dp(48));
+        LayerDrawable arrow=new LayerDrawable(new Drawable[]{icon("chevd",SUB)});
+        arrow.setLayerSize(0,dp(20),dp(20));
+        arrow.setLayerGravity(0,Gravity.END|Gravity.CENTER_VERTICAL);
+        arrow.setLayerInsetRelative(0,0,0,dp(8),0);
+        spinner.setBackground(arrow);
+        spinner.setPaddingRelative(0,0,dp(36),0);
+        interactive(spinner,12);
+        return spinner;
+    }
+    void searchHint(EditText field,String full,String compact){
+        field.setCompoundDrawablesRelative(inlineIcon("search",SUB),null,null,null);
+        field.setCompoundDrawablePadding(dp(8));
+        field.setContentDescription(full);
+        field.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{
+            int space=r-l-field.getCompoundPaddingLeft()-field.getCompoundPaddingRight();
+            String hint=field.getPaint().measureText(full)<=space?full:compact;
+            if(!TextUtils.equals(field.getHint(),hint))field.setHint(hint);
+        });
+    }
+    ImageButton closeButton(Dialog dialog,boolean overArt){
+        ImageButton close=new ImageButton(this);
+        // The detail sheet's own close mark sits directly beneath the inspector.
+        close.setBackground(overArt?pill(0xff1d2026,24):null);
+        close.setPadding(0,0,0,0);
+        close.setScaleType(ImageView.ScaleType.CENTER);
+        close.setImageDrawable(icon("x",overArt?Color.WHITE:INK));
+        close.setContentDescription("Close");
+        close.setOnClickListener(v->dialog.dismiss());
+        interactive(close,24);
+        return close;
     }
     // Touch feedback transforms the drawing, never the layout or its touch targets.
     void interactive(View view,int radius){
@@ -131,7 +182,7 @@ public final class MainActivity extends Activity {
         void symbol(Drawable icon){symbol=icon;invalidate();}
         @Override protected void onDraw(Canvas canvas){
             if(symbol==null){super.onDraw(canvas);return;}
-            int size=dp(24),l=(getWidth()-size)/2,t=(getHeight()-size)/2;
+            int size=symbol.getIntrinsicWidth(),l=(getWidth()-size)/2,t=(getHeight()-size)/2;
             symbol.setBounds(l,t,l+size,t+size);symbol.draw(canvas);
         }
         @Override public void setPressed(boolean down){
@@ -140,7 +191,7 @@ public final class MainActivity extends Activity {
             if(changed)press(this,down);
         }
     }
-    TextView count, label, empty, catalog, deck;
+    TextView count, label, empty;
     EditText search;
     JSONArray cards=new JSONArray(), issues=new JSONArray();
     boolean inDeck, ready, editable;
@@ -151,7 +202,13 @@ public final class MainActivity extends Activity {
     static final int IMPORT=10, EXPORT=11, ARCHIVE=12, ORIGINAL=13;
     String selectedArchive;
     int generation;
-    final Runnable filter=()->send("search",search.getText().toString(),inDeck?1:0);
+    final Runnable filter=this::refreshResults;
+    void refreshResults(){
+        search.removeCallbacks(filter);
+        DeckTabs.Position p=new DeckTabs.Position(openDecks.key,tools.currentFilters());
+        p.query=search.getText().toString();
+        send("view",p.view(),inDeck?1:0);
+    }
 
     int dp(int i) {return Math.round(i*getResources().getDisplayMetrics().density);}
     LinearLayout box(boolean vertical) {
@@ -188,7 +245,8 @@ public final class MainActivity extends Activity {
                 AlertDialog dialog=super.create();
                 Window window=dialog.getWindow();
                 window.setBackgroundDrawable(new android.graphics.drawable.InsetDrawable(pill(PANEL,22),dp(12)));
-                if(!motion())window.setWindowAnimations(0);
+                // The dialog theme otherwise restores its default animation at creation.
+                if(!motion()){dialog.create();window.setWindowAnimations(0);}
                 dialog.setOnShowListener(ignored->{
                     for(int which:new int[]{AlertDialog.BUTTON_POSITIVE,AlertDialog.BUTTON_NEGATIVE,AlertDialog.BUTTON_NEUTRAL}){
                         Button b=dialog.getButton(which);
@@ -205,8 +263,8 @@ public final class MainActivity extends Activity {
     }
     PressButton button(String title,View.OnClickListener action) {
         PressButton b=new PressButton();
-        b.setText(title);b.setTextSize(15*fontScale);b.setTextColor(MINT);
-        b.setIncludeFontPadding(false);b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setText(title);b.setTextSize(14*fontScale);b.setTextColor(MINT);
+        b.setIncludeFontPadding(false);b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         b.setGravity(Gravity.CENTER); b.setMinHeight(dp(48)); b.setMinWidth(dp(48));
         b.setPadding(dp(8),0,dp(8),0);
         b.setOnClickListener(action); b.setBackground(pill(PANEL,14));
@@ -251,152 +309,64 @@ public final class MainActivity extends Activity {
         palette();
         headings=Typeface.createFromAsset(getAssets(),"quicksand-bold.ttf");
         super.onCreate(state);
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));
         updates=AppUpdates.get(this);
         grid=getPreferences(0).getBoolean("grid",true);
         fontScale=getPreferences(0).getFloat("scale",1f);
-        if(state!=null)selectedArchive=state.getString("selectedArchive");
-        LinearLayout root=box(true);
-        root.setPadding(dp(14),dp(10),dp(14),dp(10));
-        root.setGravity(Gravity.TOP); root.setBackgroundColor(BG);
-        root.setOnApplyWindowInsetsListener((v,w)->{
-            v.setPadding(dp(14)+w.getSystemWindowInsetLeft(),dp(10)+w.getSystemWindowInsetTop(),
-                dp(14)+w.getSystemWindowInsetRight(),dp(10)+w.getSystemWindowInsetBottom());
-            return w.consumeSystemWindowInsets();
-        });
-        LinearLayout header=box(false);
-        title=text("Lock On",20,INK,true);
-        title.setTypeface(headings);
-        title.setSingleLine(); title.setEllipsize(TextUtils.TruncateAt.END);
-        header.addView(title,flex());
-        title.setOnClickListener(v->{if(ready)DeckTools.browse(this);});
-        header.addView(button("Edit",v->{if(ready)DeckTools.menu(this);}));
-        LinearLayout.LayoutParams shareSpace=new LinearLayout.LayoutParams(W,W);shareSpace.leftMargin=dp(6);
-        header.addView(button("Share",v->{if(ready)ExchangeTools.menu(this);}),shareSpace);
-        count=button("0 / 50",v->check());
-        count.setTextColor(GOLD); count.setContentDescription("Check main deck");
-        LinearLayout.LayoutParams badge=new LinearLayout.LayoutParams(W,W);
-        badge.leftMargin=dp(8); header.addView(count,badge);
-        root.addView(header,F,W);
-        openDecks=new DeckTabs(this,root);
-        search=new EditText(this);search.setEnabled(false);
-        search.setContentDescription("Search by name, number or text");
-        search.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{
-            int room=r-l-search.getPaddingLeft()-search.getPaddingRight();
-            String full="Search by name, number or text";
-            String hint=search.getPaint().measureText(full)<=room?full:"Search cards";
-            if(!TextUtils.equals(search.getHint(),hint))search.setHint(hint);
-        });
-        search.setHintTextColor(SUB); search.setTextColor(INK); search.setSingleLine();
-        search.setTextSize(16*fontScale);search.setIncludeFontPadding(false);
-        search.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-        search.setPadding(dp(16),0,dp(12),0);
-        search.setBackground(pill(PANEL,16));
-        LinearLayout.LayoutParams input=new LinearLayout.LayoutParams(F,dp(50));
-        input.topMargin=dp(8);
-        LinearLayout find=box(false);
-        find.addView(search,new LinearLayout.LayoutParams(0,dp(50),1));
-        filterButton=new FilterButton(this);
-        LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(W,W);fp.leftMargin=dp(6);find.addView(filterButton.view,fp);
-        root.addView(find,input);
-        search.addTextChangedListener(new TextWatcher(){
-            public void beforeTextChanged(CharSequence s,int a,int b,int c){}
-            public void onTextChanged(CharSequence s,int a,int b,int c){}
-            public void afterTextChanged(Editable s){
-                search.removeCallbacks(filter); search.postDelayed(filter,100);
-            }
-        });
-        LinearLayout tools=box(false);
-        label=text("Opening catalog…",14,SUB,true);
-        label.setMaxLines(2);label.setEllipsize(TextUtils.TruncateAt.END);
-        tools.addView(label,flex());
-        viewButton=button(grid?"List":"Grid",v->{
-            grid=!grid;getPreferences(0).edit().putBoolean("grid",grid).apply();
-            layoutCards();
-        });
-        viewButton.setBackground(null);
-        tools.addView(viewButton);
-        TextView analysis=button("Analysis",v->{if(ready)DeckTools.analysis(this);});
-        analysis.setBackground(null);tools.addView(analysis);
-        TextView practice=button("Practice",v->{if(ready)Practice.open(this);});
-        practice.setBackground(null);tools.addView(practice);root.addView(tools,F,W);
-        list=new GridView(this);list.setVerticalSpacing(dp(9)); list.setHorizontalSpacing(dp(9));
-        list.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
-        list.setSelector(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-        layoutCards();
-        empty=text("",17,SUB,false); empty.setGravity(Gravity.CENTER);
-        root.addView(list,new LinearLayout.LayoutParams(F,0,1));
-        root.addView(empty,new LinearLayout.LayoutParams(F,0,1)); list.setEmptyView(empty);
-        dropZone=new FrameLayout(this);dropZone.setVisibility(View.GONE);root.addView(dropZone,F,W);
-        FrameLayout bar=new FrameLayout(this);
-        tabMarker=new View(this);tabMarker.setBackground(pill(MINT,16));
-        bar.addView(tabMarker,0,dp(56));
-        LinearLayout nav=box(false);
-        catalog=button("Cards",v->select(false));
-        deck=button("Editor",v->select(true));
-        String[] navIcons={"decks","cards","edit","sync","settings"};
-        for(TextView item:new TextView[]{button("Decks",v->{if(ready)DeckTools.browse(this);}),catalog,deck,
-                button("Sync",v->{if(ready)SyncTools.menu(this);}),
-                button("Settings",v->{if(ready)this.tools.settings();})}){
-            String iconName=navIcons[nav.getChildCount()];
-            item.setPadding(0,dp(5),0,dp(5));item.setMaxLines(1);item.setMinHeight(dp(56));
-            item.setTextColor(SUB);
-            item.setCompoundDrawablesWithIntrinsicBounds(null,icon(iconName,SUB),null,null);
-            item.setCompoundDrawablePadding(dp(2));
-            item.setAutoSizeTextTypeUniformWithConfiguration(10,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-            item.setBackground(null);nav.addView(item,flex());
+        if(state!=null){
+            selectedArchive=state.getString("selectedArchive");
+            tools.restorePanel(state);
         }
-        nav.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->fitTab(false));
-        bar.addView(nav,F,dp(56));
-        LinearLayout.LayoutParams navParams=new LinearLayout.LayoutParams(F,dp(56));
-        navParams.topMargin=dp(6);root.addView(bar,navParams);
-        tabs();setContentView(root);
-        if(state==null&&Build.VERSION.SDK_INT>=31)Launch.install(this,root,bar);
+        phone=new PhoneShell(this,state);
+        openDecks.retain((DeckTabs.Saved)getLastNonConfigurationInstance());
+        setContentView(phone.root);
+        if(state==null&&Build.VERSION.SDK_INT>=31)Launch.install(this,phone.root,phone.dock);
+        if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,this::onBackPressed);
         send("init","",0);
     }
-    void layoutCards(){
-        int width=getResources().getConfiguration().screenWidthDp-28;
-        list.setNumColumns(Math.max(1,(width+9)/(grid?157:348)));
-        viewButton.setText("");
-        viewButton.setContentDescription(grid?"List":"Grid");
-        viewButton.symbol(icon(grid?"list":"grid",MINT));
-        // Keep separate row pools for the two layouts instead of rebuilding every
-        // button, drawable and text view when switching back to a recent layout.
-        if(list.getAdapter()==null)list.setAdapter(adapter);
-        else {adapter.notifyDataSetChanged();list.setSelection(0);}
-        if(ready)arrive(list,grid?-12:12);
+    @Override public void onBackPressed(){
+        if(!phone.back())moveTaskToBack(true);
     }
-    void fitTab(boolean animate){
-        TextView selected=inDeck?deck:catalog;
-        if(selected.getWidth()==0)return;
-        ViewGroup.LayoutParams lp=tabMarker.getLayoutParams();
-        if(lp.width!=selected.getWidth()){
-            lp.width=selected.getWidth();tabMarker.setLayoutParams(lp);
+    @Override public boolean dispatchTouchEvent(MotionEvent event){
+        if(phone!=null&&phone.swipe(event)){
+            MotionEvent cancel=MotionEvent.obtain(event);
+            cancel.setAction(MotionEvent.ACTION_CANCEL);
+            super.dispatchTouchEvent(cancel);cancel.recycle();
+            return true;
         }
-        tabMarker.animate().cancel();
-        if(animate&&motion())tabMarker.animate().translationX(selected.getLeft()).setDuration(140).setInterpolator(ease);
-        else tabMarker.setTranslationX(selected.getLeft());
+        return super.dispatchTouchEvent(event);
     }
-    void tabs(){
-        for(TextView v:new TextView[]{catalog,deck}){
-            boolean active=(v==deck)==inDeck;
-            v.setSelected(active);v.setTextColor(active?BG:SUB);
-            v.getCompoundDrawables()[1].setTint(active?BG:SUB);
-        }
-        fitTab(true);
+    String currentPage(){return phone==null?"":phone.page();}
+    void showPage(String page){phone.show(page,true);}
+    void openSection(String section){phone.showEditor(section,true);}
+    void navigationChanged(){phone.navigationChanged();}
+    void browserDefaultsChanged(){openDecks.defaultsChanged();}
+    void filtersChanged(){if(phone!=null)phone.browser.filtersChanged();}
+    void showTour(){
+        getPreferences(0).edit().putBoolean("tourSeen",true).apply();
+        WelcomeTour.show(this);
     }
-    void select(boolean next){
-        if(!ready)return;
-        openDecks.remember();
-        openDecks.restore(next);
-        ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(search.getWindowToken(),0);
+    TextView heading(String value,int size){
+        TextView title=text(value,size,INK,true);
+        title.setTypeface(headings);return title;
+    }
+    TextView primary(String title,View.OnClickListener action){
+        TextView b=button(title,action);
+        b.setBackground(pill(MINT,12));b.setTextColor(BG);return b;
+    }
+    PressButton iconButton(String icon,String label,View.OnClickListener action){
+        PressButton b=button("",action);
+        b.symbol(icon(icon,INK));b.setBackground(null);b.setContentDescription(label);
+        b.setMinWidth(dp(44));b.setMinHeight(dp(44));b.setPadding(0,0,0,0);
+        return b;
     }
     public boolean onKeyShortcut(int key,KeyEvent e){
         if(!ready||!e.isCtrlPressed())return super.onKeyShortcut(key,e);
         switch(key){
-            case KeyEvent.KEYCODE_F:search.requestFocus();search.selectAll();return true;
+            case KeyEvent.KEYCODE_F:phone.focusSearch();return true;
             case KeyEvent.KEYCODE_TAB:openDecks.cycle(e.isShiftPressed()?-1:1);return true;
-            case KeyEvent.KEYCODE_E:DeckTools.menu(this);return true;
-            case KeyEvent.KEYCODE_L:DeckTools.browse(this);return true;
+            case KeyEvent.KEYCODE_E:if(phone.editor())DeckTools.menu(this);return true;
+            case KeyEvent.KEYCODE_L:showPage("DECKS");return true;
             default:return super.onKeyShortcut(key,e);
         }
     }
@@ -415,8 +385,14 @@ public final class MainActivity extends Activity {
             }
         }).setNegativeButton("Close",null).show();
     }
+    // Keep the page under Settings across palette, text size and orientation changes.
+    // Queries and filters stay in memory instead of inflating Android’s saved-state bundle.
+    @Override public Object onRetainNonConfigurationInstance(){
+        return openDecks.save();
+    }
     protected void onSaveInstanceState(Bundle state){
         state.putString("selectedArchive",selectedArchive);
+        phone.save(state);tools.savePanel(state);
         super.onSaveInstanceState(state);
     }
     void pick(int code){
@@ -505,9 +481,29 @@ public final class MainActivity extends Activity {
             return StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes.toByteArray())).toString();
         }
     }
+    // Accessed only on the serial calls worker. Keep at most two ordinary pages
+    // (e.g. Deck and Add). A mutation must evict both before a compact quantity
+    // response can modify any of their rows on the UI thread.
+    private final java.util.LinkedHashMap<String,JSONObject> pages=
+        new java.util.LinkedHashMap<>(4,.75f,true);
     JSONObject call(String op,String arg,int n)throws Exception{
+        String key=null;
+        JSONObject cached=null;
+        if(op.equals("view")){
+            key=n+":"+arg;
+            cached=pages.get(key);
+            // A hit still restores Rust's query, filters and deck-only mode.
+            if(cached!=null)op="bindView";
+        }else if(!op.equals("library")&&!op.equals("cardInfo")&&!op.equals("deckPane")){
+            pages.clear();
+        }
         JSONObject reply=new JSONObject(request(op,arg,n));
         if(reply.has("error"))throw new IOException(reply.getString("error"));
+        if(cached!=null)return cached;
+        if(key!=null&&reply.getJSONArray("cards").length()<=1500){
+            if(pages.size()==2)pages.remove(pages.keySet().iterator().next());
+            pages.put(key,reply);
+        }
         return reply;
     }
     void saveDocument(Uri uri,int code){
@@ -551,15 +547,26 @@ public final class MainActivity extends Activity {
                 saved=read(input,64*1024*1024);
             }
         }
-        cardFile=new JSONObject(read(catalogPath.isEmpty()?getAssets().open("catalog.json"):openFileInput(catalogPath)));
+        String raw=read(catalogPath.isEmpty()?getAssets().open("catalog.json"):openFileInput(catalogPath));
+        cardFile=new JSONObject(raw);
         String old=saved==null?getPreferences(0).getString("deck",""):"";
-        call("prepare",tools.configured(cardFile,preferences),0);
+        freshProfile=saved==null&&old.isEmpty();
+        call("prepare",tools.configured(cardFile,preferences,raw),0);
+        if(cardBack==null){
+            int id=getResources().getIdentifier("gundam_card_back","drawable",getPackageName());
+            Bitmap stack=BitmapFactory.decodeResource(getResources(),id);
+            // Crop the top card from the play guide stack once, off the UI thread.
+            cardBack=Bitmap.createBitmap(stack,0,0,stack.getWidth(),424);
+            cardBack.prepareToDraw();
+        }
         if(saved!=null)call("loadProfile",saved,index);
         else if(!old.isEmpty())call("restoreProfile",old,0);
         // A v1 migration or missing selection uses the original library index.
         String selected=current?getPreferences(0).getString("resumeDeck",""):"";
-        DeckTabs.Position start=new DeckTabs.Position(selected,tools.defaults());
-        JSONObject result=call("startView",start.view(),tools.startsInEditor()?1:0);
+        String launch=phone.launchPage();
+        initialDeck=!launch.equals("CARDS")&&!(launch.equals("EDITOR")&&phone.startsInAdd());
+        initialView=openDecks.initial(selected,initialDeck,launch.equals("CARDS"));
+        JSONObject result=call("startView",initialView.view(),initialDeck?1:0);
         if(!current)save(result.getInt("active"));
         storageReady=true;
         return result;
@@ -582,15 +589,41 @@ public final class MainActivity extends Activity {
         if(getPreferences(0).contains("resumeDeck"))getPreferences(0).edit().remove("resumeDeck").apply();
     }
     void query(String op,String arg,int n,java.util.function.Consumer<JSONObject> callback){
+        query(op,arg,n,callback,this::notice);
+    }
+    void query(String op,String arg,int n,java.util.function.Consumer<JSONObject> callback,java.util.function.Consumer<String> failed){
         calls.execute(()->{
             try{
                 if(!storageReady)throw new IOException("Reopen the app to load your decks");
                 JSONObject reply=call(op,arg,n);
                 runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())callback.accept(reply);});
-            }catch(Exception ex){runOnUiThread(()->{if(!isDestroyed())notice(ex.getMessage());});}
+            }catch(Exception ex){runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())failed.accept(ex.getMessage());});}
         });
     }
-    void send(String op,String arg,int n){apply(op,arg,n,null);}
+    private String printingKey(String number,boolean side){
+        return openDecks.key+":"+(side?"side:":"main:")+number;
+    }
+    String preferredPrinting(String number,boolean side){
+        return openDecks.printings.getOrDefault(printingKey(number,side),"");
+    }
+    void choosePrinting(String number,boolean side,String id){
+        String key=printingKey(number,side);
+        if(id.isEmpty())openDecks.printings.remove(key);
+        else openDecks.printings.put(key,id);
+    }
+    void send(String op,String arg,int n){
+        boolean side=op.equals("side");
+        if(n==1&&(side||op.equals("step")||op.equals("adjust"))){
+            String printing=preferredPrinting(arg,side);
+            if(!printing.isEmpty()){
+                String key=printingKey(arg,side);
+                String value=DeckTools.obj("id",arg,"printing",printing).toString();
+                apply("addPrinting",value,side?1:0,()->openDecks.printings.remove(key));
+                return;
+            }
+        }
+        apply(op,arg,n,null);
+    }
     void apply(String op,String arg,int n,Runnable success){
         execute(op,arg,n,success,null,null);
     }
@@ -601,13 +634,14 @@ public final class MainActivity extends Activity {
         execute("configure","",0,success,prefs,catalog);
     }
     void execute(String op,String arg,int n,Runnable success,JSONObject prefs,JSONObject file){
-        boolean init=op.equals("init"), step=op.equals("step"), searchOnly=op.equals("search")||op.equals("filters")||op.equals("view");
+        boolean init=op.equals("init"), step=op.equals("step"), searchOnly=op.equals("view");
         boolean change=!init&&!step&&!searchOnly&&!op.equals("export");
         boolean switching=op.equals("switch");
         boolean focus=switching||op.equals("new")||op.equals("duplicate")||op.equals("importFile")
             ||op.equals("paste")||op.equals("receiveCopies")||op.equals("archive")||op.equals("undoDelete");
         if(change){openDecks.remember();ready=false;search.removeCallbacks(filter);search.setEnabled(false);}
         DeckTabs.Position target=switching?openDecks.destination(n):null;
+        final int selected=active;
         final int id=(searchOnly||change)?++generation:generation;
         calls.execute(()->{
             boolean mutated=false;
@@ -618,6 +652,17 @@ public final class MainActivity extends Activity {
                     JSONObject settings=tools.clean(prefs==null?preferences:prefs);
                     // catalogApply validates before replacing the live catalog. Most
                     // preferences do not affect the Rust catalog at all.
+                    // Cosmetic preferences leave the active deck and catalog untouched.
+                    // Persist them normally without rebuilding a hidden results grid.
+                    if(op.equals("configure")&&file==null&&settings.optString("ruleset").equals(preferences.optString("ruleset"))){
+                        mutated=true;preferences=settings;save(selected);
+                        runOnUiThread(()->{
+                            if(isDestroyed()||isFinishing())return;
+                            ready=true;search.setEnabled(true);
+                            if(success!=null)success.run();
+                        });
+                        return;
+                    }
                     if(file!=null||!settings.optString("ruleset").equals(preferences.optString("ruleset"))){
                         call("catalogApply",tools.configured(file==null?cardFile:file,settings),0);
                     }
@@ -644,7 +689,7 @@ public final class MainActivity extends Activity {
                     runOnUiThread(()->notice("Backup saved"));return;
                 }
                 if(switching){
-                    getPreferences(0).edit().putString("resumeDeck",target.id).putBoolean("editor",true).apply();
+                    getPreferences(0).edit().putString("resumeDeck",target.id).apply();
                 }else if(step||change){
                     mutated=true;
                     if(op.equals("archive"))retain(value);
@@ -655,14 +700,21 @@ public final class MainActivity extends Activity {
                     if(isDestroyed()||isFinishing())return;
                     if(init||change){ready=true;search.setEnabled(true);}
                     if(id!=generation&&searchOnly)return;
-                    String previousDeck=openDecks.key;
                     if(id==generation){
                         int previousTotal=snapshot==null?0:total;
                         boolean legal=snapshot!=null&&issues.length()==0;
-                        if(init){inDeck=tools.startsInEditor();tabs();tools.setFilters(tools.defaults());}
                         Runnable restore=switching?openDecks.bind(target,true):null;
+                        if(init){
+                            restore=openDecks.bind(initialView,initialDeck);
+                            initialView=null;
+                        }
                         render(page,searchOnly||focus);
+                        if(init)phone.start();
+                        else if(switching&&success==null)phone.showEditor("DECK",false);
+                        else if(!switching&&focus){phone.showEditor("DECK",false);if(!phone.wide())openDecks.restore(true);}
+                        else if(change&&!switching)phone.changed(op);
                         if(restore!=null)restore.run();
+                        if(step&&phone.editor()&&phone.wide())phone.browser.refreshSection();
                         if(step||op.equals("adjust")||op.equals("side")){
                             if(total!=previousTotal)roll(count,total-previousTotal);
                             if(!legal&&issues.length()==0)legalPulse();
@@ -677,10 +729,6 @@ public final class MainActivity extends Activity {
                     if(init){
                         tools.start();
                         SyncTools.ready(this);
-                    }
-                    if(!switching){
-                        if(focus)openDecks.restore(true);
-                        else if(change&&!previousDeck.equals(openDecks.key))openDecks.restore(inDeck);
                     }
                     if(op.equals("mirror"))tools.cachePalette();
                     if(op.equals("importFile")||op.equals("archive"))notice("Imported decks saved");
@@ -752,12 +800,9 @@ public final class MainActivity extends Activity {
         issues=reply.optJSONArray("issues");
         total=reply.optInt("total");
         count.setText(total+" / "+reply.optInt("size",50));
-        if(!full)return;
         title.setText(snapshot.optString("name"));
-        label.setText((editable?"":"Read-only · ")+(inDeck?"Deck":"Cards")+" · "+cards.length());
-        empty.setText(!editable?"See deck details for unavailable cards":inDeck&&search.length()==0?"Add cards from Cards or clear the filters":"No matches");
-        adapter.notifyDataSetChanged();
-        if(top)list.setSelection(0);
+        phone.browser.render(reply,full,top);
+        tools.resultsChanged();
     }
     String lines(JSONArray a){
         StringBuilder out=new StringBuilder();
@@ -771,8 +816,9 @@ public final class MainActivity extends Activity {
         if(ready)show("Deck check",(issues.length()==0?"Deck meets the rules":lines(issues))+
             "\n\nMain deck only counts non-resource cards. Tap a card to inspect it.\n\nLock On • Rust for Android\nData from gcg-api (gcgapi.com), ODbL 1.0. Card images and text © Bandai. Unaffiliated.");
     }
+    private static final java.util.regex.Pattern ART_KEY=java.util.regex.Pattern.compile("[0-9a-f]{64}");
     InputStream artStream(String key)throws IOException{
-        if(!key.matches("[0-9a-f]{64}"))throw new IOException("Missing artwork");
+        if(!ART_KEY.matcher(key).matches())throw new IOException("Missing artwork");
         File local=new File(getFilesDir(),key);
         return local.isFile()?new FileInputStream(local):getAssets().open(key);
     }
@@ -781,9 +827,14 @@ public final class MainActivity extends Activity {
         // Bundled cards are 600 px across. A fixed half-sized bitmap blurs dense displays.
         ViewGroup.LayoutParams lp=view.getLayoutParams();
         int target=lp!=null&&lp.width>0?lp.width:
-            grid?Math.max(dp(130),list.getColumnWidth()-dp(18)):dp(86);
-        int sample=large||target>300?1:target>150?2:4;
-        String tag=enabled("showArtwork",true)&&!key.isEmpty()?sample+key:null;
+            grid?Math.max(dp(104),list.getColumnWidth()):dp(86);
+        load(view,key,large?600:target,null);
+    }
+    private void load(ImageView view,String key,int target,Bitmap placeholder){
+        // Quantize upward so nearby tablet widths share cache entries. Leave
+        // full-size previews and the native 1/2 and 1/4 decodes unscaled.
+        int width=target<=150?150:target>=600?600:Math.min(target<=300?300:600,(target+31)/32*32);
+        String tag=enabled("showArtwork",true)&&!key.isEmpty()?width+":"+key:null;
         Object previous=view.getTag();
         if(tag!=null&&tag.equals(previous))return;
         if(previous instanceof ArtRequest){
@@ -793,29 +844,49 @@ public final class MainActivity extends Activity {
         }
         view.setTag(null);
         Bitmap hit=tag==null?null:cache.get(tag);
-        view.setImageBitmap(hit);
+        if(hit!=null||placeholder!=null)view.setImageBitmap(hit!=null?hit:placeholder);
+        else view.setImageDrawable(null);
         if(hit!=null){view.setTag(tag);return;}
         if(tag==null||isDestroyed())return;
-        ArtRequest request=new ArtRequest(view,tag,key,sample);
+        ArtRequest request=new ArtRequest(view,tag,key,width);
         view.setTag(request);
         images.execute(request);
     }
     // Recycled rows drop queued work. A running decode may populate the cache,
     // but only the view's current request can display its result.
+    @android.annotation.TargetApi(28)
+    private static final class Thumbnails {
+        static Bitmap decode(MainActivity a,String key,int width)throws IOException{
+            if(!ART_KEY.matcher(key).matches())return null;
+            File file=new File(a.getFilesDir(),key);
+            ImageDecoder.Source asset=file.isFile()?ImageDecoder.createSource(file):ImageDecoder.createSource(a.getAssets(),key);
+            return ImageDecoder.decodeBitmap(asset,(decoder,info,source)->{
+                // Software pixels also work on Android's drag shadow canvas.
+                decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                int w=info.getSize().getWidth(),h=info.getSize().getHeight();
+                if(w>width)decoder.setTargetSize(width,Math.round((float)h*width/w));
+            });
+        }
+    }
     final class ArtRequest implements Runnable {
         final ImageView view;
         final String tag,key;
-        final int sample;
-        ArtRequest(ImageView view,String tag,String key,int sample){
-            this.view=view;this.tag=tag;this.key=key;this.sample=sample;
+        final int width;
+        ArtRequest(ImageView view,String tag,String key,int width){
+            this.view=view;this.tag=tag;this.key=key;this.width=width;
         }
         Bitmap decode(){
             Bitmap hit=cache.get(tag);
             if(hit!=null)return hit;
-            try(InputStream in=artStream(key)){
-                BitmapFactory.Options o=new BitmapFactory.Options();
-                o.inScaled=false;o.inSampleSize=sample;
-                Bitmap b=BitmapFactory.decodeStream(in,null,o);
+            try{
+                Bitmap b;
+                if(Build.VERSION.SDK_INT>=28&&width<600)b=Thumbnails.decode(MainActivity.this,key,width);
+                else try(InputStream in=artStream(key)){
+                    BitmapFactory.Options o=new BitmapFactory.Options();
+                    o.inSampleSize=width<=150?4:width<=300?2:1;
+                    o.inScaled=false;
+                    b=BitmapFactory.decodeStream(in,null,o);
+                }
                 if(b!=null){b.prepareToDraw();cache.put(tag,b);}
                 return b;
             }catch(IOException missing){return null;}
@@ -825,12 +896,18 @@ public final class MainActivity extends Activity {
             runOnUiThread(()->{
                 if(view.getTag()!=this||isDestroyed())return;
                 view.setTag(result==null?null:tag);
-                view.setImageBitmap(result);
+                if(result!=null)view.setImageBitmap(result);
             });
         }
     }
+    private final ViewOutlineProvider cardOutline=new ViewOutlineProvider(){
+        @Override public void getOutline(View v,Outline outline){
+            outline.setRoundRect(0,0,v.getWidth(),v.getHeight(),dp(7));
+        }
+    };
     final class Row extends LinearLayout {
-        final boolean tile=grid;
+        final boolean tile,companion;
+        private boolean side(){return companion?phone.browser.companionSide():phone.browser.side;}
         ImageView art=new ImageView(MainActivity.this){
             // Neither layout uses the bitmap's intrinsic size. Replacing a
             // placeholder needs a redraw but never a new layout of the grid.
@@ -838,6 +915,10 @@ public final class MainActivity extends Activity {
             @Override public void setImageBitmap(Bitmap bitmap){
                 swapping=true;
                 try{super.setImageBitmap(bitmap);}finally{swapping=false;}
+            }
+            @Override public void setImageDrawable(Drawable image){
+                boolean before=swapping;swapping=true;
+                try{super.setImageDrawable(image);}finally{swapping=before;}
             }
             @Override public void requestLayout(){if(!swapping)super.requestLayout();}
             @Override protected void onMeasure(int widthSpec,int heightSpec){
@@ -847,32 +928,70 @@ public final class MainActivity extends Activity {
                 }else super.onMeasure(widthSpec,heightSpec);
             }
         };
-        TextView name=text("",16,INK,true), meta=text("",12,SUB,false), qty=text("",16,INK,true);
+        // A gallery cell needs only its artwork. Text and editing controls are
+        // created on demand and retained when GridView recycles a row.
+        TextView name,meta,qty,minus,plus,add;
+        LinearLayout info,step;
         JSONObject card;
-        TextView minus=stepButton(false,v->change(-1)), plus=stepButton(true,v->change(1));
-        Row(){
-            super(MainActivity.this); setOrientation(grid?VERTICAL:HORIZONTAL); setGravity(Gravity.CENTER_VERTICAL);
-            setBackground(pill(PANEL,17));setPadding(dp(9),dp(9),dp(9),dp(9));
-            interactive(this,17);
-            art.setBackground(pill(BG,7)); art.setClipToOutline(true);
-            if(grid)addView(art,F,W);
-            else addView(art,dp(86),dp(120));
-            LinearLayout info=box(true);info.setPadding(grid?0:dp(12),grid?dp(6):0,0,0);
+        Row(boolean asTile,boolean inPane){
+            super(MainActivity.this);
+            tile=asTile;companion=inPane;
+            setOrientation(tile?VERTICAL:HORIZONTAL);setGravity(Gravity.CENTER_VERTICAL);
+            if(!tile){setBackground(pill(PANEL,12));setPadding(dp(8),dp(8),dp(8),dp(8));}
+            interactive(this,8);
+            art.setOutlineProvider(cardOutline);art.setClipToOutline(true);
+            art.setScaleType(ImageView.ScaleType.FIT_XY);
+            if(tile)addView(art,F,W);else addView(art,dp(72),dp(101));
+            setOnClickListener(v->{if(ready)DeckTools.detail(MainActivity.this,card,side());});
+            setOnLongClickListener(v->{
+                if(!phone.editor()||!editable||companion)return false;
+                openDecks.drag(v,card);return true;
+            });
+        }
+        private void details(){
+            if(info!=null)return;
+            info=box(true);
+            if(tile)addView(info,F,W);
+            else{info.setPadding(dp(12),0,0,0);addView(info,flex());}
+        }
+        private void labels(){
+            if(name!=null)return;
+            details();
+            name=text("",15,INK,true);meta=text("",12,SUB,false);
             name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);
-            if(grid){
-                name.setLines(2);name.setTextSize(14*fontScale);name.setGravity(Gravity.CENTER);
-                meta.setGravity(Gravity.CENTER);meta.setMaxLines(1);meta.setEllipsize(TextUtils.TruncateAt.END);
+            meta.setMaxLines(2);meta.setEllipsize(TextUtils.TruncateAt.END);
+            meta.setPadding(0,dp(3),0,dp(5));
+            if(tile){
+                name.setLines(2);name.setTextSize(13*fontScale);name.setGravity(Gravity.CENTER);
+                meta.setGravity(Gravity.CENTER);meta.setLines(2);meta.setTextSize(11*fontScale);
             }
-            info.addView(name,F,W);meta.setPadding(0,dp(3),0,dp(6));info.addView(meta,F,W);
-            LinearLayout step=box(false);
-            qty.setGravity(Gravity.CENTER);qty.setMaxLines(1);
-            qty.setAutoSizeTextTypeUniformWithConfiguration(11,17,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-            step.addView(minus,dp(48),dp(48));
-            step.addView(qty,new LinearLayout.LayoutParams(0,dp(48),1));
-            step.addView(plus,dp(48),dp(48));
-            info.addView(step,F,W);if(grid)addView(info,F,W);else addView(info,flex());
-            setOnClickListener(v->DeckTools.detail(MainActivity.this,card));
-            setOnLongClickListener(v->{openDecks.drag(v,card);return true;});
+            info.addView(name,0,new LinearLayout.LayoutParams(F,W));
+            info.addView(meta,1,new LinearLayout.LayoutParams(F,W));
+        }
+        private void controls(){
+            if(step!=null)return;
+            details();
+            qty=text("",16,INK,true);step=box(false);
+            minus=stepButton(false,v->change(-1));plus=stepButton(true,v->change(1));
+            add=button("Add",v->change(1));
+            qty.setGravity(Gravity.CENTER);qty.setSingleLine();qty.setTextColor(MINT);
+            qty.setAutoSizeTextTypeUniformWithConfiguration(10,16,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+            step.setBackground(pill(tile?PANEL:BG,9));
+            // Tapping the count or a disabled + should never open the artwork.
+            step.setClickable(true);step.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            minus.setBackground(null);plus.setBackground(null);
+            ((PressButton)plus).symbol(icon("plus",MINT));
+            int buttonSize=tile?40:46;
+            step.addView(minus,dp(buttonSize),dp(44));
+            step.addView(qty,new LinearLayout.LayoutParams(0,dp(44),1));
+            step.addView(plus,dp(buttonSize),dp(44));
+            add.setBackground(pill(BLUE,9));add.setTextSize(14*fontScale);
+            add.setMinHeight(0);add.setSingleLine();
+            for(View control:new View[]{step,add}){
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(F,dp(44));
+                if(tile)lp.topMargin=dp(5);
+                info.addView(control,lp);
+            }
         }
         @Override public void setPressed(boolean down){
             boolean changed=isPressed()!=down;
@@ -880,47 +999,78 @@ public final class MainActivity extends Activity {
             if(changed)press(this,down);
         }
         void feedback(int delta){
+            if(qty==null||!phone.editor())return;
             GradientDrawable rim=pill(Color.TRANSPARENT,17);
             rim.setStroke(dp(2),delta>0?MINT:0xffef7777);
             flash(this,rim,230);
             roll(qty,delta);
         }
-        void change(int delta){if(ready)send("step",card.optString("id"),delta);}
-        void bind(JSONObject item){
-            if(card!=null&&!card.optString("id").equals(item.optString("id"))){
+        void change(int delta){
+            if(!ready||!phone.editor()||!editable)return;
+            send(side()?"side":"step",card.optString("id"),delta);
+        }
+        void bind(JSONObject item,int columnWidth){
+            if(qty!=null&&card!=null&&!card.optString("id").equals(item.optString("id"))){
                 getOverlay().clear();
                 qty.animate().cancel();qty.setAlpha(1);qty.setTranslationY(0);
             }
-            card=item;String title=item.optString("name");
-            if(!TextUtils.equals(name.getText(),title))name.setText(title);
-            String details=item.optString("id")+(item.optInt("side")>0?" · Side "+item.optInt("side"):tile?"":"   "+item.optString("kind"))+
-                (item.optInt("cost")<0?"":"   Cost "+item.optInt("cost"));
-            if(!TextUtils.equals(meta.getText(),details))meta.setText(details);
-            quantity();
-            plus.setEnabled(editable);plus.setAlpha(editable?1f:.45f);
-            minus.setContentDescription("Remove "+title);plus.setContentDescription("Add "+title);
-            art.setVisibility(enabled("showArtwork",true)&&!item.optString("art").isEmpty()?VISIBLE:GONE);
-            load(art,item.optString("art"),false);
+            card=item;
+            boolean artwork=enabled("showArtwork",true);
+            String title=item.optString("name"),number=item.optString("id");
+            String key=phone.editor()&&side()?item.optString("sideArt",item.optString("art")):item.optString("art");
+            boolean describe=!tile||!artwork||key.isEmpty();
+            if(describe){
+                labels();
+                name.setText(title);
+                meta.setText(number+" · "+item.optString("kind")+(item.optInt("cost")<0?"":" · Cost "+item.optInt("cost")));
+            }
+            if(name!=null){
+                name.setVisibility(describe?VISIBLE:GONE);
+                meta.setVisibility(describe?VISIBLE:GONE);
+            }
+            setContentDescription(title+", "+number);
+            art.setVisibility(artwork?VISIBLE:GONE);
+            if(artwork)load(art,key,tile?Math.max(columnWidth,dp(104)):dp(72),cardBack);
+            boolean buttons=phone.editor()&&editable&&card.optBoolean("playable");
+            if(buttons){
+                controls();
+                minus.setContentDescription("Remove "+title);
+                quantity();
+            }else if(step!=null){
+                step.setVisibility(GONE);add.setVisibility(GONE);
+            }
+            if(info!=null)info.setVisibility(describe||buttons?VISIBLE:GONE);
         }
         void quantity(){
-            int q=card.optInt("qty");
+            if(step==null||!phone.editor()||!editable||!card.optBoolean("playable"))return;
+            boolean side=side();
+            int q=card.optInt(side?"side":"qty");
+            step.setVisibility(q>0?VISIBLE:GONE);
+            add.setVisibility(q==0?VISIBLE:GONE);
+            boolean canAdd=q<card.optInt(side?"side_limit":"limit");
             String value=Integer.toString(q);
             if(!TextUtils.equals(qty.getText(),value))qty.setText(value);
-            minus.setEnabled(editable&&q>0);minus.setAlpha(editable&&q>0?1f:.45f);
+            plus.setEnabled(canAdd);plus.setAlpha(canAdd?1f:.38f);
+            add.setEnabled(canAdd);add.setAlpha(canAdd?1f:.38f);
+            boolean outside=!side&&q==0&&phone.browser.offColor(card.optJSONArray("colors"));
+            add.setText(!canAdd?"Limit":outside?"Off-color":"+  Add");
+            add.setTextColor(outside?GOLD:MINT);
+            add.setContentDescription("Add "+card.optString("name")+(outside?", off-color":side?" to side":" to deck"));
+            plus.setContentDescription((canAdd?"Add ":"Max copies of ")+card.optString("name"));
         }
     }
     final BaseAdapter adapter=new BaseAdapter(){
         public int getViewTypeCount(){return 2;}
         public int getItemViewType(int i){return grid?0:1;}
-        public int getCount(){return cards.length();}
-        public JSONObject getItem(int i){return cards.optJSONObject(i);}
+        public int getCount(){return phone==null?0:phone.browser.size();}
+        public JSONObject getItem(int i){return phone.browser.item(i);}
         public long getItemId(int i){return i;}
         public View getView(int i,View old,ViewGroup parent){
-            Row r=old==null?new Row():(Row)old;r.bind(getItem(i));return r;
+            Row r=old==null?new Row(grid,false):(Row)old;r.bind(getItem(i),list.getColumnWidth());return r;
         }
     };
     protected void onResume(){super.onResume();SyncTools.resume(this);updates.resume(this);}
     protected void onPause(){updates.pause(this);super.onPause();}
     protected void onStop(){SyncTools.background(this);super.onStop();}
-    protected void onDestroy(){updates.detach(this);search.removeCallbacks(filter);SyncTools.close(this);images.shutdownNow();super.onDestroy();}
+    protected void onDestroy(){tools.closePanel();updates.detach(this);search.removeCallbacks(filter);SyncTools.close(this);images.shutdownNow();super.onDestroy();}
 }

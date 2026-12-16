@@ -100,6 +100,7 @@ struct Layout {
     columns: usize,
     pitch: f32,
     viewport: f32,
+    pool_height: f32,
 }
 
 impl Layout {
@@ -108,6 +109,7 @@ impl Layout {
             columns: a.get_card_columns().max(1) as usize,
             pitch: a.get_pitch().max(1.),
             viewport: a.get_card_viewport().max(1.),
+            pool_height: a.get_card_area().max(60.),
         }
     }
     fn max_scroll(self, count: usize) -> f32 {
@@ -119,8 +121,18 @@ impl Layout {
         }
     }
     fn capacity(self, count: usize) -> usize {
-        // Two partially visible rows plus one spare on either side.
-        (((self.viewport / self.pitch).ceil() as usize + 3) * self.columns).min(count)
+        // Keep enough tiles for the closed drawer plus partial and spare rows.
+        (((self.pool_height / self.pitch).ceil() as usize + 3) * self.columns).min(count)
+    }
+    fn position(self, a: &App, count: usize, distance: f32) -> i32 {
+        let limit = self.max_scroll(count);
+        let distance = distance.clamp(0., limit);
+        let steps = limit / (self.page_rows() as f32 * self.pitch);
+        a.set_pages(steps.ceil() as i32 + 1);
+        if a.get_scroll_y() != -distance {
+            a.set_scroll_y(-distance);
+        }
+        (distance / self.pitch).floor() as i32
     }
     fn page_rows(self) -> usize {
         ((self.viewport / self.pitch).floor() as usize).max(1)
@@ -145,15 +157,11 @@ impl State {
         a.set_preview_slot(-1);
         let layout = Layout::read(a);
         let mut grid = self.grid.borrow_mut();
-        let distance = distance.clamp(0., layout.max_scroll(grid.results.len()));
-        let steps =
-            layout.max_scroll(grid.results.len()) / (layout.page_rows() as f32 * layout.pitch);
-        a.set_pages(steps.ceil() as i32 + 1);
-        a.set_scroll_y(-distance);
+        let top = layout.position(a, grid.results.len(), distance);
         grid.window = 0..0;
         grid.layout = layout;
         drop(grid);
-        self.move_grid(a, (distance / layout.pitch).floor() as i32);
+        self.move_grid(a, top);
     }
 
     pub(super) fn move_grid(&self, a: &App, top: i32) {
@@ -163,8 +171,18 @@ impl State {
         let mut grid = self.grid.borrow_mut();
         let layout = Layout::read(a);
         let cols = layout.columns;
-        if grid.layout != layout {
-            // A resize, side panel, filter drawer or grid/list change may alter both axes.
+        let top = if grid.layout == layout {
+            top
+        } else if grid.layout.columns == cols
+            && grid.layout.pitch == layout.pitch
+            && grid.layout.pool_height == layout.pool_height
+        {
+            // Only the drawer moved. Keep the current tiles and in-flight art.
+            // Near the bottom, clamp scroll as the last rows come into view.
+            grid.layout = layout;
+            layout.position(a, grid.results.len(), -a.get_scroll_y())
+        } else {
+            // A resize, side panel or grid/list change may alter both axes.
             // Anchor the first visible card instead of reusing the old pixel offset.
             let first = a.get_top_row().max(0) as usize * grid.layout.columns;
             let offset = if cols == grid.layout.columns && layout.pitch == grid.layout.pitch {
@@ -175,7 +193,7 @@ impl State {
             drop(grid);
             self.scroll_to(a, offset);
             return;
-        }
+        };
         if top < 0 {
             return;
         }
@@ -190,6 +208,9 @@ impl State {
         let capacity = layout.capacity(grid.results.len());
         let start = top.saturating_sub(1) * cols;
         let end = (start + capacity).min(grid.results.len());
+        if grid.window == (start..end) && (start < end || a.get_cards().row_count() == 0) {
+            return;
+        }
         let old = grid.replace_window(start..end);
         let cards = if old.is_empty() {
             let model = items(vec![Tile::default(); capacity]);
@@ -384,6 +405,26 @@ mod tests {
     }
 
     #[test]
+    fn drawer_keeps_tile_slots_stable_while_changing_scroll_limits() {
+        for (columns, pitch) in [(1, 83.), (3, 210.)] {
+            let closed = Layout {
+                columns,
+                pitch,
+                viewport: 640.,
+                pool_height: 640.,
+            };
+            for shift in [8., 70., 132., 212.] {
+                let partial = Layout {
+                    viewport: closed.viewport - shift,
+                    ..closed
+                };
+                assert_eq!(partial.capacity(1300), closed.capacity(1300));
+                assert_eq!(partial.max_scroll(1300), closed.max_scroll(1300) + shift);
+            }
+        }
+    }
+
+    #[test]
     fn viewport_pool_covers_partial_rows_and_last_card() {
         for (columns, pitch, viewport) in [
             (1, 83., 627.),
@@ -395,6 +436,7 @@ mod tests {
                 columns,
                 pitch,
                 viewport,
+                pool_height: viewport,
             };
             assert_eq!(layout.max_scroll(0), 0.);
             for len in [1, 20, 35, 70, 1299, 1300] {

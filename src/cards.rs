@@ -80,10 +80,7 @@ fn choices<'a>(values: impl Iterator<Item = &'a str>, filter: &str) -> ModelRc<O
     )
 }
 
-fn caption(filter: &str, fallback: &str) -> slint::SharedString {
-    if filter.is_empty() {
-        return fallback.into();
-    }
+fn caption(filter: &str) -> slint::SharedString {
     let mut parts = filter.split(',');
     let first = parts.next().unwrap_or_default();
     match parts.count() {
@@ -194,8 +191,8 @@ impl State {
         let [set, rarity, level, cost, ap, hp, traits] = &self.filters;
         a.set_card_sets(choices(options.sets.iter().map(String::as_str), set));
         a.set_card_rarities(choices(options.rarities.iter().map(String::as_str), rarity));
-        a.set_card_set_caption(caption(set, "Any"));
-        a.set_card_rarity_caption(caption(rarity, "Rarity"));
+        a.set_card_set_caption(caption(set));
+        a.set_card_rarity_caption(caption(rarity));
         if a.get_card_trait().as_str() != traits {
             a.set_card_trait(traits.as_str().into());
         }
@@ -212,7 +209,7 @@ impl State {
         ]));
     }
 
-    pub(super) fn pick_stat(&mut self, a: &App, field: i32, anchor: i32, to: i32) {
+    pub(super) fn pick_stat(&mut self, a: &App, field: i32, anchor: i32, to: i32, dragged: bool) {
         let Some(strip) = a.get_card_strips().row_data(field as usize) else {
             return;
         };
@@ -222,7 +219,8 @@ impl State {
             return;
         }
         let filter = &mut self.filters[field as usize + 2];
-        if first == last {
+        // A drag back to its anchor replaces the range with just that number.
+        if first == last && !dragged {
             toggle(filter, &strip.cells.row_data(first).unwrap().label);
         } else {
             *filter = (first..=last)
@@ -236,7 +234,7 @@ impl State {
     pub(super) fn card_action(&mut self, a: &App, command: &str, i: usize) {
         match command {
             "filters" => {
-                a.set_show_filters(!a.get_show_filters());
+                a.invoke_toggle_filters();
                 self.card_controls(a, &rules::colors(self.deck(), &self.catalog));
                 self.move_grid(a, -1);
                 return;
@@ -295,7 +293,9 @@ mod tests {
             toggle(&mut selected, value);
         }
         assert_eq!(selected, "ST01,ST03");
-        assert_eq!(caption(&selected, "Any"), "ST01 +1");
+        assert_eq!(caption(""), "");
+        assert_eq!(caption("ST01"), "ST01");
+        assert_eq!(caption(&selected), "ST01 +1");
         assert_eq!(
             choices(["ST01", "ST02", "ST03"].into_iter(), &selected)
                 .row_data(1)

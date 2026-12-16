@@ -129,7 +129,7 @@ pub(super) fn request(cat: &Catalog, deck: &Deck, arg: &str, n: i32) -> Result<S
             let compact = lists::text(deck, cat, n, true);
             let grid = qr(&compact);
             if arg == "qr" {
-                return Ok(json!({"grid":grid?}).to_string());
+                return Ok(json!({"grid":grid?,"text":compact}).to_string());
             }
             let mut poster =
                 serde_json::to_value(poster_data::layout(deck, cat, n)?).map_err(err)?;

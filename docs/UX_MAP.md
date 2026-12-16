@@ -6,18 +6,18 @@ Use this map to check common tasks against the [Windows guide](../README.md#usin
 
 | Task | Windows | Android |
 | --- | --- | --- |
-| Find or create a deck | Decks, then an open deck tab | Decks, then Editor |
-| Add cards | Search beside the deck | Cards |
-| Review the list | Deck panel | Editor |
-| Try an opening hand | Test | Practice |
+| Find or create a deck | Decks, then an open deck tab | Decks, then open a deck |
+| Add cards | Search beside the deck | Add cards in the editor |
+| Review the list | Deck panel | Deck in the editor |
+| Try an opening hand | Test | More → Test |
 | Pair or transfer | Sync | Sync |
 | Update the app or catalog | Settings | Settings |
 
 ## Screens
 
-### Welcome tour (Windows)
+### Welcome tour
 
-An empty library opens the tour once on first launch. Replay it from **Settings → General → Welcome tour → Show again**. The six steps introduce Lock On, the offline card library, deck building, card search, device sync and theme selection. Closing **Card database** returns to the library step. The example counter only affects the practice deck. Theme choices apply immediately.
+An empty library opens the tour once on first launch. Replay it from **Settings → General → Welcome tour → Show again**. The six steps introduce Lock On, the offline card library, deck building, card search, device sync and theme selection. Closing **Card database** returns to the library step. The example counter only affects the practice deck. Windows applies theme choices immediately. On Android, Start building applies the chosen theme.
 
 The footer stays in place. Use **Back**, **Next**, the step markers or the left and right arrow keys to move. **Skip tour**, Escape and **Start building** return to Decks. Reduced Motion keeps the same controls without the slide.
 
@@ -30,7 +30,7 @@ Open a deck to work on it. Switch tabs to return to a different deck without reo
 ### Deck editor (level 2)
 
 - **Build the list.** Search the catalog by name, card number or effect. Pick the main deck or side deck before adding cards. In the grid, quantity controls sit directly below the artwork. Use list view or open the card for its name.
-- **Choose a printing.** Selecting alternate art updates the preview and keeps card details open. Windows can remember a printing for the next copy you add to the selected section. On Android, use **Printing** for a section with copies. Set the deck cover from card details.
+- **Choose a printing.** Selecting alternate art updates the preview and keeps card details open. Windows can remember a printing for the next copy you add to the selected section. Android lets you pick an artwork for Main, Side or Both before or after adding a card. Set the deck cover from card details.
 - **Check the list.** Review the main deck count, legality and level and cost curves. The side deck stays separate from the main count.
 - **Practice.** Draw five cards, optionally put the hand on the bottom of the deck and draw five more. Keep the hand to set six shields. Reveal or hide them and practice draws without editing the deck.
 - **Track changes.** Record match results and compare saved versions. Restoring an earlier card list keeps current deck details and match records.
@@ -51,7 +51,7 @@ Search, sort and filter the catalog. Open a card for its artwork, printings, sta
 3. Choose the [transfer method](ARCHITECTURE.md#local-network) for the task. **Merge** exchanges revisions. **Send decks** creates separate copies with notes and tags, leaving folders and match history behind. **Mirror** replaces the receiving library. Back up both devices first.
 
 ### Settings (top level, beside Sync)
-Windows uses a sidebar for General, Appearance, Deck editor and Data & updates. Android groups the controls in a scrolling settings view.
+Windows uses a sidebar for General, Appearance, Deck editor and Data & updates. Android uses General, Theme, Editor and Data tabs on phones and a sidebar in wide windows.
 
 - **General** includes the launch screen and device name. Windows also offers the welcome tour.
 - **Appearance** controls the theme and animations.

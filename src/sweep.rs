@@ -100,6 +100,71 @@ pub(super) fn install(a: &App, state: Rc<RefCell<State>>, tick: &Timer, dir: Pat
     );
 }
 
+// Drive the same hit regions as the mouse, including the spaces between numbers.
+fn check_filter_controls(a: &App, capture: impl Fn(&str)) {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let pane = a.get_card_width();
+    let stacked = a.get_stacked_stats();
+    let left = 24. + 12.;
+    let inner = pane - 24.;
+    let top = a.get_filters_top() + 12.;
+    let y = top + 16.;
+    let row = if stacked { inner } else { (inner - 20.) / 2. };
+    let slots = || a.get_card_strips().row_data(0).unwrap().cells;
+    let x = |i: usize| left + 46. + (i as f32 + 0.5) * (row - 44.) / slots().row_count() as f32;
+    let chosen = || {
+        slots()
+            .iter()
+            .enumerate()
+            .filter(|(_, cell)| !cell.action.is_empty())
+            .map(|(i, _)| i)
+            .collect::<Vec<_>>()
+    };
+    let window = a.window();
+    if slots().row_count() >= 8 {
+        let button = PointerEventButton::Left;
+        let position = slint::LogicalPosition::new(x(4), y);
+        pointer(a, x(4), y, false);
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        pointer(a, x(7), y, false);
+        assert_eq!(chosen(), [4, 5, 6, 7], "drag picked adjacent levels");
+        capture("filters-range");
+        pointer(a, x(4), y, false);
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        assert_eq!(chosen(), [4], "returning to the first level should keep it");
+        pointer(a, x(4), y, true);
+        assert!(chosen().is_empty());
+        let last = slots().row_count() - 1;
+        pointer(a, x(0), y, true);
+        pointer(a, x(last), y, true);
+        assert_eq!(chosen(), [0, last]);
+        pointer(a, x(0), y, true);
+        pointer(a, x(last), y, true);
+    }
+    let value_y = a.get_filters_top() + a.get_filters_height() - 32.;
+    let choice_step = a.get_choice_step();
+    for (index, name) in [(3, "filters-sets"), (4, "filters-rarities")] {
+        let menu_x = left + 44. + if index == 3 { 0. } else { choice_step };
+        pointer(a, menu_x, value_y, true);
+        assert_eq!(a.get_card_menu(), index);
+        capture(name);
+        a.invoke_dismiss();
+        let action = if index == 3 {
+            "card-set"
+        } else {
+            "card-rarity"
+        };
+        a.invoke_act(action.into(), 0);
+        assert!(a.get_filtered());
+    }
+    capture("filters-choices");
+    let query = a.get_query();
+    pointer(a, left + inner - 32., value_y, true);
+    assert!(!a.get_filtered() && !a.get_only() && a.get_query() == query);
+    assert!(a.get_card_set_caption().is_empty() && a.get_card_rarity_caption().is_empty());
+    a.invoke_act("deck-colors".into(), 0);
+}
+
 // Exercise the live tab targets, including a replacement at the same index.
 // Capture just the controls so encoding a frame doesn't consume the next cue.
 pub(super) fn tab_review(app: &App, timer: &Timer, dir: PathBuf) {
@@ -107,6 +172,7 @@ pub(super) fn tab_review(app: &App, timer: &Timer, dir: PathBuf) {
     let weak = app.as_weak();
     let mut step = 0;
     let mut since = Instant::now();
+    let mut drawer_cards = None;
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(24), move || {
         let a = weak.unwrap();
         let window = a.window();
@@ -122,12 +188,14 @@ pub(super) fn tab_review(app: &App, timer: &Timer, dir: PathBuf) {
         };
         let capture = |name: &str| {
             let frame = window.take_snapshot().unwrap();
-            let h = (if name.starts_with("filters-") { 270. } else { 94. } * scale) as u32;
+            let h = (if matches!(name, "filters-sets" | "filters-rarities") { 680. }
+                else if name.starts_with("filters-") { 530. } else { 94. } * scale) as u32;
+            let h = h.min(frame.height());
             image::save_buffer(dir.join(format!("tabs-{name}.png")),
                 &frame.as_bytes()[..(frame.width()*h*4) as usize],frame.width(),h,image::ColorType::Rgba8).unwrap();
         };
         let filters = || pointer(&a, a.get_filter_pos()+24., a.get_search_top()+20., true);
-        let delay = if matches!(step, 1 | 3 | 6 | 8 | 10 | 17 | 20) {40} else {300};
+        let delay = if matches!(step, 1 | 3 | 6 | 8 | 10 | 17 | 20 | 24 | 27) {40} else {300};
         if since.elapsed() < Duration::from_millis(delay) { return; }
         match step {
             0 => {a.set_reduce_motion(false); open(0);}
@@ -214,11 +282,14 @@ pub(super) fn tab_review(app: &App, timer: &Timer, dir: PathBuf) {
             16 => {
                 assert!(a.get_only() && !a.get_filtered() && !a.get_show_filters());
                 capture("filters-default");
+                drawer_cards = Some(a.get_cards());
                 filters();
             }
             17 => capture("filters-opening"),
             18 => {
                 assert!(a.get_show_filters() && !a.get_filtered());
+                assert_eq!(a.get_drawer_progress(), 1.);
+                assert_eq!(drawer_cards.as_ref(), Some(&a.get_cards()), "drawer rebuilt the grid");
                 capture("filters-open");
                 a.invoke_act("types".into(),1);
             }
@@ -230,6 +301,7 @@ pub(super) fn tab_review(app: &App, timer: &Timer, dir: PathBuf) {
             20 => capture("filters-closing"),
             21 => {
                 assert!(!a.get_show_filters() && a.get_filtered());
+                assert_eq!(a.get_drawer_progress(), 0.);
                 capture("filters-closed");
                 a.set_reduce_motion(true);
                 a.invoke_act("types".into(),1);
@@ -238,7 +310,49 @@ pub(super) fn tab_review(app: &App, timer: &Timer, dir: PathBuf) {
             22 => {
                 assert!(a.get_only() && !a.get_filtered() && a.get_show_filters());
                 capture("filters-reduced");
-                fs::write(dir.join("tab-checks.txt"),"Open, select, close, middle-click, last tab, reveal, rapid switches, per-deck search, reselection, cycling, additional filters and Reduced Motion passed.").unwrap();
+                check_filter_controls(&a, &capture);
+                assert_eq!(a.get_drawer_progress(), 1.);
+                a.invoke_dismiss();
+                assert_eq!(a.get_drawer_progress(), 0.);
+                a.set_reduce_motion(false);
+                a.set_editor_width(width - 546.);
+                a.set_card_list(true);
+                a.set_query("".into());
+                a.invoke_refresh();
+            }
+            23 => {
+                drawer_cards = Some(a.get_cards());
+                filters();
+            }
+            24 => {
+                let before = a.get_drawer_progress();
+                a.invoke_dismiss();
+                assert!((a.get_drawer_progress() - before).abs() < 0.001, "drawer jumped on reversal");
+            }
+            25 => {
+                assert_eq!(a.get_drawer_progress(), 0.);
+                filters();
+            }
+            26 => {
+                assert_eq!(a.get_drawer_progress(), 1.);
+                assert_eq!(drawer_cards.as_ref(), Some(&a.get_cards()), "drawer rebuilt the list");
+                capture("filters-stacked");
+                a.invoke_turn(a.get_pages());
+                drawer_cards = Some(a.get_cards());
+                filters();
+            }
+            27 => capture("filters-end"),
+            28 => {
+                assert_eq!(a.get_drawer_progress(), 0.);
+                assert_eq!(drawer_cards.as_ref(), Some(&a.get_cards()));
+                let bottom = (a.get_matches() as f32 * a.get_pitch() + 52. - a.get_card_viewport()).max(0.);
+                assert!((a.get_scroll_y() + bottom).abs() < 1., "end of list shifted");
+                filters();
+                open(3);
+                assert_eq!(a.get_drawer_progress(), 0.);
+                open(0);
+                assert_eq!(a.get_drawer_progress(), 1.);
+                fs::write(dir.join("tab-checks.txt"),"Open, select, close, middle-click, last tab, reveal, rapid switches, per-deck search, reselection, cycling, drawer reversal, tab restoration, grid and list reuse, end scroll, additional filters, range dragging, menus, clearing and Reduced Motion passed.").unwrap();
                 slint::quit_event_loop().unwrap();
             }
             _ => unreachable!()
@@ -814,6 +928,324 @@ pub(super) fn frames(app: &App, timer: &Timer, dir: PathBuf) {
     );
 }
 
+// Exercise the real Settings controls against the isolated review profile. Only
+// replace the native Save As destination, never the handlers that write the files.
+pub(super) fn settings_review(
+    app: &App,
+    state: Rc<RefCell<State>>,
+    timer: &Timer,
+    dir: PathBuf,
+    online: bool,
+) {
+    use slint::platform::{Key, WindowEvent};
+    let weak = app.as_weak();
+    let mut step = 0;
+    let mut scale = 1.;
+    state.borrow_mut().panels.review_exports = Some(dir.clone());
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(235),
+        move || {
+            let a = weak.unwrap();
+            let window = a.window();
+            let size = window.size().to_logical(window.scale_factor());
+            let rail = if size.width >= 840. { 218. } else { 0. };
+            let center = (size.width + rail) / 2.;
+            let right = center + 364_f32.min((size.width - rail) / 2. - 32.) - 18.;
+            let click = |x, y| pointer(&a, x, y, true);
+            let row = |y| click(right - 70., y);
+            let section = |i| click(84., 132. + i as f32 * 44.);
+            let segment = |i: i32, y| click(right - 257. + i as f32 * 101., y);
+            let press = |key: Key| {
+                let text: slint::SharedString = key.into();
+                window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+                window.dispatch_event(WindowEvent::KeyReleased { text });
+            };
+            let capture = |name: &str| {
+                let frame = window.take_snapshot().unwrap();
+                image::save_buffer(
+                    dir.join(format!("settings-{name}.png")),
+                    frame.as_bytes(),
+                    frame.width(),
+                    frame.height(),
+                    image::ColorType::Rgba8,
+                )
+                .unwrap();
+            };
+            let scroll = |delta_y| {
+                window.dispatch_event(WindowEvent::PointerScrolled {
+                    position: slint::LogicalPosition::new(center, 350.),
+                    delta_x: 0.,
+                    delta_y,
+                })
+            };
+            eprintln!("Settings step {step}");
+            assert!(a.get_error().is_empty(), "{}", a.get_error());
+            match step {
+                0 => {
+                    scale = window.scale_factor();
+                    a.invoke_open_deck("prototype-0".into());
+                    a.invoke_act("editor-width".into(), 420);
+                    a.set_editor_width(420.);
+                    a.invoke_act("settings".into(), 0);
+                }
+                1 => {
+                    capture("general");
+                    for i in [2, 1, 0] {
+                        segment(i, 150.);
+                        assert_eq!(a.get_start_choice(), i);
+                    }
+                    row(210.);
+                    assert_eq!(a.get_settings_menu(), 1);
+                }
+                2 => {
+                    capture("sort");
+                    a.invoke_dismiss();
+                    assert_eq!((a.get_settings_menu(), a.get_screen()), (0, 3));
+                }
+                3 => row(210.),
+                4 => {
+                    press(Key::DownArrow);
+                    press(Key::Return);
+                    assert_eq!(a.get_default_sort(), 6);
+                    assert_eq!(a.get_settings_menu(), 0);
+                }
+                5..=18 if step % 2 == 1 => row(210.),
+                6..=18 => {
+                    let i = (step - 6) / 2;
+                    row(262. + i as f32 * 40.);
+                    assert_eq!(a.get_default_sort(), [0, 6, 1, 2, 4, 5, 3][i]);
+                }
+                19 => {
+                    row(406.);
+                    assert_eq!(a.get_dialog(), 32);
+                }
+                20 => {
+                    a.set_first("  ".into());
+                    press(Key::Return);
+                    assert_eq!(a.get_dialog(), 32);
+                    assert!(!a.get_error().is_empty());
+                    a.invoke_dismiss_toast();
+                    a.set_first("Review PC".into());
+                    click(size.width / 2. + 150., size.height / 2. + 62.);
+                    assert_eq!(a.get_device_name(), "Review PC");
+                    assert_eq!(a.get_dialog(), 0);
+                }
+                21 => {
+                    row(466.);
+                    assert!(!a.get_sync_shown());
+                }
+                22 => {
+                    row(526.);
+                    assert_eq!(a.get_screen(), 4);
+                }
+                23 => a.invoke_act("settings".into(), 0),
+                24 => {
+                    row(466.);
+                    assert!(a.get_sync_shown());
+                    section(1);
+                }
+                25 => {
+                    assert_eq!(a.get_settings_section(), 1);
+                    segment(1, 150.);
+                    assert!(a.global::<Palette>().get_light());
+                }
+                26 => {
+                    capture("sky");
+                    segment(2, 150.);
+                    assert!(!a.global::<Palette>().get_light());
+                    if a.get_system_colors() {
+                        row(210.);
+                    }
+                    assert!(!a.get_system_colors());
+                }
+                27 => {
+                    for i in 0..7 {
+                        click(center + (right - center - 24.) * (i as f32 / 3. - 1.), 298.);
+                        assert_eq!(a.get_swatch(), i);
+                    }
+                    a.set_theme_hex("bad".into());
+                    row(354.);
+                    assert_eq!(a.get_swatch(), 6);
+                    assert!(!a.get_error().is_empty());
+                    a.invoke_dismiss_toast();
+                    a.set_theme_hex("#3271aa".into());
+                    row(354.);
+                    assert_eq!(a.get_swatch(), -1);
+                }
+                28 => {
+                    capture("color");
+                    row(410.);
+                    assert_eq!(a.get_settings_menu(), 2);
+                }
+                29 => {
+                    press(Key::UpArrow);
+                    press(Key::Return);
+                    assert_eq!(a.get_color_style(), 3);
+                    let black = a.get_pure_black();
+                    row(470.);
+                    assert_ne!(black, a.get_pure_black());
+                    row(470.);
+                    row(210.);
+                    assert!(a.get_system_colors());
+                }
+                30 => {
+                    // The custom color row is also available without a Windows accent.
+                    if !a.get_usable_accent() {
+                        scroll(-5000.);
+                    }
+                }
+                31 => {
+                    let y = if a.get_usable_accent() {
+                        526.
+                    } else {
+                        666_f32.min(size.height - 118.)
+                    };
+                    let art = a.get_show_artwork();
+                    row(y + 60.);
+                    assert_ne!(a.get_show_artwork(), art);
+                    row(y + 60.);
+                    for i in [1, 2, 0] {
+                        segment(i, y);
+                        assert_eq!(a.get_motion(), i);
+                        if i != 0 {
+                            assert_eq!(a.get_reduce_motion(), i == 1);
+                        }
+                    }
+                    scroll(5000.);
+                }
+                32 => {
+                    if a.get_usable_accent() {
+                        click(right - 42., 466.);
+                        assert_eq!(a.get_interface_size(), 3);
+                    } else {
+                        a.invoke_act("pref-size".into(), 3);
+                    }
+                }
+                33 => {
+                    assert!((window.scale_factor() - scale * 1.25).abs() < 0.02);
+                    capture("large");
+                    if a.get_usable_accent() {
+                        click(right - 194., if rail == 0. { 526. } else { 466. });
+                        assert_eq!(
+                            a.get_interface_size(),
+                            1,
+                            "Default must remain reachable after zoom"
+                        );
+                    } else {
+                        a.invoke_act("pref-size".into(), 1);
+                    }
+                }
+                34 => {
+                    assert!((window.scale_factor() - scale).abs() < 0.02);
+                    section(2);
+                }
+                35 => {
+                    assert_eq!(a.get_settings_section(), 2);
+                    capture("editor");
+                    let grid = a.get_deck_grid();
+                    row(150.);
+                    assert_ne!(a.get_deck_grid(), grid);
+                    row(210.);
+                    assert!(!a.get_auto_colors());
+                    row(270.);
+                    assert_eq!(a.get_editor_width(), 0.);
+                    if a.get_rule_names().row_count() > 1 {
+                        row(330.);
+                        assert_eq!(a.get_settings_menu(), 3);
+                    }
+                }
+                36 => {
+                    if a.get_settings_menu() == 3 {
+                        press(Key::DownArrow);
+                        press(Key::Return);
+                        assert_eq!(a.get_rule_index(), 1);
+                    }
+                    capture("reset-width");
+                    a.invoke_open_deck("prototype-0".into());
+                    assert!(!a.get_only());
+                    a.invoke_act("settings".into(), 0);
+                }
+                37 => {
+                    row(210.);
+                    assert!(a.get_auto_colors());
+                    section(3);
+                }
+                38 => {
+                    assert_eq!(a.get_settings_section(), 3);
+                    capture("updates");
+                    row(212.);
+                    assert!(!a.get_daily_updates());
+                    row(272.);
+                    assert!(a.get_automatic_updates() && a.get_daily_updates());
+                    row(212.);
+                    assert!(!a.get_daily_updates() && !a.get_automatic_updates());
+                    row(212.);
+                    row(468.);
+                    assert!(!a.get_weekly_checks());
+                    row(468.);
+                    row(408.);
+                    assert_eq!(a.get_dialog(), 21);
+                }
+                39 => {
+                    click(size.width / 2., size.height / 2. + 77.);
+                    assert!(a.get_catalog_others());
+                }
+                40 => {
+                    capture("sources");
+                    a.set_first(" ".into());
+                    click(size.width / 2. - 170., size.height / 2. + 118.);
+                    assert!(!a.get_error().is_empty());
+                    a.invoke_dismiss_toast();
+                    a.invoke_dismiss();
+                }
+                41 => scroll(-5000.),
+                42 => {
+                    capture("backups");
+                    row(size.height - 58.);
+                    assert_eq!(a.get_dialog(), 52);
+                    a.invoke_dismiss();
+                }
+                43 => {
+                    row(size.height - 160.);
+                    assert!(dir.join("private-archive.json").is_file());
+                    row(size.height - 286.);
+                    assert!(dir.join("backup.json").is_file());
+                    row(size.height - 234.);
+                    assert_eq!(a.get_dialog(), 18);
+                    a.invoke_dismiss();
+                    scroll(5000.);
+                }
+                44 if online => {
+                    row(150.);
+                    assert!(a.get_update_busy());
+                }
+                45 if online => {
+                    let mut s = state.borrow_mut();
+                    let State { updates, db, .. } = &mut *s;
+                    updates.poll(db, &a).unwrap();
+                    if a.get_update_busy() {
+                        return;
+                    }
+                    capture("checked");
+                    eprintln!("Update response {}", a.get_update_status());
+                }
+                44 | 45 => (),
+                _ => {
+                    assert!(a.get_error().is_empty());
+                    fs::write(
+                        dir.join("settings-checks.txt"),
+                        "Settings interactions passed",
+                    )
+                    .unwrap();
+                    slint::quit_event_loop().unwrap();
+                }
+            }
+            step += 1;
+        },
+    );
+}
+
 // Replay from Settings with real controls after the first-run walkthrough.
 pub(super) fn check_tour(a: &App, step: usize, click: impl Fn(f32, f32)) {
     use slint::platform::{Key, WindowEvent};
@@ -829,7 +1261,7 @@ pub(super) fn check_tour(a: &App, step: usize, click: impl Fn(f32, f32)) {
     match step {
         0 => {
             assert_eq!(a.get_screen(), 3);
-            click(x + 109. + 364_f32.min(x - 141.) - 67., 310.);
+            click(x + 109. + 364_f32.min(x - 141.) - 90., 270.);
         }
         1 => {
             stop(0);

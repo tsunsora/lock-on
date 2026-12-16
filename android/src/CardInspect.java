@@ -49,12 +49,7 @@ final class CardInspect extends FrameLayout {
         column.addView(caption,a.F,a.dp(56));
         column.setPadding(0,a.dp(12),0,a.dp(12));
         stage.addView(column,a.F,a.F);
-        ImageButton close=new ImageButton(a);
-        close.setContentDescription("Close");
-        close.setImageDrawable(a.icon("x",Color.WHITE));
-        close.setBackground(a.pill(0x94000000,24));
-        a.interactive(close,24);
-        close.setOnClickListener(v->dialog.dismiss());
+        ImageButton close=a.closeButton(dialog,true);
         FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(a.dp(48),a.dp(48),Gravity.TOP|Gravity.END);
         lp.topMargin=a.dp(12);lp.setMarginEnd(a.dp(12));stage.addView(close,lp);
         stage.setOnApplyWindowInsetsListener((v,insets)->{

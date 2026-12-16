@@ -1,10 +1,39 @@
 use crate::{
     Session,
     history::{self, History, Result},
-    model::{Catalog, Deck, Game},
+    model::{Card, Catalog, Deck, Entry, Game},
     rules, transfer,
 };
 use serde_json::{Value, json};
+
+pub fn artwork<'a>(card: &'a Card, entry: Option<&Entry>) -> Option<&'a str> {
+    entry
+        .and_then(|e| e.printing_id.as_ref())
+        .and_then(|p| card.variants.iter().find(|(id, _)| id == p))
+        .map(|v| v.1.as_str())
+        .or(card.art.as_deref())
+}
+
+pub fn cover_art<'a>(cat: &'a Catalog, d: &Deck) -> Option<&'a str> {
+    let cover = d
+        .cover_card
+        .as_ref()
+        .and_then(|key| cat.card(key))
+        .or_else(|| {
+            d.entries
+                .iter()
+                .filter(|e| e.section == "MAIN")
+                .filter_map(|e| cat.card(&e.card_number))
+                .max_by_key(|c| (c.kind == "UNIT", c.level))
+        });
+    cover.and_then(|c| {
+        let main = d
+            .entries
+            .iter()
+            .find(|e| e.card_number == c.card_number && e.section == "MAIN");
+        artwork(c, main)
+    })
+}
 
 // Match the desktop and Kotlin copy contract. A full merge or backup still
 // includes the user's folder and game history.
@@ -18,6 +47,26 @@ pub fn shared_copy(mut deck: Deck) -> Result<Deck> {
     Ok(deck)
 }
 
+pub fn shared_copies(library: &[(String, Deck)], input: &str) -> Result<String> {
+    let ids: Vec<String> = serde_json::from_str(input).map_err(|_| "Invalid selection")?;
+    if !(1..=50).contains(&ids.len()) {
+        return Err("Select 1 to 50 decks".into());
+    }
+    let mut requested = std::collections::HashSet::new();
+    let mut decks = Vec::with_capacity(ids.len());
+    for id in &ids {
+        if !requested.insert(id) {
+            return Err("Duplicate deck selection".into());
+        }
+        let (_, d) = library
+            .iter()
+            .find(|(key, _)| key == id)
+            .ok_or("Deck selection has changed")?;
+        decks.push(shared_copy(d.clone())?);
+    }
+    Ok(json!({"decks":decks}).to_string())
+}
+
 pub fn card_info(cat: &Catalog, d: &Deck, id: &str) -> Result<String> {
     let c = cat.card(id).ok_or("Card unavailable")?;
     let entry = |side| {
@@ -27,6 +76,7 @@ pub fn card_info(cat: &Catalog, d: &Deck, id: &str) -> Result<String> {
     };
     Ok(
         json!({"number":id,"main":entry(false),"side":entry(true),"variants":c.variants,
+        "labels":c.variants.iter().map(|(id,_)| cat.printing_labels.get(id)).collect::<Vec<_>>(),
         "text":c.display(),"kind":c.kind,"colors":c.colors,"ap":c.ap,"hp":c.hp,"level":c.level,"cost":c.cost,
         "traits":c.traits,"link":c.link,"set":c.set_code,"rarity":c.rarity,"playable":c.playable()})
         .to_string(),
@@ -74,21 +124,35 @@ pub fn edit(cat: &Catalog, d: &mut Deck, op: &str, arg: &str, n: i32) -> Result<
             }
         }
         "removeMatch" => d.matches.retain(|m| m.id != arg),
+        "addPrinting" => {
+            let v = object()?;
+            let id = v["id"].as_str().ok_or("Missing card")?;
+            let c = cat.card(id).ok_or("Unknown card")?;
+            let first = d.copies(id, c.section(n == 1)) == 0;
+            edit(cat, d, if n == 1 { "side" } else { "adjust" }, id, 1)?;
+            if first {
+                edit(cat, d, "printing", arg, n)?;
+            }
+        }
         "printing" => {
             let v = object()?;
             let c = cat
                 .card(v["id"].as_str().unwrap_or_default())
                 .ok_or("Unknown card")?;
-            let e = d
-                .entries
-                .iter_mut()
-                .find(|e| e.card_number == c.card_number && e.section == c.section(n == 1))
-                .ok_or("Add the card first")?;
             let printing = v["printing"].as_str().ok_or("Missing printing")?;
             if !printing.is_empty() && !c.variants.iter().any(|(p, _)| p == printing) {
                 return Err("Unknown printing".into());
             }
-            e.printing_id = (!printing.is_empty()).then(|| printing.to_owned());
+            let mut found = false;
+            for e in &mut d.entries {
+                if e.card_number == c.card_number && (n == 2 || e.section == c.section(n == 1)) {
+                    e.printing_id = (!printing.is_empty()).then(|| printing.to_owned());
+                    found = true;
+                }
+            }
+            if !found {
+                return Err("Add the card first".into());
+            }
         }
         "step" | "adjust" | "side" | "move" => {
             if !matches!(n, -1 | 1) {
@@ -146,26 +210,7 @@ impl Session {
             if let Some(folder) = &d.folder {
                 folders.insert(folder.clone());
             }
-            let cover = d
-                .cover_card
-                .as_ref()
-                .and_then(|key| cat.card(key))
-                .or_else(|| {
-                    d.entries
-                        .iter()
-                        .filter(|e| e.section == "MAIN")
-                        .filter_map(|e| cat.card(&e.card_number))
-                        .max_by_key(|c| (c.kind == "UNIT", c.level))
-                });
-            let art = cover.and_then(|c| {
-                d.entries
-                    .iter()
-                    .find(|e| e.card_number == c.card_number && e.section == "MAIN")
-                    .and_then(|e| e.printing_id.as_ref())
-                    .and_then(|p| c.variants.iter().find(|(id, _)| id == p))
-                    .map(|v| v.1.as_str())
-                    .or(c.art.as_deref())
-            });
+            let art = cover_art(cat, d);
             let names = d
                 .entries
                 .iter()
@@ -181,16 +226,31 @@ impl Session {
             let heads = self.history.heads(id);
             let analysis = rules::Analysis::new(cat, d);
             rows.push(json!({
-                "index":i, "name":d.name, "folder":d.folder, "tags":d.tags, "notes":d.notes,
+                "index":i, "id":id, "limit":cat.rules.main_deck_size, "name":d.name, "folder":d.folder, "tags":d.tags, "notes":d.notes,
                 "main":d.count("MAIN"), "side":d.count("CONSIDERING"), "score":rules::score(d.matches.iter()),
                 "conflict":heads.len()>1, "art":art, "games":d.matches.len(), "cards":names,
+                "wins":d.matches.iter().filter(|g| g.result=="WIN").count(),
                 "legal":analysis.legal(), "colors":analysis.colors.keys().collect::<Vec<_>>(),
                 "updated":heads.iter().map(|r|r.created_at).max().unwrap_or_default()
             }));
         }
-        json!({"rows":rows,"folders":folders,"undo":self.history.undo.is_some(),"draft":self.draft})
+        let mut result = json!({"rows":rows,"folders":folders,"undo":self.history.undo.is_some(),"draft":self.draft});
+        if self.draft {
+            let mut used = std::collections::HashSet::new();
+            let picks: Vec<_> = cat
+                .cards
+                .iter()
+                .filter(|c| c.kind == "UNIT" && c.art.is_some() && used.insert(c.colors.first()))
+                .filter_map(|c| c.art.as_deref())
+                .take(3)
+                .collect();
+            result["picks"] = json!(picks);
+        }
+        result
     }
-    pub fn mutate(&mut self, op: &str, arg: &str, n: i32) -> Result<()> {
+    // Quantity edits return the previous deck so the catalog can compare the
+    // actual colors and printing after an edit without cloning another snapshot.
+    pub fn mutate(&mut self, op: &str, arg: &str, n: i32) -> Result<Option<Deck>> {
         let cat = self.catalog.as_ref().ok_or("Missing catalog")?;
         let private = op == "load"
             && serde_json::from_str::<Value>(arg).is_ok_and(|v| v.get("revisions").is_some());
@@ -204,7 +264,8 @@ impl Session {
         };
         let (key, d) = &self.library[self.active];
         let mut focus = key.clone();
-        let quantity_edit = matches!(op, "step" | "adjust" | "move" | "side");
+        let quantity_edit = matches!(op, "step" | "adjust" | "move" | "side" | "addPrinting");
+        let mut edited = None;
         match op {
             "load" if private => {}
             "restore" => {
@@ -337,31 +398,58 @@ impl Session {
                     && (0..1_800_000).contains(&(history::now() - last.created_at))
                 {
                     let last = std::sync::Arc::make_mut(last);
-                    last.snapshot = next;
+                    last.snapshot = next.clone();
                     last.created_at = history::now();
                 } else {
                     h.commit(key, &next)?;
                 }
+                if quantity_edit {
+                    edited = Some(next);
+                }
             }
         }
-        let mut library = h.live();
-        let draft = library.is_empty();
-        if draft {
-            library.push(crate::named("My deck"));
-        }
-        let active = if op == "load" {
-            if n < 0 || n as usize >= library.len() {
-                return Err("Invalid saved library selection".into());
+        let validate = |library: &[(String, Deck)]| -> Result<Vec<u8>> {
+            // Release the backup buffer before allocating the journal.
+            transfer::encode(library, i64::MAX)?;
+            let encoded = serde_json::to_vec(&h).map_err(|_| "Unable to encode history")?;
+            if encoded.len() > 2 * transfer::MAX_BYTES {
+                return Err("Library history exceeds 64 MiB".into());
             }
-            n as usize
-        } else {
-            library.iter().position(|(k, _)| *k == focus).unwrap_or(0)
+            Ok(encoded)
         };
-        transfer::encode(&library, i64::MAX)?;
-        let encoded = serde_json::to_vec(&h).map_err(|_| "Unable to encode history")?;
-        if encoded.len() > 2 * transfer::MAX_BYTES {
-            return Err("Library history exceeds 64 MiB".into());
-        }
+        let (previous, encoded) = if let Some(next) = edited {
+            // A quantity edit cannot change deck order or any other deck. Keep
+            // the combined backup limit and roll back before publishing on failure.
+            let old = std::mem::replace(&mut self.library[self.active].1, next);
+            let encoded = match validate(&self.library) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    self.library[self.active].1 = old;
+                    return Err(error);
+                }
+            };
+            self.draft = false;
+            (Some(old), encoded)
+        } else {
+            let mut library = h.live();
+            let draft = library.is_empty();
+            if draft {
+                library.push(crate::named("My deck"));
+            }
+            let active = if op == "load" {
+                if n < 0 || n as usize >= library.len() {
+                    return Err("Invalid saved library selection".into());
+                }
+                n as usize
+            } else {
+                library.iter().position(|(k, _)| *k == focus).unwrap_or(0)
+            };
+            let encoded = validate(&library)?;
+            self.library = library;
+            self.active = active;
+            self.draft = draft;
+            (None, encoded)
+        };
         self.open_quantity_edit = if quantity_edit {
             h.revisions.last().map(|r| r.revision_id.clone())
         } else {
@@ -371,10 +459,7 @@ impl Session {
         // A profile load doesn't need a save and must not retain a second copy.
         self.pending_history = (op != "load").then_some(encoded);
         self.history = h;
-        self.library = library;
-        self.active = active;
-        self.draft = draft;
         self.practice = Default::default();
-        Ok(())
+        Ok(previous)
     }
 }

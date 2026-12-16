@@ -20,10 +20,20 @@ try {
     Copy-Item ../assets/gundam-card-back.webp "$run/res/drawable-nodpi/gundam_card_back.webp"
     Copy-Item ../assets/quicksand-bold.ttf,../licenses/Quicksand-OFL.txt,../licenses/Lucide-ISC.txt -Destination $assets
     # Build vector drawables from the same 24-unit stroke icons as the desktop.
-    foreach ($name in 'decks','cards','edit','sync','settings','plus','minus','x','grid','list') {
+    foreach ($name in (Get-ChildItem -LiteralPath ../assets -Filter *.svg -File | Sort-Object Name).BaseName) {
         $svg=[xml](Get-Content "../assets/$name.svg" -Raw)
-        $paths=foreach ($path in $svg.svg.g.path) {
-            '<path android:strokeColor="#ff000000" android:strokeWidth="1.9" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="{0}" />' -f $path.d
+        $group=$svg.svg.g
+        if ($svg.svg.viewBox -ne '0 0 24 24' -or $svg.svg.ChildNodes.Count -ne 1 -or
+            $group.fill -ne 'none' -or !$group.stroke -or !$group.'stroke-width' -or
+            !$group.'stroke-linecap' -or !$group.'stroke-linejoin' -or !$group.path) {
+            throw "Unsupported icon format in $name.svg. Expected a 24-unit stroked path group."
+        }
+        $paths=foreach ($path in $group.ChildNodes) {
+            if ($path.LocalName -ne 'path' -or !$path.d -or $path.Attributes.Count -ne 1) {
+                throw "Unsupported shape or per-path styling in $name.svg."
+            }
+            '<path android:strokeColor="{0}" android:strokeWidth="{1}" android:strokeLineCap="{2}" android:strokeLineJoin="{3}" android:pathData="{4}" />' -f `
+                $group.stroke,$group.'stroke-width',$group.'stroke-linecap',$group.'stroke-linejoin',$path.d
         }
         $vector='<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">' + ($paths -join '') + '</vector>'
         Set-Content -LiteralPath "$run/res/drawable/ui_$name.xml" -Value $vector -Encoding utf8
@@ -65,8 +75,9 @@ try {
     }
     & "$bt/aapt2.exe" link -I $jar -A $assets --manifest $manifest -o "$run/base.apk" "$run/resources.zip"
     javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$bt/core-lambda-stubs.jar;$jar" -d "$run/classes" @sources
-    $classes=(Get-ChildItem "$run/classes" -Recurse -Filter *.class).FullName
-    & "$bt/d8.bat" --lib $jar --min-api 26 --output "$run/dex" @classes
+    # Keep the D8 command below cmd.exe's limit even with many phone screen classes.
+    jar cf "$run/ui.jar" -C "$run/classes" .
+    & "$bt/d8.bat" --lib $jar --min-api 26 --output "$run/dex" "$run/ui.jar"
     jar uf "$run/base.apk" -C "$run/dex" classes.dex -C $run lib
     & "$bt/zipalign.exe" -f 4 "$run/base.apk" "$run/aligned.apk"
     $version=([xml](Get-Content AndroidManifest.xml -Raw)).manifest.versionName

@@ -5,6 +5,7 @@ import android.content.*;
 import android.net.Uri;
 import android.net.nsd.*;
 import android.os.Build;
+import android.view.*;
 import android.widget.*;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -29,13 +30,15 @@ final class SyncTools {
     private final ScheduledThreadPoolExecutor invitations = new ScheduledThreadPoolExecutor(3);
     private final Map<String,InvitationWatch> watching = new HashMap<>();
     private final Map<String,String> answered = new HashMap<>();
-    private AlertDialog discoveryDialog;
+    private Screen current;
+    private boolean sending;
     private String device;
     private boolean closed, foreground;
-    private final String phone = Build.MODEL + " · Lock On";
+    private volatile String phone;
 
     private SyncTools(MainActivity a) {
         this.a = a;
+        phone=name(a);
         invitations.setRemoveOnCancelPolicy(true);
         keys = new SyncKeys(a);
         nsd = (NsdManager)a.getSystemService(Context.NSD_SERVICE);
@@ -44,6 +47,7 @@ final class SyncTools {
         SyncTools s=owners.computeIfAbsent(a,SyncTools::new);
         s.foreground=true;
         if (s.device!=null && !s.device.isEmpty()) s.announce();
+        if(s.current!=null)s.current.start();
     }
     static void ready(MainActivity a) {
         if (a.isDestroyed() || a.isFinishing()) return;
@@ -51,6 +55,7 @@ final class SyncTools {
         a.query("syncId","",0,v -> {
             s.device = v.optString("deviceId");
             if (!s.device.isEmpty() && !s.closed) s.announce();
+            if(s.current!=null)s.current.start();
         });
     }
     static void background(MainActivity a) {
@@ -58,31 +63,50 @@ final class SyncTools {
         if (s==null) return;
         s.foreground=false;
         s.stopAnnouncing();
-        if (s.discoveryDialog!=null) {
-            s.discoveryDialog.dismiss();
-            s.stopDiscovery();
-        }
+        s.stopDiscovery();
     }
     static void close(MainActivity a) {
         SyncTools s = owners.remove(a);
         if (s == null) return;
         s.closed = true;
+        s.current=null;
         s.stopDiscovery();
         s.stopAnnouncing();
         s.invitations.shutdownNow();
         s.network.shutdownNow();
     }
-    static void menu(MainActivity a) {
-        resume(a);
-        SyncTools s = owners.get(a);
-        if (s.device == null || s.device.isEmpty()) {
-            a.query("syncId","",0,v -> {
-                s.device = v.optString("deviceId");
-                if (!s.device.isEmpty()) { s.announce(); s.home(); }
-                else a.show("Sync unavailable","Open your library first.");
-            });
-        } else s.home();
+    static String name(MainActivity a) {
+        return a.getPreferences(0).getString("deviceName",Build.MODEL+" · Lock On");
     }
+    static void rename(MainActivity a) {
+        EditText field=new EditText(a);
+        field.setText(name(a));field.setSingleLine();field.selectAll();
+        LinearLayout form=EditorPages.column(a);
+        form.setPadding(a.dp(20),0,a.dp(20),0);form.addView(field,-1,-2);
+        AlertDialog dialog=a.alert("Device name").setView(form)
+            .setPositiveButton("Save",null).setNegativeButton("Cancel",null).show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String value=field.getText().toString().trim();
+            if(value.isEmpty()||value.codePointCount(0,value.length())>60) {
+                field.setError("Enter a name of up to 60 characters.");return;
+            }
+            a.getPreferences(0).edit().putString("deviceName",value).apply();
+            SyncTools owner=owners.get(a);
+            if(owner!=null&&!value.equals(owner.phone)) {
+                owner.phone=value;
+                owner.stopAnnouncing();
+                if(owner.device!=null&&!owner.device.isEmpty())owner.announce();
+                owner.home();
+            }
+            a.tools.refreshPanel();
+            dialog.dismiss();
+        });
+    }
+    static View page(MainActivity a) {
+        SyncTools owner=owners.computeIfAbsent(a,SyncTools::new);
+        return owner.new Screen().root;
+    }
+
     static boolean result(MainActivity a, int request, int status, Intent data) {
         if (request != SCAN) return false;
         if (status == Activity.RESULT_OK && data != null) {
@@ -172,29 +196,285 @@ final class SyncTools {
             throw new IOException("A different or incompatible computer answered.");
         return h;
     }
-    private void home() {
-        ArrayList<JSONObject> peers = new ArrayList<>();
-        ArrayList<String> options = new ArrayList<>();
-        for (JSONObject p : keys.list()) if (device.equals(p.optString("device"))) {
-            peers.add(p); options.add(p.optString("name") + "  ·  " + p.optString("host"));
+    private void scan() {
+        try {
+            a.startActivityForResult(new Intent("com.google.zxing.client.android.SCAN")
+                    .putExtra("SCAN_MODE","QR_CODE_MODE"),SCAN);
+        } catch (ActivityNotFoundException e) {
+            a.show("No QR scanner","Choose a nearby computer or enter its address and pairing code.");
         }
-        int base = peers.size();
-        Collections.addAll(options,"Find nearby computers","Enter address or pairing link","Scan pairing QR");
-        AlertDialog sync = a.alert("Sync over Wi-Fi").setItems(options.toArray(new String[0]),(d,i)->{
-            if (i<base) paired(peers.get(i));
-            else if (i==base) nearby();
-            else if (i==base+1) manual("");
-            else {
-                try {
-                    a.startActivityForResult(new Intent("com.google.zxing.client.android.SCAN")
-                            .putExtra("SCAN_MODE","QR_CODE_MODE"),SCAN);
-                } catch (ActivityNotFoundException e) {
-                    a.show("No QR scanner","Use Find nearby computers or enter the address and pairing code.");
+    }
+    private List<JSONObject> peers() {
+        List<JSONObject> peers=new ArrayList<>();
+        for(JSONObject p:keys.list())if(device!=null&&device.equals(p.optString("device")))peers.add(p);
+        return peers;
+    }
+    private void home() {
+        if(current!=null)current.redraw();
+    }
+    private final class Screen implements View.OnAttachStateChangeListener {
+        final LinearLayout root=EditorPages.column(a);
+        final LinearLayout content=EditorPages.column(a);
+        final LinearLayout nearby=EditorPages.column(a);
+        final ScrollView scroll=new ScrollView(a);
+        final List<NsdServiceInfo> devices=new ArrayList<>();
+        final LinkedHashSet<String> chosen=new LinkedHashSet<>();
+        JSONArray rows;
+        String status="Looking for nearby computers…";
+        boolean loading;
+
+        Screen() {
+            root.setPadding(a.dp(16),a.dp(8),a.dp(16),0);
+            TextView header=a.heading("Sync",24);
+            header.setMinHeight(a.dp(44));
+            root.addView(header,-1,-2);
+            EditorPages.add(root,EditorPages.tabs(a,new String[]{"Devices","Send decks"},
+                new String[]{"sync","send"},sending?1:0,index->{
+                    sending=index==1;
+                    redraw();
+                    scroll.scrollTo(0,0);
+                    a.arrive(scroll,sending?12:-12);
+                }),8);
+            scroll.setScrollBarSize(a.dp(2));
+            scroll.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_INSET);
+            content.setPadding(0,a.dp(14),a.dp(4),a.dp(20));
+            scroll.addView(content,-1,-2);
+            root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+            root.addOnAttachStateChangeListener(this);
+        }
+        @Override public void onViewAttachedToWindow(View v) {
+            if(current!=null&&current!=this)stopDiscovery();
+            current=this;
+            if(device==null||device.isEmpty()){redraw();ready(a);}
+            else if(!foreground)redraw();else start();
+        }
+        @Override public void onViewDetachedFromWindow(View v) {
+            if(current==this){
+                current=null;
+                stopDiscovery();
+            }
+        }
+        void start() {
+            if(closed||!foreground||current!=this||device==null||device.isEmpty()||discovery!=null)return;
+            devices.clear();
+            status=nsd==null?"Discovery unavailable. Enter the computer address.":"Looking for nearby computers…";
+            redraw();
+            if(nsd!=null)discover(this);
+        }
+        LinearLayout deviceRow(String symbol,String name,String detail,String action,Runnable tap){
+            LinearLayout row=a.box(false),copy=EditorPages.column(a);
+            row.setPadding(a.dp(12),a.dp(10),a.dp(12),a.dp(10));
+            row.setMinimumHeight(a.dp(64));
+            row.setBackground(a.pill(a.PANEL,12));
+            ImageView icon=new ImageView(a);icon.setImageDrawable(a.icon(symbol,a.MINT));
+            row.addView(icon,a.dp(24),a.dp(24));
+            copy.setPadding(a.dp(12),0,a.dp(8),0);
+            EditorPages.add(copy,a.text(name,15,a.INK,true),0);
+            if(!detail.isEmpty())EditorPages.add(copy,a.text(detail,13,a.SUB,false),3);
+            row.addView(copy,a.flex());
+            TextView link=a.text(action,14,a.MINT,true);
+            if(action.isEmpty())link.setCompoundDrawablesRelative(null,null,a.inlineIcon("chev",a.SUB),null);
+            row.addView(link);
+            row.setFocusable(true);
+            row.setOnClickListener(v->tap.run());a.interactive(row,12);
+            return row;
+        }
+        void redraw() {
+            if(current!=this)return;
+            content.removeAllViews();
+            if(device==null||device.isEmpty()){
+                EditorPages.add(content,a.text("Starting Sync…",14,a.SUB,false),0);
+                return;
+            }
+            if(sending)sendPanel();
+            else EditorPages.add(content,deviceRow("phone",phone,"This device · Local Wi-Fi","",()->rename(a)),0);
+            List<JSONObject> paired=peers();
+            if(!paired.isEmpty()){
+                EditorPages.add(content,EditorPages.title(a,"Paired devices  ·  "+paired.size()),14);
+                for(JSONObject p:paired) {
+                    EditorPages.add(content,deviceRow("desktop",p.optString("name"),p.optString("host"),
+                        sending?"Send":"",()->{
+                            if(!sending)paired(p);
+                            else if(chosen.isEmpty())chooseDecks(p);
+                            else sendChosen(p);
+                        }),6);
                 }
             }
-        }).setNegativeButton("Close",null).show();
-        if (nsd!=null) discover(sync,new ArrayList<>(),null,null);
+            EditorPages.add(content,nearby,14);
+            updateNearby();
+            if(!sending){
+                TextView scan=a.primary("Scan QR code",v->scan());
+                EditorPages.add(content,scan,14);
+                EditorPages.add(content,a.button("Enter address or pairing link",v->manual("")),8);
+            }
+        }
+        void libraryChanged(){
+            rows=null;chosen.clear();
+            redraw();
+        }
+        void sendPanel(){
+            if(rows==null&&!loading){
+                loading=true;
+                a.query("library","",0,library->{
+                    rows=library.optJSONArray("rows");
+                    loading=false;
+                    if(current==this&&sending)redraw();
+                },message->{
+                    loading=false;
+                    rows=new JSONArray();
+                    if(current==this&&sending){redraw();a.notice(message);}
+                });
+            }
+            LinearLayout panel=EditorPages.tile(a);
+            String title=chosen.isEmpty()?"Choose decks":chosen.size()==1?"1 deck selected":chosen.size()+" decks selected";
+            EditorPages.add(panel,a.heading(title,17),0);
+            EditorPages.add(panel,a.text("Share copies with cards, notes and tags. Folders and match logs stay here.",14,a.SUB,false),6);
+            TextView choose=a.button(chosen.isEmpty()?"Choose decks":"Change selection",v->chooseDecks(null));
+            choose.setBackground(a.pill(a.BLUE,10));
+            choose.setEnabled(rows!=null&&rows.length()>0);
+            if(!choose.isEnabled()){
+                choose.setText(rows==null?"Loading decks…":"No saved decks");
+                choose.setTextColor(a.SUB);
+            }
+            EditorPages.add(panel,choose,12);
+            EditorPages.add(content,panel,0);
+        }
+        void chooseDecks(JSONObject peer){
+            if(rows==null||rows.length()==0){a.notice("Create a deck first.");return;}
+            LinkedHashSet<String> draft=new LinkedHashSet<>(chosen);
+            LinearLayout form=EditorPages.column(a),list=EditorPages.column(a);
+            form.setPadding(a.dp(18),0,a.dp(18),0);
+            EditText field=new EditText(a);field.setSingleLine();
+            a.searchHint(field,"Search decks and folders","Search decks");
+            form.addView(field,-1,-2);
+            LinearLayout controls=a.box(false);
+            TextView count=a.text("",13,a.SUB,true);
+            controls.addView(count,a.flex());
+            TextView all=a.button("All",null),clear=a.button("Clear",null);
+            controls.addView(all);controls.addView(clear);
+            form.addView(controls,-1,-2);
+            ScrollView choices=new ScrollView(a);choices.addView(list,-1,-2);
+            form.addView(choices,new LinearLayout.LayoutParams(-1,0,1));
+            AlertDialog dialog=a.alert(peer==null?"Choose decks":"Send to "+peer.optString("name"))
+                .setView(form).setPositiveButton(peer==null?"Done":"Continue",null)
+                .setNegativeButton("Cancel",null).create();
+            Runnable selection=()->{
+                count.setText(draft.size()+" of 50");
+                count.setTextColor(draft.size()>50?a.DANGER:a.SUB);
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(draft.size()<=50&&(peer==null||!draft.isEmpty()));
+            };
+            Runnable refresh=()->{
+                list.removeAllViews();
+                String query=field.getText().toString().trim().toLowerCase(Locale.ROOT);
+                Map<String,List<JSONObject>> groups=new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+                for(int i=0;i<rows.length();i++){
+                    JSONObject deck=rows.optJSONObject(i);
+                    String folder=deck.isNull("folder")?"":deck.optString("folder");
+                    if((folder+" "+deck.optString("name")).toLowerCase(Locale.ROOT).contains(query))
+                        groups.computeIfAbsent(folder,k->new ArrayList<>()).add(deck);
+                }
+                for(Map.Entry<String,List<JSONObject>> group:groups.entrySet()){
+                    List<JSONObject> decks=group.getValue();
+                    CheckBox folder=check(group.getKey().isEmpty()?"No folder":group.getKey(),true);
+                    boolean checked=true;
+                    for(JSONObject deck:decks)checked&=draft.contains(deck.optString("id"));
+                    folder.setChecked(checked);list.addView(folder,-1,-2);
+                    List<CheckBox> boxes=new ArrayList<>();
+                    for(JSONObject deck:decks){
+                        String id=deck.optString("id");
+                        CheckBox tick=check(deck.optString("name")+"   ·   "+deck.optInt("main"),false);
+                        tick.setChecked(draft.contains(id));boxes.add(tick);
+                        tick.setOnClickListener(v->{
+                            if(tick.isChecked())draft.add(id);else draft.remove(id);
+                            boolean full=true;
+                            for(CheckBox item:boxes)full&=item.isChecked();
+                            folder.setChecked(full);
+                            selection.run();
+                        });
+                        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMarginStart(a.dp(14));
+                        list.addView(tick,lp);
+                    }
+                    folder.setOnClickListener(v->{
+                        for(int i=0;i<decks.size();i++){
+                            String id=decks.get(i).optString("id");
+                            if(folder.isChecked())draft.add(id);else draft.remove(id);
+                            boxes.get(i).setChecked(folder.isChecked());
+                        }
+                        selection.run();
+                    });
+                }
+                if(groups.isEmpty())EditorPages.add(list,a.text("No decks match.",14,a.SUB,false),0);
+                all.setOnClickListener(v->{
+                    for(List<JSONObject> group:groups.values())for(JSONObject deck:group)draft.add(deck.optString("id"));
+                    for(int i=0;i<list.getChildCount();i++)if(list.getChildAt(i) instanceof CheckBox)((CheckBox)list.getChildAt(i)).setChecked(true);
+                    selection.run();
+                });
+                selection.run();
+            };
+            field.addTextChangedListener(new android.text.TextWatcher(){
+                public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+                public void onTextChanged(CharSequence s,int start,int before,int count){}
+                public void afterTextChanged(android.text.Editable s){refresh.run();}
+            });
+            clear.setOnClickListener(v->{draft.clear();refresh.run();});
+            dialog.show();
+            dialog.getWindow().setLayout(-1,(int)(a.getResources().getDisplayMetrics().heightPixels*.82f));
+            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+                chosen.clear();chosen.addAll(draft);
+                dialog.dismiss();redraw();
+                if(peer!=null)sendChosen(peer);
+            });
+            refresh.run();
+        }
+        CheckBox check(String text,boolean group){
+            CheckBox b=new CheckBox(a);b.setText(text);b.setTextSize((group?15:14)*a.fontScale);
+            b.setTextColor(group?a.MINT:a.INK);b.setMinHeight(a.dp(46));
+            b.setButtonTintList(android.content.res.ColorStateList.valueOf(a.MINT));
+            return b;
+        }
+        void sendChosen(JSONObject peer){
+            if(chosen.isEmpty()||chosen.size()>50)return;
+            a.query("shareCopies",new JSONArray(chosen).toString(),0,result->{
+                if(current==this&&sending)confirmCopies(peer,result.optJSONArray("decks"));
+            });
+        }
+        @SuppressWarnings("deprecation")
+        void updateNearby(){
+            if(current!=this)return;
+            nearby.removeAllViews();
+            Map<String,JSONObject> paired=new HashMap<>();
+            for(JSONObject p:peers())paired.put(p.optString("id"),p);
+            List<NsdServiceInfo> visible=new ArrayList<>();
+            for(NsdServiceInfo info:devices){
+                JSONObject known=paired.get(attr(info,"id"));
+                // A different address or certificate must be checked, never silently adopted.
+                if(known==null||!known.optString("host").equals(info.getHost().getHostAddress())
+                        ||known.optInt("port")!=info.getPort()||!known.optString("pin").equals(attr(info,"fp")))visible.add(info);
+            }
+            String label=paired.isEmpty()?"Available to pair":"Nearby";
+            EditorPages.add(nearby,EditorPages.title(a,label+"  ·  "+visible.size()),0);
+            if(visible.isEmpty()){
+                LinearLayout empty=EditorPages.tile(a);
+                EditorPages.add(empty,a.text(status,14,a.INK,true),0);
+                EditorPages.add(empty,a.text("Open Lock On on your computer and connect both devices to the same Wi-Fi.",14,a.SUB,false),6);
+                TextView help=a.button("Troubleshoot",v->a.show("Troubleshoot",
+                    "Some guest networks block connections between devices. Check the computer’s private network firewall settings. You can also enter its address from Devices."));
+                help.setBackground(null);EditorPages.add(empty,help,4);
+                EditorPages.add(nearby,empty,6);
+            }else for(NsdServiceInfo info:visible){
+                JSONObject known=paired.get(attr(info,"id"));
+                boolean reconnect=known!=null&&known.optString("pin").equals(attr(info,"fp"));
+                EditorPages.add(nearby,deviceRow("desktop",attr(info,"name"),info.getHost().getHostAddress(),reconnect?"Reconnect":"Pair",()->{
+                    try {
+                        SyncTransport client=new SyncTransport(info.getHost().getHostAddress(),info.getPort(),attr(info,"fp"));
+                        connect(client,"",attr(info,"id"));
+                    } catch(Exception e){error(e);}
+                }),6);
+            }
+        }
     }
+
     private void manual(String value) {
         LinearLayout form = a.box(true);
         form.setPadding(a.dp(20),a.dp(8),a.dp(20),0);
@@ -253,6 +533,9 @@ final class SyncTools {
         } catch (Exception e) { error(e); }
     }
     private void paired(JSONObject p) {
+        InvitationWatch watch=watching.remove(p.optString("id"));
+        if(watch!=null)watch.cancel();
+        home();
         String[] choices={"Merge both libraries","Send current deck as a copy","Receive deck copies",
                 "Check computer requests","Make phone match computer","Make computer match phone","Forget computer"};
         a.alert(p.optString("name")).setItems(choices,(d,i)->{
@@ -264,7 +547,10 @@ final class SyncTools {
                 case 4: transfer(p,"GIVE",null); break;
                 case 5: transfer(p,"TAKE",null); break;
                 case 6: confirm("Forget this computer?","The phone will lose its access key. Use Forget on Windows to revoke the pairing there too.",
-                        "Forget",()->{keys.forget(p); home();},()->{}); break;
+                        "Forget",()->{
+                            keys.forget(p);
+                            if(current!=null){stopDiscovery();current.start();}
+                        },()->{}); break;
             }
         }).setNegativeButton("Close",null).show();
     }
@@ -345,6 +631,7 @@ final class SyncTools {
                     run("Syncing with "+peer.optString("name"),merging || taking ? "Checking revisions…" : "Confirm replacement on the computer.",
                             ()->exchange(peer,mode,local,settings,catalog,offer),result->{
                                 Runnable saved=()->{
+                                    if(current!=null&&(merging||taking))current.libraryChanged();
                                     if (offer!=null) answer(peer,offer,false,true);
                                     else a.show("Sync complete",result.optString("summary"));
                                 };
@@ -408,13 +695,20 @@ final class SyncTools {
         return obj("summary","Computer updated. "+summary.getInt("added")+" added, "+summary.getInt("updated")+" updated, "+summary.getInt("removed")+" removed.");
     }
     private void share(JSONObject peer) {
-        a.query("shareCopy","",0,snapshot->confirm("Send a copy?",
-                "Send "+snapshot.optString("name")+" and its notes to "+peer.optString("name")+
-                "? Your folder and match history stay on this phone.",
-                "Send",()->run("Sending deck","Accept the copy on the computer.",()->{
-                    JSONObject body=obj("senderId",device,"senderName",phone,"dataFormatVersion",3,"decks",new JSONArray().put(snapshot));
+        a.query("shareCopy","",0,snapshot->confirmCopies(peer,new JSONArray().put(snapshot)));
+    }
+    private void confirmCopies(JSONObject peer,JSONArray copies) {
+        if(copies==null || copies.length()<1 || copies.length()>50 || copies.optJSONObject(0)==null) {
+            a.show("Cannot send decks","Choose between 1 and 50 decks.");
+            return;
+        }
+        String amount=copies.length()==1?copies.optJSONObject(0).optString("name"):copies.length()+" decks";
+        confirm("Send deck copies?",
+                "Send "+amount+" and notes to "+peer.optString("name")+"? Your folders and match history stay on this phone.",
+                "Send",()->run("Sending decks","Accept the copies on the computer.",()->{
+                    JSONObject body=obj("senderId",device,"senderName",phone,"dataFormatVersion",3,"decks",copies);
                     return new Connection(peer).post("share",body).optBoolean("accepted");
-                },ok->a.show(ok?"Deck sent":"Deck declined",ok?"A separate copy was saved on the computer.":"No copy was saved.")),()->{}));
+                },ok->a.show(ok?"Decks sent":"Decks declined",ok?"Copies were saved on the computer.":"No copies were saved.")),()->{});
     }
     private void checkOffers(JSONObject peer,boolean shares) {
         run("Waiting for "+peer.optString("name"),shares ? "Choose Send on the computer within 24 seconds." : "Request Merge, Take or Give on the computer within 24 seconds.",
@@ -432,7 +726,10 @@ final class SyncTools {
                     for(int i=0;i<decks.length();i++) copies.put(obj("deckId",uuid(),"snapshot",decks.opt(i)));
                     JSONObject backup=obj("format","lock-on-backup","formatVersion",1,"exportedAt",System.currentTimeMillis(),"decks",copies);
                     confirm(decks.length()==1?"Save a deck copy?":"Save "+decks.length()+" deck copies?","Existing decks will remain unchanged.","Save copies",
-                            ()->a.apply("receiveCopies",backup.toString(),0,()->answer(peer,offer,true,true)),
+                            ()->a.apply("receiveCopies",backup.toString(),0,()->{
+                                if(current!=null)current.libraryChanged();
+                                answer(peer,offer,true,true);
+                            }),
                             ()->answer(peer,offer,true,false));
                 });
     }
@@ -445,7 +742,6 @@ final class SyncTools {
         },ok->a.show(ok?"Transfer complete":"Declined",ok?"Changes saved.":"No changes were applied."));
     }
     private void stopDiscovery() {
-        discoveryDialog=null;
         for (InvitationWatch watch:watching.values()) watch.cancel();
         watching.clear();
         if (discovery==null) return;
@@ -454,34 +750,9 @@ final class SyncTools {
         try { nsd.stopServiceDiscovery(previous); } catch(RuntimeException ignored) { }
     }
     @SuppressWarnings("deprecation")
-    private void nearby() {
-        if (nsd==null) { manual("");return; }
+    private void discover(Screen page) {
         stopDiscovery();
-        List<NsdServiceInfo> devices=new ArrayList<>();
-        ArrayAdapter<String> labels=new ArrayAdapter<>(a,android.R.layout.simple_list_item_1);
-        ListView list=new ListView(a); list.setAdapter(labels);
-        TextView status=a.text("Looking for nearby computers…",15,0xffc0c0c0,false);
-        status.setPadding(a.dp(22),a.dp(16),a.dp(22),a.dp(16));
-        LinearLayout root=a.box(true);
-        root.addView(status); root.addView(list,-1,a.dp(196));
-        AlertDialog dialog=a.alert("Nearby computers").setView(root)
-                .setNegativeButton("Close",null).setPositiveButton("Enter address",(d,i)->manual("")).create();
-        list.setOnItemClickListener((parent,view,i,id)->{
-            NsdServiceInfo info=devices.get(i);
-            dialog.dismiss();
-            try {
-                SyncTransport client=new SyncTransport(info.getHost().getHostAddress(),info.getPort(),attr(info,"fp"));
-                connect(client,"",attr(info,"id"));
-            } catch(Exception e) { error(e); }
-        });
-        dialog.show();
-        discover(dialog,devices,labels,status);
-    }
-    @SuppressWarnings("deprecation")
-    private void discover(AlertDialog dialog,List<NsdServiceInfo> devices, ArrayAdapter<String> labels,TextView status) {
-        stopDiscovery();
-        discoveryDialog=dialog;
-        dialog.setOnDismissListener(d->{ if (discoveryDialog==dialog) stopDiscovery(); });
+        List<NsdServiceInfo> devices=page.devices;
         Queue<NsdServiceInfo> pending=new ArrayDeque<>();
         discovery=new NsdManager.DiscoveryListener() {
             boolean busy;
@@ -502,20 +773,19 @@ final class SyncTools {
                                         && info.getHost()!=null && !attr(info,"id").isEmpty()) {
                                     for (NsdServiceInfo old:devices) if (attr(info,"id").equals(attr(old,"id"))) {next();return;}
                                     devices.add(info);
-                                    if (labels!=null) labels.add(attr(info,"name")+" · "+info.getHost().getHostAddress());
-                                    if (status!=null) status.setText("Select a computer to pair or reconnect.");
-                                    watchInvitations(dialog,info);
+                                    page.updateNearby();
+                                    watchInvitations(page,info);
                                 }
                                 next();
                             });
                         }
                     });
-                } catch(RuntimeException ex) { busy=false;if (status!=null) status.setText("Try entering the computer address."); }
+                } catch(RuntimeException ex) { busy=false;page.status="Try entering the computer address."; page.updateNearby(); }
             }
             public void onDiscoveryStarted(String type) { }
             public void onDiscoveryStopped(String type) { }
             public void onStartDiscoveryFailed(String type,int code) {
-                a.runOnUiThread(()->{if(discovery==this && status!=null)status.setText("Discovery unavailable. Enter the computer address.");});
+                a.runOnUiThread(()->{if(discovery==this){page.status="Discovery unavailable. Enter the computer address.";page.updateNearby();}});
             }
             public void onStopDiscoveryFailed(String type,int code) {}
             public void onServiceFound(NsdServiceInfo info) {
@@ -527,19 +797,18 @@ final class SyncTools {
                     for (int i=devices.size()-1;i>=0;i--) if (devices.get(i).getServiceName().equals(info.getServiceName())) {
                         InvitationWatch watch=watching.remove(attr(devices.remove(i),"id"));
                         if (watch!=null) watch.cancel();
-                        if (labels!=null) labels.remove(labels.getItem(i));
                     }
-                    if(status!=null && devices.isEmpty())status.setText("Looking for nearby computers…");
+                    page.updateNearby();
                 });
             }
         };
         try { nsd.discoverServices(SERVICE,NsdManager.PROTOCOL_DNS_SD,discovery); }
-        catch (RuntimeException ex) { stopDiscovery(); if (status!=null) status.setText("Discovery unavailable. Enter the computer address."); }
+        catch (RuntimeException ex) { stopDiscovery(); page.status="Discovery unavailable. Enter the computer address.";page.updateNearby(); }
     }
     // Only show invitations for a live, foreground Sync screen. Discovery metadata
     // is a hint. Check the pinned endpoint and device ID before asking the user.
     @SuppressWarnings("deprecation")
-    private void watchInvitations(AlertDialog dialog,NsdServiceInfo info) {
+    private void watchInvitations(Screen page,NsdServiceInfo info) {
         String hostId=attr(info,"id"), pin=attr(info,"fp"), phoneId=device;
         if (hostId.equals(phoneId) || watching.size()>=12 || !pin.matches("[0-9a-f]{64}")) return;
         for (JSONObject saved:keys.list()) {
@@ -547,7 +816,7 @@ final class SyncTools {
         }
         try {
             SyncTransport client=new SyncTransport(info.getHost().getHostAddress(),info.getPort(),pin);
-            InvitationWatch watch=new InvitationWatch(dialog,client,hostId);
+            InvitationWatch watch=new InvitationWatch(page,client,hostId);
             watching.put(hostId,watch);
             watch.task=invitations.scheduleWithFixedDelay(watch,0,2,TimeUnit.SECONDS);
         } catch (IOException invalid) {
@@ -555,13 +824,13 @@ final class SyncTools {
         }
     }
     private final class InvitationWatch implements Runnable {
-        final AlertDialog dialog;
+        final Screen page;
         final SyncTransport client;
         final String hostId, phoneId=device, last, path;
         ScheduledFuture<?> task;
         String name;
-        InvitationWatch(AlertDialog dialog,SyncTransport client,String hostId) {
-            this.dialog=dialog;
+        InvitationWatch(Screen page,SyncTransport client,String hostId) {
+            this.page=page;
             this.client=client;
             this.hostId=hostId;
             last=answered.getOrDefault(hostId,"");
@@ -584,13 +853,12 @@ final class SyncTools {
                 if (id.isEmpty() || id.length()>128 || last.equals(id) || !hostId.equals(offer.optString("hostDeviceId"))) return;
                 String hostName=name;
                 a.runOnUiThread(()->{
-                    if (!foreground || closed || a.isFinishing() || discoveryDialog!=dialog || !dialog.isShowing()
+                    if (!foreground || closed || a.isFinishing() || current!=page || !page.root.isAttachedToWindow() || !"SYNC".equals(a.currentPage())
                             || watching.get(hostId)!=this || !phoneId.equals(device) || id.equals(answered.get(hostId))) return;
                     answered.put(hostId,id);
-                    dialog.dismiss();
                     stopDiscovery();
                     confirm("Pair with "+hostName+"?", "Compare the verification number on both devices before accepting on the computer.",
-                            "Pair",()->pair(client,"",hostId,hostName,id),SyncTools.this::home);
+                            "Pair",()->{ pair(client,"",hostId,hostName,id);page.start(); },page::start);
                 });
             } catch (Exception unavailable) {
                 name=null;

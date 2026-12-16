@@ -2,16 +2,22 @@ package app.lockon.rustlab;
 
 import android.app.ActivityManager;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.SharedPreferences;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.ViewConfiguration;
 import android.view.View;
+import android.view.Window;
 import android.view.WindowManager;
 import android.widget.*;
 import java.io.*;
+import java.lang.ref.WeakReference;
 import java.net.*;
 import java.security.MessageDigest;
 import java.util.*;
@@ -22,12 +28,17 @@ import org.json.*;
 final class CatalogTools {
     private final MainActivity a;
     private static final String FEED="https://raw.githubusercontent.com/yzRobo/gcg-api/main/data/";
-    private static final String[] SORT={"Release order","Level","Cost","Name","AP · high first","HP · high first","Newest first"};
+    private static final String[] SORT={"Number","Level","Cost","Name","AP","HP","Newest"};
     private static final String[] SORT_ID={"NUMBER","LEVEL","COST","NAME","AP","HP","NEWEST"};
-    private static final String[] ACCENT={"00897B","357FE3","8052C7","D4522A"};
-    private static final String[] ACCENT_NAMES={"Teal","Blue","Violet","Coral","System","Custom color"};
+    private static final String[] ACCENT={"","00897B","357FE3","8052C7","D4522A"};
+    private static final String[] ACCENT_NAMES={"Default","Teal","Blue","Violet","Coral","System","Custom color"};
     private volatile JSONObject current=new JSONObject();
+    private volatile JSONArray bundledRules;
+    private volatile FilterChoices filterChoices;
     private volatile boolean caching;
+    private SettingsPanel settingsPanel,choicesPanel;
+    private int restoreOffset=-1,restoreCategory;
+    private View settingsPage;
     CatalogTools(MainActivity owner){a=owner;}
     private SharedPreferences local(){return a.getPreferences(0);}
     private static int index(String[] options,String s){return Math.max(0,Arrays.asList(options).indexOf(s));}
@@ -45,13 +56,28 @@ final class CatalogTools {
     }
     JSONArray rules(JSONObject file)throws Exception{
         JSONArray list=file.optJSONArray("rulesets");
-        if(list==null||list.length()==0)list=new JSONObject(MainActivity.read(a.getAssets().open("rulesets.json"))).getJSONArray("rulesets");
-        return list;
+        if(list!=null&&list.length()>0)return list;
+        // Normal startup loads the fallback on the worker before Settings can bind.
+        if(bundledRules==null)bundledRules=new JSONObject(MainActivity.read(a.getAssets().open("rulesets.json"))).getJSONArray("rulesets");
+        return bundledRules;
     }
     String configured(JSONObject file,JSONObject prefs)throws Exception{
+        return configured(file,prefs,null);
+    }
+    String configured(JSONObject file,JSONObject prefs,String rawCatalog)throws Exception{
         JSONArray rules=rules(file);
         JSONObject rule=rules.getJSONObject(0);
         for(int i=0;i<rules.length();i++)if(rules.getJSONObject(i).getString("id").equals(prefs.optString("ruleset")))rule=rules.getJSONObject(i);
+        // Only startup supplies the exact bundled JSON or our own normalized save.
+        // Append the runtime field without re-encoding every card and printing.
+        if(rawCatalog!=null&&!file.has("rules")&&file.length()>0&&rawCatalog.startsWith("{")){
+            int end=rawCatalog.lastIndexOf('}');
+            if(end>0&&rawCatalog.substring(end+1).trim().isEmpty()){
+                String encoded=rule.toString();
+                return new StringBuilder(end+encoded.length()+10).append(rawCatalog,0,end)
+                    .append(",\"rules\":").append(encoded).append('}').toString();
+            }
+        }
         // Do not put runtime-only rules into catalog exports or sync.
         JSONObject copy=new JSONObject();
         for(Iterator<String> it=file.keys();it.hasNext();){String k=it.next();copy.put(k,file.get(k));}
@@ -67,56 +93,100 @@ final class CatalogTools {
     }
     private void accent(String hex){
         JSONObject prefs=put(clean(a.syncSettings()),"settings.systemColors",String.valueOf(hex==null));
-        if(hex!=null)put(prefs,"settings.themeColor",hex);
+        if("".equals(hex))prefs.remove("settings.themeColor");
+        else if(hex!=null)put(prefs,"settings.themeColor",hex);
         a.configure(prefs,null,()->{cachePalette();a.recreate();});
     }
     private void chooseAccent(){
-        choose("Accent",ACCENT_NAMES,j->{
-            if(j<ACCENT.length){accent(ACCENT[j]);return;}
-            if(j==ACCENT.length){accent(null);return;}
-            EditText field=new EditText(a);field.setSingleLine();field.setHint("#357FE3");
-            field.setText(a.pref("settings.themeColor","357FE3"));field.selectAll();
-            AlertDialog dialog=a.alert("Custom accent").setView(field)
-                .setNegativeButton("Cancel",null).setPositiveButton("Apply",null).show();
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-                String hex=field.getText().toString().trim().replaceFirst("^#","");
-                if(!hex.matches("[a-fA-F0-9]{6}")){field.setError("Enter six hex digits");return;}
-                dialog.dismiss();accent(hex.toUpperCase(Locale.ROOT));
+        SettingsPanel choices=new SettingsPanel(a,"Accent color");
+        choices.choices();
+        String current=accentLabel();
+        for(int i=0;i<ACCENT_NAMES.length;i++){
+            boolean custom=i==ACCENT_NAMES.length-1,system=i==ACCENT.length;
+            boolean selected=custom?current.startsWith("#"):current.equals(ACCENT_NAMES[i]);
+            String hex=custom?a.pref("settings.themeColor",""):system?"":ACCENT[i];
+            int color=custom&&!selected?0:a.accentColor(hex,system);
+            choices.choice(ACCENT_NAMES[i],selected,color,()->{
+                if(custom)customAccent();
+                else if(!selected)accent(system?null:hex);
             });
+        }
+        showChoices(choices);
+    }
+    private void customAccent(){
+        LinearLayout body=a.box(true);
+        body.setPadding(a.dp(20),0,a.dp(20),a.dp(4));
+        EditText field=new EditText(a);field.setSingleLine();field.setHint("#357FE3");
+        field.setTextColor(a.INK);field.setHintTextColor(a.SUB);field.setMinHeight(a.dp(48));
+        field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        field.setText(a.pref("settings.themeColor",""));field.setSelectAllOnFocus(true);
+        body.addView(field,a.F,a.W);
+        AlertDialog dialog=a.alert("Custom accent").setView(body)
+            .setNegativeButton("Cancel",null).setPositiveButton("Apply",null).show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String hex=field.getText().toString().trim().replaceFirst("^#","");
+            if(!hex.matches("[a-fA-F0-9]{6}")){field.setError("Enter six hex digits");return;}
+            dialog.dismiss();accent(hex.toUpperCase(Locale.ROOT));
         });
     }
-    boolean startsInEditor(){
-        String start=a.pref("settings.start","CARDS");
-        return start.equals("EDITOR")||start.equals("LAST")&&local().getBoolean("editor",false);
+    void savePanel(android.os.Bundle state){
+        if(settingsPanel!=null){
+            state.putInt("settingsCategory",settingsPanel.category());
+            state.putInt("settingsOffset",settingsPanel.offset());
+        }
+    }
+    void restorePanel(android.os.Bundle state){
+        restoreCategory=state.getInt("settingsCategory",0);
+        restoreOffset=state.getInt("settingsOffset",-1);
+    }
+    void closePanel(){
+        if(choicesPanel!=null)choicesPanel.dismiss();
+        if(filterSheet!=null)filterSheet.dismiss();
+    }
+    void refreshPanel(){
+        if(settingsPanel!=null)settingsPanel.refresh();
     }
     void start(){
-        String start=a.pref("settings.start","CARDS");
-        if(start.equals("DECKS"))DeckTools.browse(a);
-        else if(start.equals("SYNC"))SyncTools.menu(a);
-        else if(start.equals("SETTINGS"))settings();
+        a.calls.execute(this::choices);
         if(a.enabled("settings.catalogChecks",false)&&System.currentTimeMillis()-local().getLong("checked",0)>604800000L)download("",true);
     }
-    JSONObject defaults(){
+    JSONObject defaults(boolean editor){
         return put(put(new JSONObject(),"sort",index(SORT_ID,a.pref("settings.cardSort","NUMBER"))),
-            "deck_colors",a.enabled("settings.autoDeckColors",false));
+            "deck_colors",editor&&a.enabled("settings.autoDeckColors",true));
     }
     String filterText(){return current.toString();}
     void change(String key,String value,boolean restart){
         JSONObject prefs=put(clean(a.syncSettings()),key,value);
         a.configure(prefs,null,()->{
             if(restart){cachePalette();a.recreate();}
-            else if(key.equals("settings.autoDeckColors")){put(current,"deck_colors",Boolean.valueOf(value));apply(current);}
             else {
                 if(key.equals("settings.motion"))cachePalette();
-                a.notice("Setting saved");
+                if(key.equals("settings.autoDeckColors")||key.equals("settings.cardSort")||key.equals("settings.deckAsCards"))
+                    a.browserDefaultsChanged();
+                if(settingsPanel!=null)refreshPanel();
+                else a.notice("Setting saved");
             }
         });
     }
     void choose(String title,String[] choices,Consumer<Integer> use){
         a.alert(title).setItems(choices,(d,i)->use.accept(i)).setNegativeButton("Cancel",null).show();
     }
-    String on(String key,boolean fallback){return a.enabled(key,fallback)?"On":"Off";}
-    void toggle(String key,boolean fallback,boolean restart){change(key,""+!a.enabled(key,fallback),restart);}
+    private void chooseOption(String title,String[] labels,int selected,Consumer<Integer> use){
+        SettingsPanel choices=new SettingsPanel(a,title);
+        choices.choices();
+        for(int i=0;i<labels.length;i++){
+            int index=i;
+            choices.choice(labels[i],i==selected,0,()->{if(index!=selected)use.accept(index);});
+        }
+        showChoices(choices);
+    }
+    private void showChoices(SettingsPanel choices){
+        choicesPanel=choices;
+        choices.show(()->{if(choicesPanel==choices)choicesPanel=null;});
+    }
+    private void toggle(SettingsPanel panel,String label,String detail,String key,boolean fallback,boolean restart){
+        panel.toggle(label,detail,()->a.enabled(key,fallback),()->change(key,""+!a.enabled(key,fallback),restart));
+    }
     private static String display(String code){
         if(code.isEmpty())return "";
         if("LAST".equals(code))return "Last screen";
@@ -125,7 +195,6 @@ final class CatalogTools {
     private String accentLabel(){
         if(a.enabled("settings.systemColors",false))return "System";
         String hex=a.pref("settings.themeColor","");
-        if(hex.isEmpty())return "Default";
         for(int i=0;i<ACCENT.length;i++)if(ACCENT[i].equalsIgnoreCase(hex))return ACCENT_NAMES[i];
         return "#"+hex;
     }
@@ -133,31 +202,122 @@ final class CatalogTools {
         try{
             JSONArray rules=rules(a.syncCatalog());String[] labels=new String[rules.length()];
             for(int j=0;j<labels.length;j++)labels[j]=rules.getJSONObject(j).optString("name")+" · "+rules.getJSONObject(j).optInt("mainDeckSize",50)+" cards";
-            choose("Rules",labels,j->change("ruleset",rules.optJSONObject(j).optString("id"),false));
+            chooseOption("Rules",labels,ruleIndex(rules),j->change("ruleset",rules.optJSONObject(j).optString("id"),false));
         }catch(Exception e){a.notice(e.getMessage());}
     }
-    void settings(){
-        SettingsPanel panel=new SettingsPanel(a,"Settings");
-        panel.section("General");
-        options(panel,"Open on","settings.start","CARDS",false,"DECKS","CARDS","EDITOR","SYNC","SETTINGS","LAST");
-        panel.section("Appearance");
-        options(panel,"Theme","settings.theme","DARK",true,"LIGHT","DARK","SYSTEM");
-        panel.item("Accent color",accentLabel(),this::chooseAccent);
-        panel.item("Pure black",on("settings.pureBlack",false),()->toggle("settings.pureBlack",false,true));
-        options(panel,"Interface size","settings.size","DEFAULT",true,"SMALL","DEFAULT","LARGE","LARGER");
-        options(panel,"Animations","settings.motion","SYSTEM",false,"SYSTEM","REDUCED","FULL");
-        panel.item("Artwork",on("showArtwork",true),()->toggle("showArtwork",true,false));
-        panel.section("Deck editor");
-        panel.item("Rules",display(a.pref("ruleset","standard")),this::chooseRules);
-        panel.item("Deck colors only",on("settings.autoDeckColors",false),()->toggle("settings.autoDeckColors",false,false));
-        panel.section("Data & updates");
-        panel.item("App updates",a.updates.summary(),()->a.updates.show(a));
-        panel.item("Card database",a.syncCatalog().optJSONArray("cards").length()+" cards",this::database);
-        panel.item("Check weekly",on("settings.catalogChecks",false),()->toggle("settings.catalogChecks",false,false));
-        panel.item("Backups & migration","",a::backups);
-        panel.item("About Lock On",a.updates.version,()->a.show("Lock On "+a.updates.version,"Rust for Android · Local storage\n\nData from gcg-api (gcgapi.com), ODbL 1.0. Card images and text © Bandai. Unaffiliated with Bandai."));
+    private int ruleIndex(JSONArray rules){
+        for(int i=0;i<rules.length();i++)
+            if(rules.optJSONObject(i).optString("id").equals(a.pref("ruleset","")))return i;
+        return 0;
+    }
+    private String ruleName(){
+        try{
+            JSONArray rules=rules(a.syncCatalog());
+            return rules.getJSONObject(ruleIndex(rules)).getString("name");
+        }catch(Exception e){return display(a.pref("ruleset","standard"));}
+    }
+    private static final String[] START={"DECKS","CARDS","LAST","EDITOR","SYNC","SETTINGS"};
+    private static final String[] START_LABELS={"Decks","Cards","Last screen","Editor","Sync","Settings"};
+    private static final String[] THEMES={"SYSTEM","LIGHT","DARK"};
+    private static final String[] SIZES={"SMALL","DEFAULT","LARGE","LARGER"};
+    private static final String[] MOTION={"SYSTEM","REDUCED","FULL"};
+
+
+    private void navToggle(SettingsPanel panel,String label,String detail,String key){
+        panel.toggle(label,detail,()->local().getBoolean(key,true),()->{
+            local().edit().putBoolean(key,!local().getBoolean(key,true)).apply();
+            a.navigationChanged();refreshPanel();
+        });
+    }
+    private void editorSettings(SettingsPanel panel){
+        String[] orderLabels=new String[PhoneShell.ORDERS.length];
+        for(int i=0;i<orderLabels.length;i++){
+            String[] names=PhoneShell.ORDERS[i].split("_");
+            orderLabels[i]=display(names[0])+" · "+display(names[1])+" · "+display(names[2]);
+        }
+        java.util.function.IntSupplier order=()->index(PhoneShell.ORDERS,local().getString("editorBar",PhoneShell.ORDERS[0]));
+        panel.item("Bar order",()->orderLabels[order.getAsInt()],()->
+            chooseOption("Bar order",orderLabels,order.getAsInt(),i->{
+                local().edit().putString("editorBar",PhoneShell.ORDERS[i]).apply();
+                a.navigationChanged();refreshPanel();
+            }));
+        panel.toggle("Analysis and Test on the bar","Give visible sections their own buttons beside More.",
+            ()->local().getBoolean("barExtras",false),()->{
+                local().edit().putBoolean("barExtras",!local().getBoolean("barExtras",false)).apply();
+                a.navigationChanged();refreshPanel();
+            });
+        panel.editorSections(id->!local().getStringSet("moreHidden",Collections.emptySet()).contains(id),id->{
+            Set<String> hidden=new HashSet<>(local().getStringSet("moreHidden",Collections.emptySet()));
+            if(!hidden.remove(id))hidden.add(id);
+            if(hidden.size()>=PhoneShell.PAGES.length-2){
+                a.notice("Keep at least one editor section visible");
+                return;
+            }
+            local().edit().putStringSet("moreHidden",hidden).apply();
+            a.navigationChanged();refreshPanel();
+        });
+    }
+    View settingsView(){
+        if(settingsPage!=null){refreshPanel();return settingsPage;}
+        SettingsPanel panel=new SettingsPanel(a,restoreCategory);
+        settingsPanel=panel;
+
+        panel.group(0,"General","sliders");
+        // Keep the three original startup destinations and all installed Android choices.
+        panel.segments("Open on",START_LABELS,
+            ()->index(START,a.pref("settings.start","DECKS")),i->change("settings.start",START[i],false),
+            ()->chooseOption("Open on",START_LABELS,index(START,a.pref("settings.start","DECKS")),i->change("settings.start",START[i],false)));
+        panel.item("Sort cards by",()->SORT[defaultSort()],()->sortMenu(defaultSort(),i->change("settings.cardSort",SORT_ID[i],false)));
+        panel.action("Device name",()->SyncTools.name(a),"Rename",()->SyncTools.rename(a));
+        panel.action("Welcome tour",null,"Show again",a::showTour);
+
+        panel.group(0,"Navigation bar","sync");
+        navToggle(panel,"Show Sync","Hiding Sync keeps your paired devices.","syncShown");
+        View sync=panel.action("Sync",null,"Open",()->a.showPage("SYNC"));
+        panel.visibleWhen(sync,()->!local().getBoolean("syncShown",true));
+        navToggle(panel,"Labels","Show names under navigation icons.","navLabels");
+
+        panel.group(1,"Appearance","palette");
+        panel.segments("Theme",new String[]{"System","Sky","Twilight"},()->index(THEMES,a.pref("settings.theme","DARK")),
+            i->change("settings.theme",THEMES[i],true),null);
+        toggle(panel,"Material You colors",android.os.Build.VERSION.SDK_INT>=31?"Use your wallpaper accent.":"Use the system accent.",
+            "settings.systemColors",false,true);
+        if(!a.enabled("settings.systemColors",false)){
+            panel.item("Theme color",this::accentLabel,this::chooseAccent);
+            int[] colors=new int[ACCENT.length];
+            for(int i=0;i<colors.length;i++)colors[i]=a.accentColor(ACCENT[i],false);
+            panel.accents(ACCENT_NAMES,colors,Arrays.asList(ACCENT).indexOf(a.pref("settings.themeColor","").toUpperCase(Locale.ROOT)),
+                i->accent(ACCENT[i]));
+        }
+        if(!"LIGHT".equals(a.pref("settings.theme","DARK")))
+            toggle(panel,"Pure black","Use a black background in dark mode.","settings.pureBlack",false,true);
+
+        panel.group(1,"Display","phone");
+        panel.segments("Interface size",new String[]{"Small","Default","Large","Larger"},()->index(SIZES,a.pref("settings.size","DEFAULT")),
+            i->change("settings.size",SIZES[i],true),null);
+        panel.segments("Animations",new String[]{"System","Reduced","Full"},()->index(MOTION,a.pref("settings.motion","SYSTEM")),
+            i->change("settings.motion",MOTION[i],false),null);
+        toggle(panel,"Card artwork",null,"showArtwork",true,false);
+
+        panel.group(2,"Deck editor","decks");
+        if(!a.phone.wide())editorSettings(panel);
+        toggle(panel,"Open decks as card images","Use grid view for new deck tabs.","settings.deckAsCards",true,false);
+        toggle(panel,"Deck colors only","Filter available cards when a deck reaches its color limit.","settings.autoDeckColors",true,false);
+        panel.item("Ruleset",this::ruleName,this::chooseRules);
+
+        panel.group(3,"App updates","download");
+        panel.action("Lock On",a.updates::summary,"Manage",()->a.updates.show(a));
+        panel.group(3,"Card database","database");
+        panel.action("Card list",()->a.syncCatalog()==null?"":a.syncCatalog().optJSONArray("cards").length()+" cards","Manage",this::database);
+        toggle(panel,"Weekly card list check","Check for a new list at startup.","settings.catalogChecks",false,false);
+        panel.group(3,"Backups","folder");
+        panel.action("Backups & migration",()->"Save or restore your decks and private archives.","Manage",a::backups);
+        panel.action("About Lock On",null,"Details",()->a.show("Lock On "+a.updates.version,"Rust for Android · Local storage\n\nData from gcg-api (gcgapi.com), ODbL 1.0. Card images and text © Bandai. Unaffiliated with Bandai."));
+        panel.group(3,"Reset Lock On","alert");
         panel.destructiveAction("Delete all data",this::confirmDeleteData);
-        panel.show();
+        settingsPage=panel.page(restoreOffset);
+        restoreOffset=-1;
+        return settingsPage;
     }
     private void confirmDeleteData(){
         ScrollView scroll=new ScrollView(a);
@@ -211,16 +371,30 @@ final class CatalogTools {
             a.show("Couldn’t delete data","Android declined the request. Check Lock On’s storage in Android Settings.");
         });
     }
-    private void options(SettingsPanel panel,String label,String key,String fallback,boolean restart,String... items){
-        String selected=a.pref(key,fallback);
-        panel.item(label,display(selected),()->{
-            SettingsPanel choices=new SettingsPanel(a,label);
-            choices.section("");
-            for(String code:items){
-                choices.item(display(code),code.equals(selected)?"Selected":"",()->change(key,code,restart));
-            }
-            choices.show();
+    private int defaultSort(){return index(SORT_ID,a.pref("settings.cardSort","NUMBER"));}
+    private void sortMenu(int selected,Consumer<Integer> use){
+        int[] order={0,6,1,2,4,5,3};
+        String[] labels=new String[order.length];
+        int at=0;
+        for(int i=0;i<order.length;i++){
+            labels[i]=SORT[order[i]];
+            if(order[i]==selected)at=i;
+        }
+        chooseOption("Sort cards by",labels,at,i->use.accept(order[i]));
+    }
+    void chooseSort(){
+        sortMenu(current.optInt("sort",defaultSort()),i->{
+            JSONObject next=copyFilters();
+            apply(put(next,"sort",i));
         });
+    }
+    String sortLabel(){
+        int index=current.optInt("sort",defaultSort());
+        return SORT[index>=0&&index<SORT.length?index:defaultSort()];
+    }
+    private JSONObject copyFilters(){
+        try{return new JSONObject(filterText());}
+        catch(JSONException unexpected){throw new IllegalStateException(unexpected);}
     }
     JSONObject currentFilters(){return current;}
     void setFilters(JSONObject f){
@@ -231,65 +405,337 @@ final class CatalogTools {
             JSONArray values=f.optJSONArray(key);
             if(values!=null&&values.length()>0){active=true;break;}
         }
-        a.filterButton.setActive(active);
+        if(a.filterButton.view.isSelected()!=active)a.filterButton.setActive(active);
+        a.filtersChanged();
     }
     void apply(JSONObject f){
         setFilters(f);
-        a.send("filters",filterText(),0);
+        a.refreshResults();
     }
     static final String[] KEYS={"colors","types","sets","rarities","level","cost","ap","hp"};
     static final String[] FIELDS={"colors","type","setCode","rarity","level","cost","ap","hp"};
     static final String[] LABELS={"Colors","Types","Sets","Rarities","Level","Cost","AP","HP"};
-    void filters(){
-        JSONObject f;
-        try{f=new JSONObject(filterText());}catch(Exception ignored){return;}
-        LinearLayout box=a.box(true);box.setPadding(a.dp(18),0,a.dp(18),0);
-        ScrollView scroll=new ScrollView(a);scroll.addView(box);
-        Spinner order=new Spinner(a);
-        order.setAdapter(new ArrayAdapter<>(a,android.R.layout.simple_spinner_dropdown_item,SORT));
-        order.setSelection(f.optInt("sort"));box.addView(order,a.F,a.dp(50));
-        CheckBox deck=new CheckBox(a);deck.setText("Only colors that fit this deck");deck.setChecked(f.optBoolean("deck_colors"));box.addView(deck);
-        EditText traits=new EditText(a);traits.setHint("Trait contains…");traits.setSingleLine();traits.setText(f.optString("traits"));box.addView(traits,a.F,a.W);
-        for(int k=0;k<KEYS.length;k++){
-            final int j=k;
-            TextView row=a.button(summary(f,j),v->values(f,j,(TextView)v));
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.F,a.W);lp.topMargin=a.dp(5);box.addView(row,lp);
-        }
-        a.alert("Filter & sort").setView(scroll)
-            .setOnDismissListener(d->a.filterButton.setOpen(false))
-            .setNegativeButton("Cancel",null).setNeutralButton("Reset",(d,i)->apply(defaults()))
-            .setPositiveButton("Apply",(d,i)->{
-                int sort=order.getSelectedItemPosition();
-                put(f,"sort",sort);put(f,"deck_colors",deck.isChecked());put(f,"traits",traits.getText().toString().trim());
-                if(SORT_ID[sort].equals(a.pref("settings.cardSort","NUMBER")))apply(f);
-                else{
-                    setFilters(f);
-                    change("settings.cardSort",SORT_ID[sort],false);
-                }
-            }).show();
-        a.filterButton.setOpen(true);
+    // The installed catalog is immutable. A mirror or restore can replace it even
+    // when the version number stays the same. Avoid retaining the previous cards.
+    private FilterChoices choices(){
+        JSONArray cards=a.syncCatalog().optJSONArray("cards");
+        FilterChoices cached=filterChoices;
+        if(cached==null||cached.source.get()!=cards)filterChoices=cached=new FilterChoices(cards);
+        return cached;
     }
+    private static final class FilterChoices {
+        final WeakReference<JSONArray> source;
+        final String[][] labels=new String[4][];
+        final List<List<Integer>> stats=new ArrayList<>();
+        FilterChoices(JSONArray cards){
+            source=new WeakReference<>(cards);
+            List<SortedSet<String>> text=new ArrayList<>();
+            List<SortedSet<Integer>> numbers=new ArrayList<>();
+            for(int i=0;i<4;i++){
+                text.add(new TreeSet<>(String.CASE_INSENSITIVE_ORDER));
+                numbers.add(new TreeSet<>());
+            }
+            for(int i=0;i<cards.length();i++){
+                JSONObject card=cards.optJSONObject(i);
+                for(int j=0;j<4;j++){
+                    Object value=card.opt(FIELDS[j]);
+                    SortedSet<String> all=text.get(j);
+                    if(value instanceof JSONArray){
+                        JSONArray list=(JSONArray)value;
+                        for(int n=0;n<list.length();n++)all.add(list.optString(n));
+                    }else if(!card.isNull(FIELDS[j])&&!value.toString().isEmpty())all.add(value.toString());
+                    String field=FIELDS[j+4];
+                    if(!card.isNull(field))numbers.get(j).add(card.optInt(field));
+                }
+            }
+            for(int j=0;j<4;j++){
+                labels[j]=text.get(j).toArray(new String[0]);
+                stats.add(new ArrayList<>(numbers.get(j)));
+            }
+        }
+    }
+    private Dialog filterSheet;
+    private TextView resultsButton;
+    void resultsChanged(){
+        if(resultsButton==null)return;
+        int count=a.cards.length();
+        String label=count==1?"Show 1 card":"Show "+count+" cards";
+        if(!label.contentEquals(resultsButton.getText()))resultsButton.setText(label);
+    }
+    void filters(){
+        if(filterSheet!=null||!a.ready)return;
+        new FilterSheet().show();
+    }
+
+    /** The sheet stays open while Rust filters the live catalog. Each request gets its own snapshot. */
+    private final class FilterSheet {
+        final Dialog drawer=new Dialog(a);
+        final LinearLayout body=a.box(true);
+        final ScrollView scroll=new ScrollView(a);
+        final boolean editor="EDITOR".equals(a.currentPage());
+        final JSONObject options=copyFilters();
+        final ArrayList<Runnable> refresh=new ArrayList<>();
+        final EditText trait=new EditText(a);
+        final Runnable search=this::commit;
+        boolean resetting;
+
+        void show(){
+            drawer.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            drawer.setCanceledOnTouchOutside(true);
+            LinearLayout sheet=a.box(true);
+            sheet.setPadding(a.dp(16),a.dp(8),a.dp(16),a.dp(16));
+            LinearLayout header=a.box(false);
+            header.addView(a.heading("Filters",19),a.flex());
+            header.addView(a.closeButton(drawer,false),a.dp(48),a.dp(48));
+            sheet.addView(header,a.F,a.W);
+
+            body.setPadding(0,0,0,a.dp(8));
+            if(editor){
+                CheckBox fit=new CheckBox(a);
+                fit.setText("Deck colors only");fit.setTextColor(a.INK);
+                fit.setButtonTintList(new android.content.res.ColorStateList(
+                    new int[][]{new int[]{android.R.attr.state_checked},new int[0]},
+                    new int[]{a.MINT,a.SUB}));
+                fit.setTextSize(14*a.fontScale);fit.setMinHeight(a.dp(44));
+                fit.setOnCheckedChangeListener((button,on)->{
+                    if(resetting)return;
+                    put(options,"deck_colors",on);
+                    if(on)options.remove("colors");
+                    update();
+                });
+                refresh.add(()->fit.setChecked(options.optBoolean("deck_colors")));
+                body.addView(fit,a.F,a.W);
+            }
+            // The full selectors include uncommon types present in imported catalogs.
+            pickers(0,1);
+            List<List<Integer>> stats=choices().stats;
+            for(int k=0;k<stats.size();k++){
+                if(stats.get(k).isEmpty())continue;
+                String label=LABELS[k+4];
+                LinearLayout line=a.box(false);
+                TextView caption=a.text(label,13,a.SUB,true);
+                line.addView(caption,a.dp(46),a.W);
+                line.addView(new NumberStrip(k+4,stats.get(k)),a.flex());
+                body.addView(line,a.F,a.W);
+            }
+            pickers(2,3);
+            trait.setHint("Trait contains…");
+            trait.setContentDescription("Trait");
+            trait.setTextSize(15*a.fontScale);
+            trait.setTextColor(a.INK);trait.setHintTextColor(a.SUB);
+            trait.setBackground(a.pill(a.BLUE,10));trait.setPadding(a.dp(12),a.dp(8),a.dp(8),a.dp(8));
+            trait.setSingleLine();trait.setMinHeight(a.dp(48));trait.setText(options.optString("traits"));
+            trait.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+            trait.addTextChangedListener(new TextWatcher(){
+                public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+                public void onTextChanged(CharSequence s,int start,int before,int count){}
+                public void afterTextChanged(Editable text){
+                    if(resetting)return;
+                    put(options,"traits",text.toString().trim());
+                    trait.removeCallbacks(search);trait.postDelayed(search,120);
+                }
+            });
+            body.addView(trait,a.F,a.W);
+            scroll.setClipToPadding(false);
+            scroll.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_INSET);
+            scroll.setScrollBarSize(a.dp(2));
+            scroll.addView(body,a.F,a.W);
+            // Give excess height to the scrollable middle, keeping both actions above the IME.
+            sheet.addView(scroll,new LinearLayout.LayoutParams(a.F,a.W,1));
+            LinearLayout footer=a.box(false);
+            footer.setPadding(0,a.dp(4),0,0);
+            TextView clear=a.button("Reset",v->reset());
+            clear.setBackground(a.pill(a.BLUE,10));clear.setTextColor(a.INK);
+            footer.addView(clear,a.dp(86),a.W);
+            resultsButton=a.primary("Show cards",v->drawer.dismiss());
+            LinearLayout.LayoutParams lp=a.flex();lp.setMarginStart(a.dp(8));
+            footer.addView(resultsButton,lp);
+            sheet.addView(footer,a.F,a.W);
+            updateControls();resultsChanged();
+
+            drawer.setContentView(sheet);
+            drawer.create();
+            Window window=drawer.getWindow();
+            window.setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+            window.setBackgroundDrawable(new android.graphics.drawable.InsetDrawable(a.pill(a.PANEL,16),a.dp(8)));
+            window.setLayout(Math.min(a.dp(496),a.getResources().getDisplayMetrics().widthPixels),a.W);
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                |WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+            window.setWindowAnimations(a.motion()?android.R.style.Animation_InputMethod:0);
+            filterSheet=drawer;
+            drawer.setOnDismissListener(d->{
+                trait.removeCallbacks(search);
+                resultsButton=null;filterSheet=null;
+                if(!a.isFinishing()&&!a.isDestroyed()&&a.ready)commit();
+            });
+            drawer.show();
+        }
+
+        void pickers(int first,int second){
+            LinearLayout line=a.box(false);
+            for(int choice:new int[]{first,second}){
+                TextView row=a.button("",v->values(options,choice,()->{
+                    if(choice==0&&hasValues("colors"))put(options,"deck_colors",false);
+                    update();
+                }));
+                row.setCompoundDrawablesRelative(null,null,a.inlineIcon("chevd",a.SUB),null);
+                row.setTextSize(13*a.fontScale);
+                row.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+                row.setPaddingRelative(a.dp(10),a.dp(6),a.dp(6),a.dp(6));
+                row.setMaxLines(2);row.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                row.setMinHeight(a.dp(48));
+                LinearLayout.LayoutParams p=a.flex();
+                if(choice==first)p.setMarginEnd(a.dp(8));
+                line.addView(row,p);
+                refresh.add(()->{
+                    boolean active=hasValues(KEYS[choice]);
+                    String label=summary(options,choice);
+                    if(row.isSelected()==active&&label.contentEquals(row.getText()))return;
+                    row.setSelected(active);
+                    row.setText(label);
+                    row.setTextColor(active?a.MINT:a.INK);
+                    android.graphics.drawable.GradientDrawable bg=a.pill(a.BLUE,10);
+                    if(active)bg.setStroke(a.dp(1),a.MINT);
+                    row.setBackground(bg);
+                });
+            }
+            LinearLayout.LayoutParams space=new LinearLayout.LayoutParams(a.F,a.W);
+            space.setMargins(0,a.dp(6),0,a.dp(8));
+            body.addView(line,space);
+        }
+        boolean hasValues(String key){
+            JSONArray values=options.optJSONArray(key);
+            return values!=null&&values.length()>0;
+        }
+        void updateControls(){
+            resetting=true;
+            for(Runnable r:refresh)r.run();
+            resetting=false;
+        }
+        void reset(){
+            for(String key:KEYS)options.remove(key);
+            options.remove("traits");
+            put(options,"deck_colors",editor&&a.enabled("settings.autoDeckColors",true));
+            resetting=true;
+            trait.setText("");resetting=false;
+            update();
+        }
+        void update(){
+            updateControls();commit();
+        }
+        void commit(){
+            trait.removeCallbacks(search);
+            String state=options.toString();
+            if(state.equals(filterText()))return;
+            try{apply(new JSONObject(state));}
+            catch(JSONException unexpected){throw new IllegalStateException(unexpected);}
+        }
+
+        /** Let the scroll view keep vertical drags. A horizontal drag selects a contiguous run. */
+        private final class NumberStrip extends LinearLayout {
+            final String key;
+            final List<Integer> values;
+            final int slop=ViewConfiguration.get(a).getScaledTouchSlop();
+            int anchor,end;
+            float downX,downY;
+            NumberStrip(int field,List<Integer> numbers){
+                super(a);
+                key=KEYS[field];values=numbers;
+                setGravity(Gravity.CENTER_VERTICAL);
+                setBaselineAligned(false);
+                for(int number:values){
+                    TextView chip=a.text(Integer.toString(number),13,a.INK,true);
+                    chip.setGravity(Gravity.CENTER);
+                    chip.setMinHeight(a.dp(48));
+                    chip.setContentDescription(LABELS[field]+" "+number);
+                    chip.setOnClickListener(v->{
+                        JSONArray list=options.optJSONArray(key);
+                        if(list==null)list=new JSONArray();
+                        int index=find(list,number);
+                        if(index>=0)list.remove(index);else list.put(number);
+                        put(options,key,list);paint();commit();
+                    });
+                    a.interactive(chip,7);
+                    LinearLayout.LayoutParams lp=a.flex();lp.setMargins(a.dp(1),a.dp(3),a.dp(1),a.dp(3));
+                    addView(chip,lp);
+                }
+                refresh.add(this::paint);
+            }
+            int find(JSONArray list,int number){
+                if(list!=null)for(int i=0;i<list.length();i++)if(number==list.optInt(i))return i;
+                return -1;
+            }
+            void paint(){
+                JSONArray list=options.optJSONArray(key);
+                for(int i=0;i<values.size();i++){
+                    TextView cell=(TextView)getChildAt(i);
+                    boolean selected=find(list,values.get(i))>=0;
+                    if(cell.getBackground()!=null&&cell.isSelected()==selected)continue;
+                    cell.setSelected(selected);
+                    cell.setTextColor(selected?a.BG:a.INK);
+                    android.graphics.drawable.GradientDrawable bg=a.pill(selected?a.MINT:a.BLUE,7);
+                    cell.setBackground(bg);
+                }
+            }
+            int at(float x){
+                int index=(int)(x*values.size()/Math.max(1,getWidth()));
+                index=Math.max(0,Math.min(values.size()-1,index));
+                return getLayoutDirection()==View.LAYOUT_DIRECTION_RTL?values.size()-1-index:index;
+            }
+            void range(float x){
+                int pos=at(x);
+                if(end==pos)return;
+                end=pos;
+                JSONArray run=new JSONArray();
+                for(int i=Math.min(anchor,pos);i<=Math.max(anchor,pos);i++)run.put(values.get(i));
+                put(options,key,run);paint();trait.removeCallbacks(search);trait.postDelayed(search,40);
+            }
+            @Override public boolean onInterceptTouchEvent(MotionEvent e){
+                if(e.getActionMasked()==MotionEvent.ACTION_DOWN){
+                    downX=e.getX();downY=e.getY();anchor=at(downX);end=-1;
+                }else if(e.getActionMasked()==MotionEvent.ACTION_MOVE){
+                    float x=Math.abs(e.getX()-downX);
+                    if(x>slop&&x>Math.abs(e.getY()-downY)){
+                        requestDisallowInterceptTouchEvent(true);
+                        range(e.getX());
+                        return true;
+                    }
+                }
+                return false;
+            }
+            @Override public boolean onTouchEvent(MotionEvent e){
+                if(e.getActionMasked()==MotionEvent.ACTION_UP&&end<0&&Math.abs(e.getX()-downX)<slop)
+                    getChildAt(anchor).performClick();
+                else if(e.getActionMasked()==MotionEvent.ACTION_UP||e.getActionMasked()==MotionEvent.ACTION_MOVE&&Math.abs(e.getX()-downX)>slop)
+                    range(e.getX());
+                if(e.getActionMasked()==MotionEvent.ACTION_CANCEL||e.getActionMasked()==MotionEvent.ACTION_UP){
+                    requestDisallowInterceptTouchEvent(false);
+                    if(end>=0)commit();
+                }
+                return true;
+            }
+        }
+    }
+
     String summary(JSONObject f,int j){
         JSONArray selected=f.optJSONArray(KEYS[j]);int count=selected==null?0:selected.length();
-        return LABELS[j]+"   ·   "+(count==0?"All":count==1?selected.optString(0):count+" selected");
+        return LABELS[j]+" · "+(count==0?"All":count==1?selected.optString(0):count+" selected");
     }
-    void values(JSONObject f,int j,TextView row){
-        JSONArray cards=a.syncCatalog().optJSONArray("cards");
-        SortedSet<String> all=new TreeSet<>(j>=4?(x,y)->Integer.compare(Integer.parseInt(x),Integer.parseInt(y)):String.CASE_INSENSITIVE_ORDER);
-        for(int k=0;k<cards.length();k++){
-            JSONObject card=cards.optJSONObject(k);Object v=card.opt(FIELDS[j]);
-            if(v instanceof JSONArray){JSONArray colors=(JSONArray)v;for(int n=0;n<colors.length();n++)all.add(colors.optString(n));}
-            else if(!card.isNull(FIELDS[j])&&!v.toString().isEmpty())all.add(v.toString());
-        }
-        String[] vals=all.toArray(new String[0]);boolean[] check=new boolean[vals.length];
+    void values(JSONObject f,int j,Runnable changed){
+        String[] vals=choices().labels[j];
+        boolean[] check=new boolean[vals.length];
         JSONArray old=f.optJSONArray(KEYS[j]);
-        for(int k=0;old!=null&&k<old.length();k++){int ix=Arrays.asList(vals).indexOf(old.optString(k));if(ix>=0)check[ix]=true;}
+        for(int k=0;old!=null&&k<old.length();k++){
+            String value=old.optString(k);
+            int ix=Arrays.binarySearch(vals,value,String.CASE_INSENSITIVE_ORDER);
+            if(ix>=0&&vals[ix].equals(value))check[ix]=true;
+        }
         a.alert(LABELS[j]).setMultiChoiceItems(vals,check,(d,i,b)->check[i]=b)
-            .setNeutralButton("All",(d,i)->{f.remove(KEYS[j]);row.setText(summary(f,j));})
+            .setNeutralButton("All",(d,i)->{f.remove(KEYS[j]);changed.run();})
             .setNegativeButton("Cancel",null).setPositiveButton("Done",(d,i)->{
                 JSONArray chosen=new JSONArray();
-                for(int k=0;k<check.length;k++)if(check[k])chosen.put(j>=4?(Object)Integer.valueOf(vals[k]):vals[k]);
-                put(f,KEYS[j],chosen);row.setText(summary(f,j));
+                for(int k=0;k<check.length;k++)if(check[k])chosen.put(vals[k]);
+                put(f,KEYS[j],chosen);changed.run();
             }).show();
     }
     void database(){

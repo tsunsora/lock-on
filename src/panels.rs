@@ -52,6 +52,7 @@ enum Work {
 }
 #[derive(Default)]
 pub struct Panels {
+    pub(super) review_exports: Option<PathBuf>,
     pub scale: f32,
     renamed: bool,
     job: Option<Receiver<Result<Work>>>,
@@ -322,10 +323,19 @@ impl State {
     pub(super) fn apply_scale(&self, a: &App) {
         let scale = self.panels.scale * self.catalog.scale;
         if (scale - a.window().scale_factor()).abs() > 0.01 {
-            a.window()
-                .dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged {
-                    scale_factor: scale,
+            use slint::platform::WindowEvent;
+            let window = a.window();
+            let physical = window.size();
+            window.dispatch_event(WindowEvent::ScaleFactorChanged {
+                scale_factor: scale,
+            });
+            // A preference change doesn't resize the native window. Keep layout and
+            // pointer hit testing in sync with the new logical viewport immediately.
+            if physical.width > 0 && physical.height > 0 {
+                window.dispatch_event(WindowEvent::Resized {
+                    size: physical.to_logical(scale),
                 });
+            }
         }
     }
     fn check_catalog(&mut self, a: &App, current: u64) -> Result<()> {
@@ -376,13 +386,13 @@ impl State {
             .unwrap_or("6750A4")
             .to_ascii_uppercase();
         a.set_swatch(selected(&SWATCHES, &color, -1));
-        if hex_color(&a.get_theme_hex()).as_deref() != Some(&color) {
-            a.set_theme_hex(if color.is_empty() {
-                "".into()
-            } else {
-                format!("#{color}").into()
-            });
-        }
+        let saved: slint::SharedString = if color.is_empty() {
+            "".into()
+        } else {
+            format!("#{color}").into()
+        };
+        a.set_saved_hex(saved.clone());
+        a.set_theme_hex(saved);
         let style = selected(&STYLES, v["settings.colorStyle"].as_str().unwrap_or(""), 0);
         a.set_color_style(style);
         if a.get_screen() == 3 && !(a.get_system_colors() && a.get_usable_accent()) {
@@ -434,6 +444,7 @@ impl State {
 
     fn preference(&mut self, a: &App, cmd: &str, i: usize) -> Result<()> {
         let mut v = catalog::prefs(&self.db)?;
+        let before = v.clone();
         let pick = |choices: &[&str]| choices.get(i).map(|s| json!(s)).ok_or("Unknown choice");
         match cmd {
             "pref-start" => v["settings.start"] = pick(&START)?,
@@ -448,16 +459,8 @@ impl State {
             }
             "pref-swatch" => v["settings.themeColor"] = pick(&SWATCHES)?,
             "pref-hex" => {
-                let Some(code) = hex_color(&a.get_theme_hex()) else {
-                    return if i == 0 {
-                        Ok(())
-                    } else {
-                        Err("Enter a six-digit hex color".into())
-                    };
-                };
-                if v["settings.themeColor"] == code {
-                    return Ok(());
-                }
+                let code = hex_color(&a.get_theme_hex())
+                    .ok_or("Enter a six-digit hex color, such as #2E86C1.")?;
                 v["settings.themeColor"] = json!(code);
             }
             "pref-artwork" => v["showArtwork"] = json!((!self.catalog.art).to_string()),
@@ -477,9 +480,13 @@ impl State {
                 v["ruleset"] = rule["id"].clone();
             }
             "pref-reset-divider" => {
-                self.prefs.editor_width = 0.;
+                let previous = std::mem::take(&mut self.prefs.editor_width);
+                if let Err(e) = self.save_tabs() {
+                    self.prefs.editor_width = previous;
+                    return Err(e);
+                }
                 a.set_editor_width(0.);
-                self.remember();
+                a.invoke_show_toast("Default deck width restored".into(), ToastKind::Success);
                 return Ok(());
             }
             // Navigation visibility and the device name belong to this installation only.
@@ -502,18 +509,25 @@ impl State {
                     self.panels.renamed = true;
                     a.set_dialog(0);
                     self.settings(a)?;
+                    a.invoke_show_toast(
+                        "Device name saved for next launch".into(),
+                        ToastKind::Success,
+                    );
                 }
                 return Ok(());
             }
             "pref-backup" | "pref-archive" => {
                 let private = cmd == "pref-archive";
                 let kind = if private { "private-archive" } else { "backup" };
-                if let Some(dest) = rfd::FileDialog::new()
-                    .set_file_name(format!("lock-on-{kind}-{}.json", now()))
-                    .save_file()
-                {
+                let dest = match &self.panels.review_exports {
+                    Some(dir) => Some(dir.join(format!("{kind}.json"))),
+                    None => rfd::FileDialog::new()
+                        .set_file_name(format!("lock-on-{kind}-{}.json", now()))
+                        .save_file(),
+                };
+                if let Some(dest) = dest {
                     if private {
-                        fs::write(dest, self.db.private_archive()?).map_err(err)?;
+                        exchange::save_new(&dest, &self.db.private_archive()?)?;
                         a.invoke_show_toast("Private archive saved".into(), ToastKind::Success);
                     } else {
                         exchange::save_backup(&dest, &self.db.library()?)?;
@@ -524,7 +538,26 @@ impl State {
             }
             _ => return Err("Unknown preference".into()),
         }
-        self.db.set("settings", &v.to_string())?;
+        if before == v {
+            if matches!(cmd, "pref-swatch" | "pref-hex") {
+                self.settings(a)?;
+                if cmd == "pref-hex" {
+                    a.invoke_show_toast("Theme color applied".into(), ToastKind::Success);
+                }
+            }
+            return Ok(());
+        }
+        let fresh = self.db.save_settings(&v.to_string(), &mut self.lib)?;
+        if cmd == "pref-deck-colors" {
+            for (id, tab) in &mut self.views {
+                if id != "cards" {
+                    // Re-evaluate the new default on entry, keeping manual color picks.
+                    tab.only = false;
+                    tab.colors_applied = tab.color != 0;
+                    tab.scroll = 0.;
+                }
+            }
+        }
         if cmd == "pref-sort" {
             // Kotlin initializes every tab's sort and scroll position on a new default.
             if a.get_default_sort() as usize != i {
@@ -534,7 +567,19 @@ impl State {
                 }
             }
         }
-        self.refresh_data(a)
+        if !fresh || self.loaded_catalog != self.lib.catalog_generation || a.get_screen() != 3 {
+            self.refresh_data(a)?;
+        } else {
+            catalog::apply_preferences(&mut self.catalog, &v)?;
+            if cmd == "pref-size" {
+                self.apply_scale(a);
+            }
+            self.refresh_view(a);
+        }
+        if cmd == "pref-hex" {
+            a.invoke_show_toast("Theme color applied".into(), ToastKind::Success);
+        }
+        Ok(())
     }
     fn available_devices(&self) -> Result<Vec<(String, String, bool)>> {
         let mut peers = self
@@ -578,22 +623,21 @@ impl State {
                             entry.1 += 1;
                         }
                     }
-                    row(&r.deck.name, if chosen { "Selected" } else { "" })
+                    ui::SendChoice {
+                        label: r.deck.name.as_str().into(),
+                        selected: chosen,
+                        count: 1,
+                    }
                 })
                 .collect(),
         ));
         a.set_send_folders(items(
             folders
                 .into_iter()
-                .map(|(name, (n, k))| {
-                    row(
-                        name,
-                        &if n == k {
-                            format!("✓  {n}")
-                        } else {
-                            n.to_string()
-                        },
-                    )
+                .map(|(name, (n, k))| ui::SendChoice {
+                    label: name.into(),
+                    count: n as i32,
+                    selected: n == k,
                 })
                 .collect(),
         ));
@@ -946,7 +990,7 @@ impl State {
                 } else {
                     a.get_first().trim().to_string()
                 };
-                if !url.is_empty() && !url.starts_with("https://") {
+                if i != 0 && !url.starts_with("https://") {
                     return Err("Enter an HTTPS card list link.".into());
                 }
                 if self.panels.download.is_some() {

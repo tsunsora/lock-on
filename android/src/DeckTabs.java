@@ -14,6 +14,27 @@ import org.json.*;
 final class DeckTabs {
     private final MainActivity a;
     private final Map<String,Position> views=new HashMap<>();
+    private Set<String> retained;
+    final Map<String,String> printings=new HashMap<>();
+    private static final String CATALOG=":browser";
+    static final class Saved {
+        final Map<String,Position> views;
+        final Set<String> open;
+        final Map<String,String> printings;
+        final String key;
+        Saved(DeckTabs tabs){
+            printings=new HashMap<>(tabs.printings);
+            views=new HashMap<>(tabs.views);open=new LinkedHashSet<>(tabs.open.keySet());key=tabs.key;
+        }
+    }
+    Saved save(){remember();return new Saved(this);}
+    private String retainedKey="";
+    void retain(Saved saved){
+        if(saved==null)return;
+        printings.putAll(saved.printings);
+        retainedKey=saved.key;
+        retained=saved.open;views.putAll(saved.views);
+    }
     private final Map<String,TextView> open=new LinkedHashMap<>();
     private final HorizontalScrollView strip;
     private final LinearLayout chips;
@@ -28,6 +49,8 @@ final class DeckTabs {
         String query="";
         android.os.Parcelable scroll;
         JSONObject filters;
+        boolean grid=true, side;
+        String category="";
         Position(String id,JSONObject filters){this.id=id;this.filters=filters;}
         String view(){
             JSONObject v=CatalogTools.put(new JSONObject(),"id",id);
@@ -63,26 +86,53 @@ final class DeckTabs {
         };
         strip.addView(rail,a.W,a.W);
         LinearLayout.LayoutParams row=new LinearLayout.LayoutParams(a.F,a.W);
-        row.topMargin=a.dp(8);
+        row.setMargins(a.dp(12),0,a.dp(12),a.dp(4));
         strip.setVisibility(View.GONE);root.addView(strip,row);
     }
-    void remember(){
-        if(key.isEmpty())return;
+    Position capture(){
         Position p=new Position(key,a.tools.currentFilters());p.query=a.search.getText().toString();
         // GridView's selection is not its scroll position in touch mode.
         p.scroll=a.list.onSaveInstanceState();
-        views.put(key+(a.inDeck?":deck":":cards"),p);
+        p.grid=a.grid;p.side=a.phone.browser.side;p.category=a.phone.browser.category;
+        return p;
     }
-    private Position position(String id,boolean deck){
-        Position p=views.get(id+(deck?":deck":":cards"));
-        return p!=null?p:new Position(id,a.tools.defaults());
+    void remember(){
+        if(a.phone.catalog())views.put(CATALOG,capture());
+        else if(a.phone.editor()&&!key.isEmpty()&&(a.phone.wide()||a.phone.browser.browsing()))
+            views.put(key+(a.inDeck?":deck":":cards"),capture());
     }
-    Position destination(int index){return position(ids.optString(index),true);}
+    private Position position(String id,boolean deck,boolean catalog){
+        String slot=catalog?CATALOG:id+(deck?":deck":":cards");
+        Position p=views.get(slot);
+        if(p!=null){
+            if(!catalog||p.id.equals(id))return p;
+            // A catalog position must never override the selection of a newer deck.
+            Position current=new Position(id,p.filters);
+            current.query=p.query;current.scroll=p.scroll;current.grid=p.grid;
+            return current;
+        }
+        p=new Position(id,a.tools.defaults(!deck&&!catalog));
+        p.grid=deck?a.enabled("settings.deckAsCards",true):a.getPreferences(0).getBoolean("grid",true);
+        return p;
+    }
+    Position initial(String selected,boolean deck,boolean catalog){
+        return position(retainedKey.isEmpty()?selected:retainedKey,deck,catalog);
+    }
+    void defaultsChanged(){
+        for(Map.Entry<String,Position> entry:views.entrySet()){
+            JSONObject defaults=a.tools.defaults(entry.getKey().endsWith(":cards"));
+            Position p=entry.getValue();
+            CatalogTools.put(p.filters,"sort",defaults.optInt("sort"));
+            CatalogTools.put(p.filters,"deck_colors",defaults.optBoolean("deck_colors"));
+            p.scroll=null;
+        }
+    }
+    Position destination(int index){return position(ids.optString(index),true,false);}
     // Bind controls before the single destination page is rendered. Restore the
     // scroll position only after GridView has received the matching dataset.
     Runnable bind(Position p,boolean deck){
         int fallback=a.inDeck==deck?0:deck?18:-18;
-        a.inDeck=deck;a.tabs();
+        a.inDeck=deck;a.phone.browser.bind(p);
         if(!android.text.TextUtils.equals(a.search.getText(),p.query))a.search.setText(p.query);
         a.search.setSelection(p.query.length());a.search.removeCallbacks(a.filter);
         a.tools.setFilters(p.filters);
@@ -94,8 +144,7 @@ final class DeckTabs {
         };
     }
     void restore(boolean deck){
-        Position p=position(key,deck);
-        a.getPreferences(0).edit().putBoolean("editor",deck).apply();
+        Position p=position(key,deck,a.phone.catalog());
         a.apply("view",p.view(),deck?1:0,bind(p,deck));
     }
     private boolean sameTabs(JSONArray next,JSONArray labels){
@@ -117,7 +166,7 @@ final class DeckTabs {
             // Only the content between the header and bottom navigation moves.
             // Exclude the grid's rows so a strip reveal never captures the cards.
             ChangeBounds move=new ChangeBounds();
-            for(int i=root.indexOfChild(strip)+1;i<=root.indexOfChild(a.empty);i++)
+            for(int i=root.indexOfChild(strip)+1;i<root.getChildCount();i++)
                 move.addTarget(root.getChildAt(i));
             TransitionSet change=new TransitionSet();
             change.addTransition(move.setDuration(140));
@@ -154,10 +203,10 @@ final class DeckTabs {
         return chip;
     }
     private void show(Set<String> next){
-        boolean visible=next.size()>1;
+        boolean visible=a.phone.editor()&&next.size()>1;
         transition(visible);
         for(String id:new ArrayList<>(open.keySet()))if(!next.contains(id))chips.removeView(open.remove(id));
-        views.keySet().removeIf(k->!next.contains(k.substring(0,k.lastIndexOf(':'))));
+        views.keySet().removeIf(k->!k.equals(CATALOG)&&!next.contains(k.substring(0,k.lastIndexOf(':'))));
         for(String id:next){
             TextView label=open.get(id);
             if(label==null){
@@ -183,9 +232,9 @@ final class DeckTabs {
         key=ids.optString(a.active);
         Set<String> valid=new HashSet<>();
         for(int i=0;i<ids.length();i++)valid.add(ids.optString(i));
-        Set<String> tabs=new LinkedHashSet<>(open.keySet());
-        tabs.retainAll(valid);tabs.add(key);
-        if(tabs.size()>6)tabs.remove(tabs.iterator().next());
+        Set<String> tabs=new LinkedHashSet<>(retained==null?open.keySet():retained);
+        retained=null;
+        tabs.retainAll(valid);
         if(!previous.isEmpty()&&!previous.equals(key)){
             List<String> before=new ArrayList<>(open.keySet());
             int direction=open.containsKey(key)&&before.indexOf(key)<before.indexOf(previous)?-1:1;
@@ -193,6 +242,16 @@ final class DeckTabs {
             arrival=direction*18;
         }
         show(tabs);
+    }
+    void openActive(){
+        if(key.isEmpty()||open.containsKey(key))return;
+        Set<String> tabs=new LinkedHashSet<>(open.keySet());
+        tabs.add(key);
+        if(tabs.size()>6)tabs.remove(tabs.iterator().next());
+        show(tabs);
+    }
+    void visible(boolean editor){
+        strip.setVisibility(editor&&open.size()>1?View.VISIBLE:View.GONE);
     }
     void cycle(int direction){
         if(ids.length()>1&&a.ready)a.send("switch","",(a.active+direction+ids.length())%ids.length());
@@ -214,7 +273,7 @@ final class DeckTabs {
                     case DragEvent.ACTION_DROP:
                         if(!a.ready)return false;
                         if(!a.inDeck)a.send(index==0?"adjust":"side",number,1);
-                        else if(index==2)a.send(card.optInt("qty")>0?"adjust":"side",number,-1);
+                        else if(index==2)a.send(a.phone.browser.side?"side":"adjust",number,-1);
                         else a.send("move",number,index==0?-1:1);
                         break;
                     case DragEvent.ACTION_DRAG_ENDED:a.dropZone.removeAllViews();a.dropZone.setVisibility(View.GONE);break;

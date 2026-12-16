@@ -30,7 +30,8 @@ pub fn request(p: &mut Practice, cat: &Catalog, deck: &Deck, arg: &str) -> Resul
                 .map(|(_, a)| a)
                 .or(c.art.as_ref())
         });
-        json!({"name":card.map_or(id,|c|&c.name),"id":id,"art":art.map_or("",String::as_str)})
+        json!({"name":card.map_or(id,|c|&c.name),"id":id,"art":art.map_or("",String::as_str),
+            "burst":card.is_some_and(|c|c.display().to_lowercase().contains("burst】"))})
     };
     let hand: Vec<_> = p.hand.iter().map(face).collect();
     let shields: Vec<_> = p.shields.iter().map(face).collect();

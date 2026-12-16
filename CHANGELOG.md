@@ -1,5 +1,23 @@
 # Changelog
 
+## 26.12.50 (2026-12-16)
+
+- Android reuses recent search and filter results, loads smaller thumbnails for the gallery and skips redundant work when editing quantities.
+- Android opens on the deck library with separate Cards, Sync and Settings screens. A six-step tour introduces the phone controls.
+- Open a deck to switch between Deck, Add cards, Analysis and Test. More opens matches, versions, export and text editing. Use Back to return to the library.
+- The phone grid shows full card art. Quantity controls appear only while editing. Switch between the main deck and side deck, drag across stat ranges in Filters and keep separate searches for each deck and the catalog.
+- The Android library uses one cover per deck. You can search card names, filter by folder and drag decks into folders.
+- Settings now groups related controls and shows what each option changes. Android keeps Settings open when you change a preference or cancel a choice.
+- Windows dropdowns support the keyboard and Escape. Section transitions and selection highlights follow the new choice. Reduced Motion skips movement.
+- Changing Deck colors only on Windows now updates open decks. Reset width shows when the default is already in use.
+- Windows protects existing private archives from being overwritten and checks custom card list links before downloading.
+- Windows shows each selected Level, Cost, AP and HP value separately. Drag across a range or use the arrow keys and Space to pick individual numbers. Dragging back to the starting number now selects just that number.
+- Set and Rarity keep their labels alongside the selection. The Trait field keeps its width when you start typing, and narrow panes stack the stat rows.
+- Windows and Android share a clearer set of outline icons. Search, filters, dropdowns and selection marks now match across screens.
+- On Windows, hover over an icon button to see what it does. Duplicate, Notes and Print sheet each have their own symbol. Selected Sync folders show one checkmark alongside the deck count.
+- The Filters drawer slides open and closed. On Windows the cards move with it. On Android the panel slides up from the bottom. Reduced Motion skips the transition.
+- The Filters icon stays still. The button highlights only when you select extra filters.
+
 ## 26.12.44 (2026-12-16)
 
 - Windows and Android now offer **Delete all data** in Settings under Data & updates. Type **DELETE** and confirm to start fresh on this device. Backups saved outside the app and data on other devices stay unchanged.

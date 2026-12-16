@@ -13,14 +13,14 @@ import org.json.*;
 /** Deck actions. All committed changes go through Rust and the serial save queue. */
 final class DeckTools {
     private static final String SIDE="CONSIDERING";
-    private static JSONObject obj(Object... pairs) {
+    static JSONObject obj(Object... pairs) {
         JSONObject o=new JSONObject();
         try {for(int i=0;i<pairs.length;i+=2)o.put((String)pairs[i],pairs[i+1]);}
         catch(JSONException bad){throw new IllegalArgumentException(bad);}
         return o;
     }
-    private static String value(JSONObject o,String k){return o.isNull(k)?"":o.optString(k);}
-    private static String join(JSONArray list,String sep){
+    static String value(JSONObject o,String k){return o.isNull(k)?"":o.optString(k);}
+    static String join(JSONArray list,String sep){
         StringBuilder s=new StringBuilder();
         for(int i=0;list!=null&&i<list.length();i++){if(i!=0)s.append(sep);s.append(list.optString(i));}
         return s.toString();
@@ -44,7 +44,7 @@ final class DeckTools {
         if(multiline){input.setMinLines(2);input.setMaxLines(6);}
         l.addView(input,-1,-2);return input;
     }
-    private static void prompt(MainActivity a,String title,String label,String initial,Consumer<String> done){
+    static void prompt(MainActivity a,String title,String label,String initial,Consumer<String> done){
         LinearLayout l=panel(a);EditText input=field(a,l,label,initial,false);
         AlertDialog d=form(a,title,l).setPositiveButton("Save",null).show();
         d.getButton(-1).setOnClickListener(v->{
@@ -53,14 +53,14 @@ final class DeckTools {
             done.accept(name);d.dismiss();
         });
     }
-    private static void confirm(MainActivity a,String title,String body,String action,Runnable go){
+    static void confirm(MainActivity a,String title,String body,String action,Runnable go){
         a.alert(title).setMessage(body).setNegativeButton("Cancel",null)
             .setPositiveButton(action,(dialog,i)->go.run()).show();
     }
     static void menu(MainActivity a){
         if(!a.ready)return;
         a.query("library","",0,data->{
-            ArrayList<String> actions=new ArrayList<>(Arrays.asList("Edit deck details","Analysis","Practice",
+            ArrayList<String> actions=new ArrayList<>(Arrays.asList("Edit deck details","Analysis","Test",
                 "Match log","Versions & conflicts","Duplicate","Folders","Delete deck"));
             actions.add("Keep current version");
             if(data.optBoolean("undo"))actions.add("Undo last deletion");
@@ -68,7 +68,7 @@ final class DeckTools {
                 switch(i){
                     case 0:metadata(a);break;
                     case 1:analysis(a);break;
-                    case 2:Practice.open(a);break;
+                    case 2:a.openSection("TEST");break;
                     case 3:matches(a);break;
                     case 4:versions(a);break;
                     case 5:prompt(a,"Duplicate","Deck name",a.snapshot.optString("name")+" (copy)",s->a.send("duplicate",s,0));break;
@@ -78,112 +78,6 @@ final class DeckTools {
                     case 9:a.send("undoDelete","",0);break;
                 }
             }).setNegativeButton("Close",null).show();
-        });
-    }
-    private static Spinner picker(MainActivity a,String label,List<String> choices){
-        Spinner spinner=new Spinner(a);
-        spinner.setContentDescription(label);
-        spinner.setMinimumHeight(a.dp(48));
-        spinner.setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_spinner_dropdown_item,choices){
-            @Override public View getView(int position,View old,ViewGroup parent){
-                TextView value=old instanceof TextView?(TextView)old:a.text("",15,a.INK,false);
-                value.setSingleLine();
-                value.setEllipsize(TextUtils.TruncateAt.END);
-                value.setText(getItem(position));
-                value.setPadding(a.dp(4),0,0,0);
-                return value;
-            }
-        });
-        return spinner;
-    }
-    static void browse(MainActivity a){
-        if(!a.ready)return;
-        a.query("library","",0,data->{
-            LinearLayout panel=panel(a);
-            LinearLayout tools=a.box(false);
-            JSONArray folders=data.optJSONArray("folders"),rows=data.optJSONArray("rows");
-            EditText find=new EditText(a);find.setHint("Search decks, cards, tags or notes");find.setSingleLine();
-            find.setMinHeight(a.dp(48));panel.addView(find,-1,-2);
-            List<String> all=new ArrayList<>(Arrays.asList("All folders","Unfiled"));all.addAll(Arrays.asList(strings(folders)));
-            Spinner folder=picker(a,"Folder",all);
-            Spinner sort=picker(a,"Sort by",Arrays.asList("Recent","Name","Deck size","Folder","Games"));
-            Spinner filter=picker(a,"Status",Arrays.asList("All","Legal","Draft","Conflicts"));
-            if(a.getResources().getDisplayMetrics().widthPixels<a.dp(Math.round(500*Math.max(1f,a.fontScale))))
-                panel.addView(folder,a.F,a.W);
-            else tools.addView(folder,a.flex());
-            tools.addView(filter,a.flex());tools.addView(sort,a.flex());panel.addView(tools,a.F,a.W);
-            GridView list=new GridView(a);
-            list.setHorizontalSpacing(a.dp(12));list.setVerticalSpacing(a.dp(5));
-            list.setNumColumns(a.grid?Math.max(1,(a.getResources().getDisplayMetrics().widthPixels-a.dp(92))/a.dp(285)):1);
-            List<JSONObject> visible=new ArrayList<>();
-            class DeckRow extends LinearLayout {
-                final ImageView art=new ImageView(a);
-                final TextView title=a.text("",17,a.INK,true),subtitle=a.text("",14,a.SUB,false),status=a.text("",12,a.GOLD,true);
-                DeckRow(){
-                    super(a);setGravity(Gravity.CENTER_VERTICAL);setMinimumHeight(a.dp(68));setPadding(0,a.dp(5),0,a.dp(5));
-                    addView(art,a.dp(45),a.dp(62));
-                    LinearLayout info=a.box(true);info.setPadding(a.dp(8),0,0,0);
-                    title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);
-                    info.addView(title);info.addView(subtitle);info.addView(status);addView(info,a.flex());
-                }
-                void bind(JSONObject item){
-                    String key=value(item,"art");
-                    art.setVisibility(key.isEmpty()||!a.enabled("showArtwork",true)?GONE:VISIBLE);
-                    a.load(art,key,false);
-                    title.setText((item.optInt("index")==a.active?"✓  ":"")+item.optString("name")+(item.optBoolean("conflict")?"  ·  Needs review":""));
-                    String f=value(item,"folder");
-                    subtitle.setText((f.isEmpty()?"":f+"  ·  ")+item.optInt("main")+" main  ·  "+item.optInt("side")+" side  ·  "+item.optString("score"));
-                    boolean legal=item.optBoolean("legal");
-                    status.setTextColor(legal?a.MINT:a.GOLD);
-                    status.setText((legal?"Legal":"Draft")+"  "+join(item.optJSONArray("colors")," / "));
-                }
-            }
-            BaseAdapter adapter=new BaseAdapter(){
-                public int getCount(){return visible.size();}
-                public JSONObject getItem(int i){return visible.get(i);}
-                public long getItemId(int i){return getItem(i).optInt("index");}
-                public View getView(int i,View old,ViewGroup parent){
-                    DeckRow row=old==null?new DeckRow():(DeckRow)old;
-                    row.bind(getItem(i));return row;
-                }
-            };
-            list.setAdapter(adapter);panel.addView(list,new LinearLayout.LayoutParams(-1,0,1f));
-            TextView empty=new TextView(a);empty.setGravity(Gravity.CENTER);empty.setText(data.optBoolean("draft")?"Create a deck or add a card to save your first deck.":"No matching decks");empty.setPadding(0,a.dp(16),0,a.dp(16));panel.addView(empty,a.F,a.W);list.setEmptyView(empty);
-            if(data.optBoolean("undo")) panel.addView(a.button("Undo last deletion",null),-1,-2);
-            AlertDialog dialog=a.alert("Decks").setView(panel).setPositiveButton("New deck",(d,i)->
-                prompt(a,"New deck","Deck name","",s->a.send("new",s,0))).setNeutralButton("Folders",(d,i)->folders(a,folders))
-                .setNegativeButton("Close",null).show();
-            if(data.optBoolean("undo"))panel.getChildAt(panel.getChildCount()-1).setOnClickListener(v->{dialog.dismiss();a.send("undoDelete","",0);});
-            dialog.getWindow().setLayout(a.F,a.W);
-            Runnable refresh=()->{
-                visible.clear();
-                String text=find.getText().toString().trim().toLowerCase(Locale.ROOT);
-                int pos=folder.getSelectedItemPosition(),mode=filter.getSelectedItemPosition();
-                for(int i=0;!data.optBoolean("draft")&&i<rows.length();i++){
-                    JSONObject o=rows.optJSONObject(i);
-                    String f=value(o,"folder");
-                    if(pos==1&&!f.isEmpty()||pos>1&&!f.equals(all.get(pos)))continue;
-                    if(mode==1&&!o.optBoolean("legal")||mode==2&&o.optBoolean("legal")||mode==3&&!o.optBoolean("conflict"))continue;
-                    if(text.isEmpty()||(o.optString("name")+" "+f+" "+o.optString("notes")+" "+o.optString("cards")+" "+join(o.optJSONArray("tags")," ")).toLowerCase(Locale.ROOT).contains(text))visible.add(o);
-                }
-                int order=sort.getSelectedItemPosition();
-                visible.sort((x,y)->order==0?Long.compare(y.optLong("updated"),x.optLong("updated")):
-                    order==4?Integer.compare(y.optInt("games"),x.optInt("games")):order==2?Integer.compare(y.optInt("main"),x.optInt("main")):
-                    value(x,order==1?"name":"folder").compareToIgnoreCase(value(y,order==1?"name":"folder")));
-                adapter.notifyDataSetChanged();
-            };
-            find.addTextChangedListener(new TextWatcher(){
-                public void beforeTextChanged(CharSequence s,int i,int c,int n){}
-                public void onTextChanged(CharSequence s,int i,int c,int n){}
-                public void afterTextChanged(Editable s){refresh.run();}
-            });
-            AdapterView.OnItemSelectedListener changed=new AdapterView.OnItemSelectedListener(){
-                public void onItemSelected(AdapterView<?> p,View v,int i,long id){refresh.run();}
-                public void onNothingSelected(AdapterView<?> p){}
-            };
-            folder.setOnItemSelectedListener(changed);sort.setOnItemSelectedListener(changed);filter.setOnItemSelectedListener(changed);
-            list.setOnItemClickListener((parent,v,i,id)->{dialog.dismiss();a.send("switch","",visible.get(i).optInt("index"));});
-            refresh.run();
         });
     }
     static void metadata(MainActivity a){
@@ -213,21 +107,12 @@ final class DeckTools {
             }).setNegativeButton("Cancel",null).show();
         }).setNegativeButton("Close",null).show();
     }
-    static void analysis(MainActivity a){
-        a.query("analysis","",0,data->a.show("Analysis · "+data.optString("rules"),data.optInt("resources")+" resources  ·  "+
-            data.optInt("side")+" side\n"+data.optString("score")+"\n\n"+join(data.optJSONArray("lines"),"\n")));
-    }
-    static void matches(MainActivity a){
-        JSONArray matches=a.snapshot.optJSONArray("matches");String[] rows=new String[matches.length()+1];rows[0]="Log a game";
-        for(int i=0;i<matches.length();i++){
-            JSONObject g=matches.optJSONObject(matches.length()-i-1);
-            rows[i+1]=g.optString("result")+"   "+g.optString("opponent")+"\n"+date(g.optLong("playedAt"))+(g.isNull("wentFirst")?"":g.optBoolean("wentFirst")?"  ·  First":"  ·  Second");
-        }
-        a.alert("Match log").setItems(rows,(d,i)->game(a,i==0?new JSONObject():matches.optJSONObject(matches.length()-i))).setNegativeButton("Close",null).show();
-    }
+    static void analysis(MainActivity a){a.openSection("ANALYSIS");}
+    static void matches(MainActivity a){a.openSection("MATCHES");}
+    static void versions(MainActivity a){a.openSection("VERSIONS");}
     static String date(long time){return DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT).format(new Date(time));}
     static void game(MainActivity a,JSONObject g){
-        LinearLayout l=panel(a);Spinner result=new Spinner(a),order=new Spinner(a);
+        LinearLayout l=panel(a);Spinner result=a.picker("Result"),order=a.picker("Turn order");
         List<String> choices=Arrays.asList("WIN","LOSS","DRAW");
         result.setAdapter(new ArrayAdapter<>(a,android.R.layout.simple_spinner_dropdown_item,choices));
         result.setSelection(Math.max(0,choices.indexOf(g.optString("result"))));l.addView(result,-1,a.dp(48));
@@ -240,31 +125,24 @@ final class DeckTools {
         if(g.has("id"))b.setNeutralButton("Remove",(d,i)->confirm(a,"Remove game?",g.optString("result")+"  "+g.optString("opponent"),"Remove",()->a.send("removeMatch",g.optString("id"),0)));
         b.show();
     }
-    static void versions(MainActivity a){
-        a.query("versions","",0,response->{
-            boolean conflict=response.optBoolean("conflict");JSONArray all=response.optJSONArray("versions");
-            List<JSONObject> items=new ArrayList<>();List<String> labels=new ArrayList<>();
-            for(int i=0;i<all.length();i++){
-                JSONObject v=all.optJSONObject(i),deck=v.optJSONObject("deck");
-                if(conflict!=v.optBoolean("head")||!conflict&&deck.optBoolean("deleted"))continue;
-                items.add(v);labels.add((deck.optBoolean("deleted")?"Deleted · ":"")+deck.optString("name")+"\n"+date(v.optLong("time"))+"  ·  "+deck.optJSONArray("matches").length()+" games");
-            }
-            if(items.isEmpty()){a.show("Versions","Earlier versions appear here after your first edit.");return;}
-            a.alert(conflict?"Review conflicting versions":"Earlier versions").setItems(labels.toArray(new String[0]),(d,i)->{
-                JSONObject row=items.get(i),deck=row.optJSONObject("deck");
-                StringBuilder details=new StringBuilder(labels.get(i)).append("\n").append(value(deck,"folder")).append("  ").append(join(deck.optJSONArray("tags"),", ")).append("\n").append(deck.optString("notes")).append("\n\n");
-                details.append("Current → selected\n").append(join(row.optJSONArray("changes"),"\n")).append("\n\n");
-                JSONArray entries=deck.optJSONArray("entries");
-                for(int k=0;k<entries.length();k++){
-                    JSONObject e=entries.optJSONObject(k);String section=e.optString("section");
-                    details.append(SIDE.equals(section)?"SIDE":section).append("  ").append(e.optInt("quantity")).append(" × ").append(e.optString("cardNumber")).append(" ").append(value(e,"printingId")).append("\n");
-                }
-                if(conflict)details.append("\nGame logs from all versions will be combined.");
-                else details.append("\nYour current name, folder, notes, tags and match history will be kept.");
-                confirm(a,conflict?"Keep this version?":"Restore these cards?",details.toString(),deck.optBoolean("deleted")?"Keep deletion":conflict?"Keep":"Restore",
-                    ()->a.send(conflict?"resolve":"restoreVersion",obj("id",row.optString("id"),"heads",response.optJSONArray("heads")).toString(),0));
-            }).setNegativeButton("Close",null).show();
-        });
+    static void reviewVersion(MainActivity a,JSONObject response,JSONObject row){
+        boolean conflict=response.optBoolean("conflict");
+        JSONObject deck=row.optJSONObject("deck");
+        StringBuilder details=new StringBuilder(deck.optBoolean("deleted")?"Deleted · ":"")
+            .append(deck.optString("name")).append("\n").append(date(row.optLong("time")))
+            .append("  ·  ").append(deck.optJSONArray("matches").length()).append(" games\n")
+            .append(value(deck,"folder")).append("  ").append(join(deck.optJSONArray("tags"),", "))
+            .append("\n").append(deck.optString("notes")).append("\n\n");
+        details.append("Current → selected\n").append(join(row.optJSONArray("changes"),"\n")).append("\n\n");
+        JSONArray entries=deck.optJSONArray("entries");
+        for(int k=0;k<entries.length();k++){
+            JSONObject e=entries.optJSONObject(k);String section=e.optString("section");
+            details.append(SIDE.equals(section)?"SIDE":section).append("  ").append(e.optInt("quantity")).append(" × ").append(e.optString("cardNumber")).append(" ").append(value(e,"printingId")).append("\n");
+        }
+        if(conflict)details.append("\nGame logs from all versions will be combined.");
+        else details.append("\nYour current name, folder, notes, tags and match history will be kept.");
+        confirm(a,conflict?"Keep this version?":"Restore these cards?",details.toString(),deck.optBoolean("deleted")?"Keep deletion":conflict?"Keep":"Restore",
+            ()->a.send(conflict?"resolve":"restoreVersion",obj("id",row.optString("id"),"heads",response.optJSONArray("heads")).toString(),0));
     }
     private static void detailArt(MainActivity a,ImageView art,JSONObject card,String color){
         String key=card.optString("art");
@@ -272,29 +150,170 @@ final class DeckTools {
         art.setVisibility(key.isEmpty()||!a.enabled("showArtwork",true)?View.GONE:View.VISIBLE);
         art.setOnClickListener(v->CardInspect.open(a,card,color));
     }
-    static void detail(MainActivity a,JSONObject card){
-        String id=card.optString("id");a.query("cardInfo",id,0,c->{
+    /** The preview changes immediately. Serial saves coalesce repeated taps to the latest choice. */
+    private static final class Printings {
+        final MainActivity a;
+        final JSONObject card;
+        final String id,color,deck;
+        final boolean writable;
+        final ImageView art;
+        final JSONArray variants;
+        final LinearLayout options,targets;
+        final HorizontalScrollView strip;
+        final int[] selected=new int[2],saved=new int[2];
+        final boolean[] present=new boolean[2];
+        int scope=2,preview;
+        boolean saving;
+
+        Printings(MainActivity owner,JSONObject row,JSONObject info,ImageView picture,String tint,
+                  LinearLayout body,boolean editable,boolean standalone,boolean fromSide){
+            a=owner;card=row;id=row.optString("id");color=tint;art=picture;writable=editable;
+            deck=a.openDecks.key;
+            variants=info.optJSONArray("variants");
+            JSONArray labels=info.optJSONArray("labels");
+            boolean images=a.enabled("showArtwork",true);
+            for(int i=0;i<2;i++){
+                JSONObject e=info.optJSONObject(i==0?"main":"side");
+                present[i]=e!=null&&e.optInt("quantity")>0;
+                String picked=present[i]?value(e,"printingId"):writable?a.preferredPrinting(id,i==1):"";
+                for(int j=0;j<variants.length();j++){
+                    JSONArray v=variants.optJSONArray(j);
+                    if(v.optString(0).equals(picked))selected[i]=j;
+                    if(standalone&&v.optString(1).equals(row.optString("art")))preview=j;
+                }
+                saved[i]=selected[i];
+            }
+            if(!standalone){
+                int section=fromSide||!present[0]&&present[1]?1:0;
+                if(selected[0]!=selected[1])scope=section;
+                preview=selected[section];
+            }
+            targets=a.box(false);
+            if(writable){
+                targets.setBackground(a.pill(a.BLUE,12));targets.setPadding(a.dp(3),a.dp(3),a.dp(3),a.dp(3));
+                for(int index:new int[]{2,0,1}){
+                    String name=index==2?"Both":index==1?"Side":"RESOURCE".equals(info.optString("kind"))?"Resource":"Main";
+                    TextView target=a.button(name,v->{
+                        scope=index;show(index==2?preview:selected[index],false);
+                    });
+                    target.setContentDescription("Artwork for "+(index==2?"both sections":name));
+                    target.setPadding(a.dp(3),0,a.dp(3),0);target.setSingleLine();
+                    target.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+                    targets.addView(target,new LinearLayout.LayoutParams(0,a.dp(42),1));
+                }
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.F,a.W);lp.topMargin=a.dp(10);
+                body.addView(targets,lp);
+            }
+            strip=new HorizontalScrollView(a);strip.setHorizontalScrollBarEnabled(false);strip.setFillViewport(true);
+            options=a.box(false);options.setGravity(Gravity.CENTER);
+            strip.addView(options,a.W,a.W);body.addView(strip,a.F,a.W);
+            for(int i=0;i<variants.length();i++){
+                int index=i;
+                JSONArray variant=variants.optJSONArray(i);
+                String label=labels==null||labels.isNull(i)?"":labels.optString(i);
+                if(label.isEmpty())label=i==0?"Standard":variant.optString(0);
+                LinearLayout item=a.box(true);item.setGravity(Gravity.CENTER);
+                item.setPadding(a.dp(4),a.dp(6),a.dp(4),a.dp(6));
+                item.setContentDescription(label+", "+variant.optString(0));
+                item.setFocusable(true);item.setOnClickListener(v->show(index,true));a.interactive(item,10);
+                if(images){
+                    ImageView thumbnail=new ImageView(a);
+                    item.addView(thumbnail,a.dp(56),a.dp(78));a.load(thumbnail,variant.optString(1),false);
+                }
+                TextView caption=a.text(label,11,a.INK,false);caption.setGravity(Gravity.CENTER);
+                caption.setMaxLines(2);caption.setEllipsize(TextUtils.TruncateAt.END);
+                caption.setMinHeight(a.dp(images?24:36));item.addView(caption,a.F,a.W);
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.dp(82),a.W);
+                lp.setMargins(a.dp(3),a.dp(8),a.dp(3),0);options.addView(item,lp);
+            }
+            show(preview,false);
+        }
+        String printing(int index){return index==0?"":variants.optJSONArray(index).optString(0);}
+        void show(int index,boolean tapped){
+            if(tapped&&writable){
+                if(!deck.equals(a.openDecks.key)||!a.editable||!a.ready&&!saving)return;
+                for(int i=0;i<2;i++)if(scope==2||scope==i){
+                    selected[i]=index;
+                    if(!present[i])a.choosePrinting(id,i==1,printing(index));
+                }
+                flush();
+            }
+            preview=index;
+            for(int i=0;i<targets.getChildCount();i++){
+                View b=targets.getChildAt(i);
+                boolean on=(i==0?2:i-1)==scope;
+                b.setSelected(on);b.setBackground(on?a.pill(a.PANEL,9):null);
+            }
+            for(int i=0;i<options.getChildCount();i++){
+                View thumb=options.getChildAt(i);
+                boolean active=i==index&&(scope!=2||!writable||selected[0]==selected[1]);
+                thumb.setSelected(active);
+                if(active){
+                    android.graphics.drawable.GradientDrawable rim=a.pill(a.BLUE,10);rim.setStroke(a.dp(2),a.MINT);
+                    thumb.setBackground(rim);
+                }else thumb.setBackground(null);
+            }
+            if(!tapped)strip.post(()->{
+                View item=options.getChildAt(preview);
+                strip.scrollTo(item.getLeft()-(strip.getWidth()-item.getWidth())/2,0);
+            });
+            String key=variants.optJSONArray(index).optString(1);
+            detailArt(a,art,obj("id",id,"name",card.optString("name"),"art",key),color);
+        }
+        void flush(){
+            if(!a.ready||!deck.equals(a.openDecks.key)||!a.editable)return;
+            boolean main=present[0]&&selected[0]!=saved[0],side=present[1]&&selected[1]!=saved[1];
+            if(!main&&!side)return;
+            int part=main&&side&&selected[0]==selected[1]?2:main?0:1;
+            int pick=selected[part==1?1:0];
+            saving=true;
+            a.apply("printing",obj("id",id,"printing",printing(pick)).toString(),part,()->{
+                if(part!=1)saved[0]=pick;
+                if(part!=0)saved[1]=pick;
+                saving=false;flush();
+            });
+        }
+    }
+    static void detail(MainActivity a,JSONObject card,boolean fromSide){
+        String id=card.optString("id");
+        String origin=a.currentPage(),deck=a.openDecks.key;
+        boolean standalone=origin.equals("CARDS");
+        a.query("cardInfo",id,0,c->{
+            if(!origin.equals(a.currentPage())||!deck.equals(a.openDecks.key))return;
             String kind=c.optString("kind");
             Dialog dialog=new Dialog(a);
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-            LinearLayout sheet=a.box(true);
+            int width=Math.min(a.dp(560),a.getResources().getDisplayMetrics().widthPixels-a.dp(16));
+            boolean narrow=width<a.dp(480);
+            int maxHeight=a.dp(a.getResources().getConfiguration().screenHeightDp*9/10);
+            LinearLayout sheet=new LinearLayout(a){
+                @Override protected void onMeasure(int w,int h){
+                    int bound=MeasureSpec.getMode(h)==MeasureSpec.UNSPECIFIED?maxHeight:Math.min(maxHeight,MeasureSpec.getSize(h));
+                    super.onMeasure(w,MeasureSpec.makeMeasureSpec(bound,MeasureSpec.AT_MOST));
+                }
+            };
+            sheet.setOrientation(LinearLayout.VERTICAL);
             FrameLayout header=new FrameLayout(a);
-            TextView heading=a.text(card.optString("name"),19,a.INK,true);
+            TextView heading=a.heading(card.optString("name"),19);
             heading.setGravity(Gravity.CENTER);
             heading.setMaxLines(2);heading.setEllipsize(TextUtils.TruncateAt.END);
-            heading.setPadding(a.dp(52),a.dp(6),a.dp(52),a.dp(6));
+            int inset=a.dp(narrow?16:56);
+            heading.setPadding(inset,a.dp(12),inset,a.dp(8));
             heading.setMinHeight(a.dp(56));
             header.addView(heading,a.F,a.W);
-            ImageButton close=new ImageButton(a);
-            close.setBackground(null);close.setContentDescription("Close");
-            close.setImageDrawable(a.icon("x",a.INK));a.interactive(close,24);
-            close.setOnClickListener(v->dialog.dismiss());
-            header.addView(close,new FrameLayout.LayoutParams(a.dp(48),a.dp(48),Gravity.END|Gravity.CENTER_VERTICAL));
+            if(!narrow)header.addView(a.closeButton(dialog,false),new FrameLayout.LayoutParams(a.dp(48),a.dp(48),Gravity.END|Gravity.CENTER_VERTICAL));
             sheet.addView(header,a.F,a.W);
             ScrollView scroll=new ScrollView(a);
             LinearLayout l=panel(a);l.setPadding(a.dp(16),0,a.dp(16),a.dp(16));
             scroll.addView(l,a.F,a.W);
-            sheet.addView(scroll,a.F,a.W);
+            sheet.addView(scroll,new LinearLayout.LayoutParams(a.F,a.W,1));
+            if(narrow){
+                TextView close=a.button("Close",v->dialog.dismiss());close.setBackground(a.pill(a.BLUE,12));
+                LinearLayout.LayoutParams foot=new LinearLayout.LayoutParams(a.F,a.W);
+                foot.setMargins(a.dp(16),a.dp(8),a.dp(16),a.dp(14));sheet.addView(close,foot);
+                dialog.getWindow().setGravity(Gravity.BOTTOM);
+                dialog.getWindow().getAttributes().y=a.dp(8);
+            }
             dialog.setContentView(sheet);
             dialog.getWindow().setBackgroundDrawable(a.pill(a.PANEL,22));
             TextView summary=a.text(id+"   ·   "+kind+"   "+join(c.optJSONArray("colors")," / ")+"\n"+
@@ -302,7 +321,7 @@ final class DeckTools {
             summary.setGravity(Gravity.CENTER);
             summary.setPadding(0,0,0,a.dp(10));l.addView(summary,a.F,a.W);
             ImageView art=new ImageView(a);
-            int height=Math.max(168,Math.min(255,a.getResources().getConfiguration().screenHeightDp*27/100));
+            int height=Math.max(168,Math.min(standalone?380:255,a.getResources().getConfiguration().screenHeightDp*(standalone?42:27)/100));
             l.addView(art,a.F,a.dp(height));
             StringBuilder stats=new StringBuilder();
             for(String key:new String[]{"level","cost","ap","hp"})if(!c.isNull(key)){
@@ -320,9 +339,15 @@ final class DeckTools {
             JSONArray colors=c.optJSONArray("colors");
             String color=colors==null?"":colors.optString(0);
             art.setContentDescription("Inspect "+card.optString("name"));
-            detailArt(a,art,card,color);
-            if(a.editable&&c.optBoolean("playable")){
-                JSONArray variants=c.optJSONArray("variants");
+            boolean editable=!standalone&&a.editable&&c.optBoolean("playable");
+            JSONArray variants=c.optJSONArray("variants");
+            if(variants!=null&&variants.length()>1&&(editable||a.enabled("showArtwork",true))){
+                int at=l.indexOfChild(art)+1;
+                LinearLayout chooser=a.box(true);
+                l.addView(chooser,at,new LinearLayout.LayoutParams(a.F,a.W));
+                new Printings(a,card,c,art,color,chooser,editable,standalone,fromSide);
+            }else detailArt(a,art,card,color);
+            if(editable){
                 for(int j=0;j<2;j++){
                     final int side=j;
                     JSONObject e=c.optJSONObject(side==0?"main":"side");int count=e==null?0:e.optInt("quantity");
@@ -330,45 +355,30 @@ final class DeckTools {
                     TextView section=a.text((side==1?"Side":"RESOURCE".equals(kind)?"Resource":"Main")+"  ·  "+count,15,a.INK,true);
                     steps.addView(section,a.flex());
                     String op=side==1?"side":"adjust";
-                    TextView minus=a.stepButton(false,v->{dialog.dismiss();a.send(op,id,-1);});
+                    TextView minus=a.stepButton(false,v->{if(!a.ready)return;dialog.dismiss();a.send(op,id,-1);});
                     minus.setEnabled(count>0);minus.setAlpha(count>0?1f:.45f);minus.setContentDescription("Remove from "+section.getText());steps.addView(minus,a.dp(48),a.dp(48));
-                    TextView plus=a.stepButton(true,v->{dialog.dismiss();a.send(op,id,1);});
+                    TextView plus=a.stepButton(true,v->{if(!a.ready)return;dialog.dismiss();a.send(op,id,1);});
                     plus.setContentDescription("Add to "+section.getText());LinearLayout.LayoutParams add=new LinearLayout.LayoutParams(a.dp(48),a.dp(48));add.leftMargin=a.dp(6);
                     steps.addView(plus,add);
                     LinearLayout.LayoutParams group=new LinearLayout.LayoutParams(a.F,a.W);group.topMargin=a.dp(6);
                     l.addView(steps,group);
                     if(count>0){
-                        LinearLayout row=a.box(false);
-                        row.addView(a.button(side==0?"Move to side":"Move to deck",v->{dialog.dismiss();a.send("move",id,side==0?1:-1);}),a.flex());
-                        if(variants.length()>0)row.addView(a.button("Printing",v->{
-                            String[] labels=new String[variants.length()+1];labels[0]="Default artwork";
-                            for(int p=0;p<variants.length();p++)labels[p+1]=variants.optJSONArray(p).optString(0);
-                            a.alert("Choose printing").setItems(labels,(d,index)->{
-                                String selection=index==0?"":labels[index];
-                                a.apply("printing",obj("id",id,"printing",selection).toString(),side,()->{
-                                    if(!dialog.isShowing())return;
-                                    // The grid prefers main-deck art. Preview the section just edited.
-                                    String key=variants.optJSONArray(Math.max(0,index-1)).optString(1);
-                                    detailArt(a,art,obj("id",id,"name",card.optString("name"),"art",key),color);
-                                });
-                            }).setNegativeButton("Cancel",null).show();
-                        }),a.flex());
-                        for(int i=0;i<row.getChildCount();i++){
-                            View action=row.getChildAt(i);action.setBackground(a.pill(a.BLUE,14));
-                            if(i>0)((LinearLayout.LayoutParams)action.getLayoutParams()).leftMargin=a.dp(6);
-                        }
-                        row.setPadding(0,a.dp(6),0,0);
-                        l.addView(row,a.F,a.W);
+                        TextView move=a.button(side==0?"Move 1 to side deck":"Move 1 to deck",v->{
+                            if(!a.ready)return;
+                            dialog.dismiss();a.send("move",id,side==0?1:-1);
+                        });
+                        move.setBackground(a.pill(a.BLUE,14));
+                        LinearLayout.LayoutParams space=new LinearLayout.LayoutParams(a.F,a.W);
+                        space.topMargin=a.dp(6);l.addView(move,space);
                     }
                 }
                 boolean cover=id.equals(value(a.snapshot,"coverCard"));
-                TextView use=a.button(cover?"Clear cover":"Use as cover",v->{dialog.dismiss();a.send("cover",cover?"":id,0);});
+                TextView use=a.button(cover?"Clear cover":"Use as cover",v->{if(!a.ready)return;dialog.dismiss();a.send("cover",cover?"":id,0);});
                 use.setBackground(a.pill(a.BLUE,14));
                 LinearLayout.LayoutParams space=new LinearLayout.LayoutParams(a.F,a.W);
                 space.topMargin=a.dp(6);l.addView(use,space);
             }
             dialog.show();
-            int width=Math.min(a.dp(560),a.getResources().getDisplayMetrics().widthPixels-a.dp(24));
             dialog.getWindow().setLayout(width,a.W);
             if(a.motion()&&art.getVisibility()==View.VISIBLE){
                 art.setScaleX(.94f);art.setScaleY(.94f);art.setAlpha(0f);

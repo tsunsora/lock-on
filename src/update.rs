@@ -42,6 +42,9 @@ enum Event {
 pub struct Updates {
     local: Local,
     package: Option<Package>,
+    // In review profiles let the real switches persist, without enabling any
+    // background check, download or installer.
+    show_preferences: bool,
     dir: PathBuf,
     worker: Option<Receiver<Event>>,
     fresh: bool,
@@ -84,6 +87,7 @@ impl Updates {
         Self {
             local,
             package,
+            show_preferences: package.is_some() || testing,
             dir,
             worker: None,
             fresh: false,
@@ -91,12 +95,6 @@ impl Updates {
             restarting: false,
             problem: None,
             next,
-        }
-    }
-    pub fn start(&self, app: &App, testing: bool) {
-        self.present(app);
-        if testing {
-            app.set_update_supported(true);
         }
     }
     fn save(&self, db: &Store) -> Result<()> {
@@ -111,8 +109,8 @@ impl Updates {
                 .is_ok_and(|s| s.trim() == a.sha256)
         })
     }
-    fn present(&self, app: &App) {
-        app.set_update_supported(self.package.is_some());
+    pub fn present(&self, app: &App) {
+        app.set_update_supported(self.show_preferences);
         app.set_daily_updates(self.local.daily);
         app.set_automatic_updates(self.local.automatic);
         if self.worker.is_some() {
@@ -232,13 +230,14 @@ impl Updates {
                 }
                 self.save(db)?;
             }
-            "auto" if self.package.is_some() => {
+            "auto" if self.show_preferences => {
                 self.local.automatic = !self.local.automatic;
                 if self.local.automatic {
                     self.local.daily = true;
                 }
                 self.save(db)?;
-                if self.worker.is_none()
+                if self.package.is_some()
+                    && self.worker.is_none()
                     && self.local.automatic
                     && !self.ready
                     && self.local.asset.is_some()

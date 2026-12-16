@@ -25,40 +25,101 @@ pub struct Filters {
     sort: usize,
     pub deck_colors: bool,
 }
+impl Filters {
+    fn matches(&self, c: &Card, needle: &str) -> bool {
+        let number = |values: &[i32], n: Option<i32>| {
+            values.is_empty() || n.is_some_and(|v| values.contains(&v))
+        };
+        (self.colors.is_empty() || c.colors.iter().any(|v| self.colors.contains(v)))
+            && (self.types.is_empty() || self.types.contains(&c.kind))
+            && (self.sets.is_empty() || self.sets.contains(&c.set_code))
+            && (self.rarities.is_empty() || self.rarities.contains(&c.rarity))
+            && number(&self.level, c.level)
+            && number(&self.cost, c.cost)
+            && number(&self.ap, c.ap)
+            && number(&self.hp, c.hp)
+            && (needle.is_empty() || c.traits.iter().any(|v| v.to_lowercase().contains(needle)))
+    }
+
+    // A first or last copy can change which art is shown or which cards fit
+    // the deck's colors. Only rebuild the page if a visible tile is affected.
+    pub fn needs_refresh<'a>(
+        &self,
+        cat: &Catalog,
+        query: &str,
+        card: &Card,
+        before: &'a Deck,
+        after: &'a Deck,
+        colors: &BTreeSet<&str>,
+    ) -> bool {
+        let entry = |d: &'a Deck, side| {
+            d.entries
+                .iter()
+                .find(|e| e.card_number == card.card_number && e.section == card.section(side))
+        };
+        let old = entry(before, false);
+        let new = entry(after, false);
+        if old.is_some() == new.is_some() {
+            return false;
+        }
+        let side = entry(after, true);
+        let art_changed = crate::editor::artwork(card, old.or(side))
+            != crate::editor::artwork(card, new.or(side));
+        let previous = self.deck_colors.then(|| crate::rules::colors(before, cat));
+        let changed = previous.as_ref().filter(|old| *old != colors);
+        if !art_changed && changed.is_none() {
+            return false;
+        }
+        let needle = self.traits.trim().to_lowercase();
+        let affected = |c: &Card| {
+            let hidden = self.deck_colors && crate::rules::outside(colors, cat, c);
+            ((art_changed && c.card_number == card.card_number && !hidden)
+                || changed.is_some_and(|old| hidden != crate::rules::outside(old, cat, c)))
+                && self.matches(c, &needle)
+        };
+        if query.trim().is_empty() {
+            cat.cards.iter().any(affected)
+        } else {
+            cat.search(query, "*", "*").into_iter().any(affected)
+        }
+    }
+}
+
 pub fn results<'a>(
     cat: &'a Catalog,
     query: &str,
     f: &Filters,
-    deck: &Deck,
-    include: impl Fn(&Card) -> bool,
+    colors: &BTreeSet<&str>,
+    deck: Option<&crate::Entries<'_>>,
 ) -> Vec<&'a Card> {
-    let colors = f.deck_colors.then(|| crate::rules::colors(deck, cat));
-    let number = |values: &[i32], n: Option<i32>| {
-        values.is_empty() || n.is_some_and(|v| values.contains(&v))
-    };
     let needle = f.traits.trim().to_lowercase();
-    // Reuse the prepared catalog order and discard non-deck cards before any
-    // requested secondary sort. Main and side copies still share one tile.
-    let ordered = query.trim().is_empty() && f.sort == 0;
-    let mut list = if ordered {
+    let empty = query.trim().is_empty();
+    let ordered = empty && f.sort == 0 && deck.is_none();
+    let mut list = if let Some(entries) = deck
+        && empty
+    {
+        // Deck and side share an index. Resolve only those cards and preserve
+        // catalog order as the tiebreaker when sorting by name.
+        let mut ids: Vec<_> = entries
+            .keys()
+            .filter_map(|id| cat.by_id.get(*id))
+            .copied()
+            .collect();
+        if f.sort == 3 {
+            ids.sort_unstable();
+        }
+        ids.into_iter().map(|i| &cat.cards[i]).collect()
+    } else if ordered {
         cat.by_release.iter().map(|&i| &cat.cards[i]).collect()
     } else {
-        cat.search(query, "*", "*")
+        let mut found = cat.search(query, "*", "*");
+        if let Some(entries) = deck {
+            found.retain(|c| entries.contains_key(c.card_number.as_str()));
+        }
+        found
     };
     list.retain(|c| {
-        include(c)
-            && (f.colors.is_empty() || c.colors.iter().any(|v| f.colors.contains(v)))
-            && (f.types.is_empty() || f.types.contains(&c.kind))
-            && (f.sets.is_empty() || f.sets.contains(&c.set_code))
-            && (f.rarities.is_empty() || f.rarities.contains(&c.rarity))
-            && colors
-                .as_ref()
-                .is_none_or(|colors| !crate::rules::outside(colors, cat, c))
-            && number(&f.level, c.level)
-            && number(&f.cost, c.cost)
-            && number(&f.ap, c.ap)
-            && number(&f.hp, c.hp)
-            && (needle.is_empty() || c.traits.iter().any(|v| v.to_lowercase().contains(&needle)))
+        (!f.deck_colors || !crate::rules::outside(colors, cat, c)) && f.matches(c, &needle)
     });
     match f.sort {
         0 if ordered => (),
@@ -213,7 +274,7 @@ mod tests {
         let f: Filters =
             serde_json::from_value(json!({"colors":["BLUE","RED"],"types":["UNIT"],"sort":4}))
                 .unwrap();
-        let matches = results(&cat, "", &f, &Deck::default(), |_| true);
+        let matches = results(&cat, "", &f, &BTreeSet::new(), None);
         assert!(!matches.is_empty());
         assert!(
             matches

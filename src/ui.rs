@@ -30,6 +30,7 @@ export struct HistoryRow {title:string,sub:string,local:bool}
 export struct Delta {title:string,sub:string,change:string,added:bool}
 export struct DeckGroup {label:string, count:int, start:int, size:int}
 export struct OptionRow { label: string, action: string }
+export struct SendChoice { label: string, count: int, selected: bool }
 export struct ColorDot { letter: string, tint: color }
 export struct Tile {
     marks: [ColorDot], other-section:string,
@@ -254,6 +255,31 @@ component Launch inherits Rectangle {
     }
 }
 
+// Align the stroke canvas to physical pixels, including at fractional DPI.
+component Glyph inherits Rectangle {
+    in property <image> source;
+    in property <color> colorize: Palette.ink;
+    in property <length> size: 18px;
+    width: Motion.snap(size);
+    Image {
+        width: root.width; height: self.width;
+        y: Motion.snap((parent.height - self.height) / 2);
+        source: root.source; colorize: root.colorize;
+    }
+}
+
+component DownArrow inherits Glyph {
+    size: 16px;
+    source: @image-url("../assets/chevd.svg");
+}
+
+component IconHint inherits Rectangle {
+    in property <string> label;
+    width: message.preferred-width + 20px; height: 30px;
+    background: Palette.control; border-color: Palette.line; border-width: 1px; border-radius: 7px;
+    message := Label { x: 10px; text: root.label; font-size: 13px; font-weight: 500; }
+}
+
 component Action inherits Rectangle {
     in property <bool> in-modal;
     in property <image> glyph;
@@ -265,10 +291,12 @@ component Action inherits Rectangle {
     in property <bool> leading;
     in property <color> ink: root.prominent ? Palette.on-accent : root.selected ? Palette.accent : root.quiet ? Palette.muted : Palette.ink;
     in property <bool> has-icon: glyph.width > 0;
-    in property <length> trailing: 0px;
+    in property <bool> dropdown;
+    property <length> trailing: dropdown && !icon-only ? 26px : 0px;
     property <length> gap: has-icon && !icon-only ? 8px : 0px;
-    property <length> symbol: has-icon ? icon-size : 0px;
-    property <length> group: symbol + gap + (icon-only ? 0px : text-label.preferred-width);
+    property <length> symbol: has-icon ? Motion.snap(icon-size) : 0px;
+    out property <length> label-width: text-label.preferred-width;
+    property <length> group: symbol + gap + (icon-only ? 0px : label-width);
     property <length> start: Motion.snap(icon-only ? (self.width - symbol) / 2 :
         leading ? 14px : max(3px, (self.width - trailing - group) / 2));
     in property <string> label;
@@ -286,7 +314,6 @@ component Action inherits Rectangle {
     background: base;
     opacity: available ? 1 : 0.44;
     out property <color> shown-ink: root.ink;
-    out property <bool> held: touch.pressed;
     animate base, shown-ink { duration: Motion.short; easing: cubic-bezier(0.2, 0, 0, 1); }
     Rectangle {
         border-radius: root.border-radius;
@@ -300,10 +327,12 @@ component Action inherits Rectangle {
         transform-scale-x: touch.pressed && !Motion.reduced ? 97% : 100%;
         transform-scale-y: self.transform-scale-x;
         animate transform-scale-x { duration: Motion.short; easing: ease-out; }
-        if root.has-icon: Image {
-            x: root.start; y: Motion.snap((parent.height - self.height) / 2);
-            width: Motion.snap(root.icon-size); height: self.width;
-            source:root.glyph; colorize:root.shown-ink;
+        if root.has-icon: Glyph {
+            x: root.start; size: root.icon-size;
+            source: root.glyph; colorize: root.shown-ink;
+        }
+        if root.dropdown && !root.icon-only: DownArrow {
+            x: Motion.snap(parent.width - 26px); colorize: root.shown-ink;
         }
         text-label := Label {
             property <bool> centered: !root.leading && !root.has-icon;
@@ -315,6 +344,7 @@ component Action inherits Rectangle {
             font-size: root.type-size; color: root.shown-ink;
         }
     }
+    if root.icon-only: Tooltip { IconHint { label: root.label; } }
     touch := TouchArea { enabled: root.available; mouse-cursor: pointer; clicked => {root.fire();} }
     key := ButtonKeys { in-modal: root.in-modal; available: root.available && root.visible; activate => {root.fire();} }
     if key.has-focus: FocusLine { border-radius: root.border-radius; }
@@ -323,32 +353,11 @@ component Action inherits Rectangle {
 component FilterButton inherits Action {
     in property <bool> expanded;
     label: "Filters";
-    icon-only: true;
+    glyph: @image-url("../assets/sliders.svg");
+    icon-only: true; icon-size: 20px;
     width: 48px; height: 40px;
     accessible-expanded: root.expanded;
     accessible-description: root.selected ? "Additional filters applied" : "No additional filters";
-
-    // The two handles trade places with the panel. Tint tracks the criteria independently.
-    property <length> offset: root.held && !Motion.reduced ? 0px : root.expanded ? -3px : 3px;
-    animate offset { duration: root.held ? Motion.short : Motion.long; easing: cubic-bezier(0.25, 0, 0.2, 1); }
-    for direction in [1, -1]: Rectangle {
-        x: Motion.snap((root.width - self.width) / 2);
-        y: Motion.snap((root.height - self.height) / 2 - direction * 4px);
-        width: Motion.snap(16px); height: Motion.snap(6px);
-        property <length> knob: self.width / 2 + direction * root.offset;
-        Rectangle {
-            x: 0px; width: parent.knob - 2px; height: 1.5px;
-            border-radius: 1px; background: root.shown-ink;
-        }
-        Rectangle {
-            x: parent.knob + 2px; width: parent.width - self.x; height: 1.5px;
-            border-radius: 1px; background: root.shown-ink;
-        }
-        Rectangle {
-            x: parent.knob - self.width / 2; width: parent.height; height: self.width;
-            border-radius: self.width / 2; border-width: 1.5px; border-color: root.shown-ink;
-        }
-    }
 }
 
 export enum ToastKind { success, info, working, undo, error }
@@ -440,12 +449,20 @@ component ViewChoice inherits Rectangle {
 }
 component SettingsGroup inherits Rectangle {
     in property <string> heading;
-    border-radius: 12px;
+    in property <image> icon;
+    border-radius: 14px; border-width: 1px; border-color: Palette.line;
     background: Palette.panel;
     height: group-layout.preferred-height;
     group-layout := VerticalLayout {
-        padding: 16px; spacing: 8px;
-        Label { text: root.heading; height: 24px; font-family: "Quicksand"; font-size: 16px; font-weight: 700; }
+        padding: 18px; spacing: 12px;
+        Rectangle {
+            height: 24px;
+            Glyph { x: 0px; source: root.icon; size: 20px; colorize: Palette.accent; }
+            Label {
+                x: 30px; width: parent.width - 30px; text: root.heading;
+                font-family: "Quicksand"; font-size: 17px; font-weight: 700;
+            }
+        }
         VerticalLayout {
             spacing: 12px;
             @children
@@ -456,26 +473,25 @@ component SettingsGroup inherits Rectangle {
 component SettingRow inherits Rectangle {
     in property <string> title;
     in property <string> detail;
-    in property <length> trailing: 130px;
-    in property <bool> detail-value;
-    height: 44px;
-    Label {
-        x: 0px; width: parent.width - root.trailing - 12px;
-        y: root.detail == "" ? (parent.height - self.height) / 2 : 2px; height: 20px;
-        text: root.title; font-family: "Quicksand"; font-weight: 700;
-    }
-    if root.detail != "": Label {
-        x: 0px; width: parent.width - root.trailing - 12px;
-        y: 22px; height: parent.height - 22px;
-        text: root.detail; font-size: root.detail-value ? 14px : 12px;
-        color: Palette.muted; vertical-alignment: top; wrap: word-wrap;
+    in property <length> trailing: 144px;
+    height: max(48px, copy.height + 4px);
+    copy := Rectangle {
+        x: 0px; width: max(1px, parent.width - root.trailing - 14px);
+        height: title.height + (root.detail == "" ? 0px : 2px + sub.height);
+        title := Label {
+            y: 0px; height: max(20px, self.preferred-height); width: parent.width;
+            text: root.title; font-weight: 600; font-size: 15px; wrap: word-wrap;
+        }
+        sub := Label {
+            y: title.height + 2px; height: max(18px, self.preferred-height); width: parent.width;
+            text: root.detail; font-size: 13px; color: Palette.muted; wrap: word-wrap;
+        }
     }
     @children
 }
 
 component SettingsToggle inherits SettingRow {
     in property <bool> checked;
-    in property <bool> reduce;
     callback toggled();
     trailing: 50px;
     accessible-role: switch;
@@ -483,48 +499,64 @@ component SettingsToggle inherits SettingRow {
     accessible-checked: root.checked;
     accessible-action-default => {root.toggled();}
     Rectangle {
-        width: 44px; height: 26px; x: parent.width - self.width - 3px;
-        border-radius: 13px;
-        background: root.checked ? Palette.accent : Palette.button;
+        x: -8px; width: parent.width + 16px; border-radius: 9px;
+        background: Palette.ink.with-alpha(touch.pressed ? 0.08 : touch.has-hover ? 0.045 : 0);
         animate background { duration: Motion.short; }
-        Rectangle {
-            x: root.checked ? 21px : 3px; width: 20px; height: 20px; border-radius: 10px;
-            background: root.checked ? Palette.on-accent : Palette.muted;
-            animate x { duration: root.reduce ? 0ms : Motion.medium; easing: cubic-bezier(0.2, 0, 0, 1); }
-        }
     }
     Rectangle {
-        border-radius: 7px;
-        background: touch.has-hover ? Palette.ink.with-alpha(0.045) : transparent;
-        touch := TouchArea { mouse-cursor: pointer; clicked => {root.toggled();} }
+        width: 46px; height: 26px; x: parent.width - self.width;
+        border-radius: 13px;
+        background: root.checked ? Palette.accent : Palette.button;
+        border-width: 1px; border-color: root.checked ? transparent : Palette.muted.with-alpha(40%);
+        animate background, border-color { duration: Motion.short; }
+        Rectangle {
+            x: root.checked ? 23px : 3px; width: 20px; height: 20px; border-radius: 10px;
+            background: root.checked ? Palette.on-accent : Palette.muted;
+            animate background { duration: Motion.short; }
+            animate x { duration: Motion.medium; easing: cubic-bezier(0.2, 0, 0, 1); }
+        }
     }
+    touch := TouchArea { mouse-cursor: pointer; clicked => {root.toggled();} }
     key := ButtonKeys { activate => {root.toggled();} }
-    if key.has-focus: FocusLine {}
+    if key.has-focus: FocusLine { x: -8px; width: parent.width + 16px; }
 }
 
 component SettingsSegments inherits Rectangle {
     in property <[string]> labels;
     in property <int> index;
     in property <bool> reduce;
+    in property <bool> in-modal;
     callback pick(int);
-    width: 288px; height: 44px;
-    border-radius: 8px; background: Palette.ink.mix(Palette.panel, 9%);
+    width: 312px; height: 44px;
+    border-radius: 10px; background: Palette.button;
     property <length> cell: (self.width - 8px) / max(1, root.labels.length);
+    // Size the thumb independently of its animated position, including on reversal.
     Rectangle {
-        x: Motion.snap(4px + root.index * root.cell); width: Motion.snap(4px + (root.index + 1) * root.cell) - self.x; height: parent.height - 8px;
-        border-radius: 4px;
-        background: Palette.thumb;
+        x: Motion.snap(4px + root.index * root.cell); width: Motion.snap(root.cell); height: parent.height - 8px;
+        border-radius: 7px; background: Palette.accent;
         animate x { duration: root.reduce ? 0ms : Motion.medium; easing: cubic-bezier(0.2, 0, 0, 1); }
     }
     for label[i] in root.labels: Rectangle {
-        x: Motion.snap(4px + i * root.cell); width: Motion.snap(4px + (i + 1) * root.cell) - self.x; height: parent.height - 8px; border-radius: 4px;
+        x: Motion.snap(4px + i * root.cell); width: Motion.snap(4px + (i + 1) * root.cell) - self.x;
         accessible-role: button; accessible-label: label; accessible-checked: root.index == i;
         accessible-action-default => {root.pick(i);}
-        background: hit.has-hover ? Palette.ink.with-alpha(0.05) : transparent;
-        Label { x:0px; y:-1px; width:parent.width; height:parent.height; text: label; font-weight: 600; horizontal-alignment: center; color: i == root.index ? Palette.thumb-ink : Palette.muted; }
-        hit := TouchArea { mouse-cursor: pointer; clicked => {root.pick(i);} }
-        key := ButtonKeys { activate => {root.pick(i);} }
-        if key.has-focus: FocusLine { border-radius: 4px; }
+        Rectangle {
+            height: parent.height - 8px; border-radius: 7px;
+            background: hit.has-hover && root.index != i ? Palette.ink.with-alpha(0.06) : transparent;
+            animate background { duration: Motion.short; }
+            Label {
+                text: label; font-size: 13px; font-weight: 600; horizontal-alignment: center;
+                color: i == root.index ? Palette.on-accent : Palette.ink;
+                animate color { duration: Motion.short; }
+            }
+        }
+        hit := TouchArea {
+            x: i == 0 ? -4px : 0px;
+            width: parent.width + (i == 0 || i == root.labels.length - 1 ? 4px : 0px);
+            mouse-cursor: pointer; clicked => {root.pick(i);}
+        }
+        key := ButtonKeys { in-modal: root.in-modal; activate => {root.pick(i);} }
+        if key.has-focus: FocusLine { height: parent.height - 4px; }
     }
 }
 
@@ -590,42 +622,14 @@ component RecordBars inherits Rectangle {
     }
 }
 
-component SettingsMenu inherits Rectangle {
+component SettingsMenu inherits Action {
     in property <[string]> labels;
     in property <int> index;
-    callback pick(int);
-    accessible-role: combobox;
-    accessible-label: root.labels[root.index];
-    accessible-action-default => {menu.show();}
-    width: min(185px, value.preferred-width + 44px); height: 32px;
-    border-radius: 8px; background: target.has-hover ? Palette.selected : Palette.button;
-    value := Label {
-        x: 12px; y: -1px; height:parent.height; width: parent.width - 38px; text: root.labels[root.index]; font-weight: 600;
-    }
-    Image {
-        source: @image-url("../assets/chevd.svg"); colorize: Palette.ink;
-        x: parent.width - 26px; width: 16px; height: 16px;
-    }
-    target := TouchArea { mouse-cursor: pointer; clicked => { menu.show(); } }
-    menu := PopupWindow {
-        width: max(164px, root.width); height: min(8, root.labels.length) * 38px + 8px;
-        x: root.width - self.width; y: root.height + 2px;
-        close-policy: close-on-click-outside;
-        Rectangle {
-            border-radius: 9px; background: Palette.panel; border-width: 1px; border-color: Palette.line;
-            ScrollView {
-                x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px;
-                content-height: root.labels.length * 38px; content-width: self.visible-width;
-                for label[i] in root.labels: Rectangle {
-                    x: 0px; y: i * 38px; height: 38px; border-radius: 6px;
-                    width: Layout.row-width(parent.visible-width, parent.content-height, parent.visible-height);
-                    background: root.index == i ? Palette.selected : hit.has-hover ? Palette.control : transparent;
-                    Label { x: 12px; width: parent.width - 24px; text: label; color: root.index == i ? Palette.accent : Palette.ink; }
-                    hit := TouchArea { mouse-cursor: pointer; clicked => { menu.close(); root.pick(i); } }
-                }
-            }
-        }
-    }
+    callback open([string], int, length, length);
+    width: 176px; height: 40px;
+    leading: true; dropdown: true;
+    label: root.labels[root.index];
+    fire => {root.open(root.labels, root.index, self.absolute-position.x, self.absolute-position.y);}
 }
 
 component SettingsColor inherits Rectangle {
@@ -647,13 +651,20 @@ component SettingsColor inherits Rectangle {
         Rectangle { x: 0px; y: parent.height / 2; width: parent.width / 2; height: parent.height / 2; background: root.shade-secondary; }
         Rectangle { x: parent.width / 2; y: parent.height / 2; width: parent.width / 2; height: parent.height / 2; background: root.shade-pale; }
     }
+    animate border-width, border-color { duration: Motion.short; }
+    Tooltip { IconHint { label: root.name; } }
+    key := ButtonKeys { activate => {root.pick();} }
+    if key.has-focus: FocusLine { x: -3px; width: parent.width + 6px; height: self.width; border-radius: self.width / 2; }
     hover := TouchArea { mouse-cursor: pointer; clicked => {root.pick();} }
 }
 
 component Field inherits Rectangle {
     in property <image> glyph;
     in property <bool> shortcut;
-    property <length> inset: glyph.width > 0 ? 43px : 14px;
+    in property <bool> in-modal;
+    in property <length> type-size: 16px;
+    in property <bool> show-glyph: glyph.width > 0;
+    property <length> inset: show-glyph ? 43px : 14px;
     in-out property <string> value;
     in property <string> hint;
     callback change();
@@ -662,8 +673,8 @@ component Field inherits Rectangle {
     height: 40px; border-radius: 8px; background: Palette.button;
     border-width: 2px; border-color: entry.has-focus ? Palette.accent : transparent;
     animate border-color { duration: Motion.short; }
-    if root.glyph.width > 0: Image {x:12px; y:Motion.snap((parent.height - self.height)/2); width:20px; height:20px; source:root.glyph; colorize:Palette.muted;}
-    if root.value == "": Label {x:root.inset; height:parent.height; y:-1px; width: max(0px,root.width - self.x - (root.show-shortcut ? 60px : 8px)); text:root.hint; color:Palette.muted; font-size:16px;}
+    if root.show-glyph: Glyph { x: Motion.snap(12px); size: 20px; source: root.glyph; colorize: Palette.muted; }
+    if root.value == "": Label {x:root.inset; height:parent.height; y:-1px; width: max(0px,root.width - self.x - (root.show-shortcut ? 60px : 8px)); text:root.hint; color:Palette.muted; font-size:root.type-size;}
     property <bool> show-shortcut: root.shortcut && root.value == "" && !entry.has-focus && root.width > 280px;
     if root.show-shortcut: Rectangle {
         x: parent.width - 52px; width: 40px; height:20px; border-radius:5px; border-color:Palette.line; border-width:1px;
@@ -672,11 +683,11 @@ component Field inherits Rectangle {
     entry := TextInput {
         x:root.inset; y:-1px; width: max(1px,parent.width - self.x - 36px); height:parent.height; color:Palette.ink;
         selection-background-color: Palette.accent; selection-foreground-color: Palette.on-accent;
-        single-line:true; font-size:16px; text <=> root.value; vertical-alignment:center;
+        accessible-label: root.hint; single-line:true; font-size:root.type-size; text <=> root.value; vertical-alignment:center;
         edited => {root.change();} accepted => {root.submit();}
     }
     if root.value != "": Action {
-        x:parent.width - 36px; width:32px; height:32px; label:"Clear"; glyph:@image-url("../assets/x.svg"); icon-only:true; plain:true;
+        in-modal: root.in-modal; x:parent.width - 36px; width:32px; height:32px; label:"Clear"; glyph:@image-url("../assets/x.svg"); icon-only:true; plain:true;
         fire => {root.value = ""; root.change(); entry.focus();}
     }
 }
@@ -753,45 +764,97 @@ component Art inherits Rectangle {
 
 export struct CardStrip { title: string, cells: [OptionRow] }
 
-// Number strips accept both individual picks and a contiguous drag selection.
+// A mouse drag owns the entire row, including the gaps between the painted cells.
 component CardRange inherits Rectangle {
     in property <CardStrip> strip;
-    callback pick(int, int);
-    height: 36px;
-    Label { x: 0px; width: 50px; text: root.strip.title; color: Palette.muted; font-weight: 600; }
-    Rectangle {
-        x: 52px; width: parent.width - 52px; border-radius: 8px; background: Palette.control;
+    callback pick(int, int, bool);
+    property <int> count: root.strip.cells.length;
+    property <int> cursor: 0;
+    height: 32px;
+    Label {
+        x: 0px; y: -1px; height: parent.height; width: 44px;
+        text: root.strip.title; font-size: 13px; font-weight: 600;
+    }
+    slots := Rectangle {
+        x: 46px; width: parent.width - self.x + 2px;
+        property <length> pitch: self.width / max(1, root.count);
+        property <length> gap: self.pitch < 24px ? 2px : 4px;
         for cell[i] in root.strip.cells: Rectangle {
-            x: 3px + self.width * i; y: 3px; height: parent.height - 6px;
-            width: (parent.width - 6px) / max(1, root.strip.cells.length);
+            property <bool> chosen: cell.action != "";
+            property <bool> hover: track.has-hover && track.current == i;
+            property <bool> focused: keys.has-focus && root.cursor == i;
+            x: Motion.snap(i * slots.pitch + slots.gap / 2);
+            width: max(1px, Motion.snap((i + 1) * slots.pitch - slots.gap / 2) - self.x);
             accessible-role: checkbox; accessible-label: root.strip.title + " " + cell.label;
-            accessible-checked: cell.action != "";
-            accessible-action-default => {root.pick(i,i);}
-            border-radius: 5px; background: cell.action != "" ? Palette.accent :
-                track.has-hover && track.current == i ? Palette.selected : transparent;
-            Label { horizontal-alignment: center; text: cell.label; color: cell.action != "" ? Palette.on-accent : Palette.ink;
-                font-size: parent.width < 24px ? 12px : 14px; font-weight: 500; }
+            accessible-checked: self.chosen;
+            accessible-action-default => { root.pick(i, i, false); }
+            border-radius: min(7px, self.width / 3);
+            border-width: self.chosen || self.focused ? 2px : 0px;
+            border-color: self.focused ? Palette.ink : Palette.accent;
+            background: self.chosen ? Palette.selected : self.hover || self.focused ? Palette.button : Palette.control;
+            Label {
+                y: -1px; height: parent.height; horizontal-alignment: center;
+                text: cell.label; color: parent.chosen ? Palette.accent : Palette.ink;
+                font-size: parent.width < 23px ? 12px : 14px; font-weight: parent.chosen ? 700 : 500;
+            }
+        }
+        // One Tab stop per stat. Arrows move between its values without changing the results.
+        keys := FocusScope {
+            x: 0px; width: 0px; enabled: root.count > 0 && !Motion.modal;
+            key-pressed(e) => {
+                if e.text == Key.LeftArrow || e.text == Key.RightArrow {
+                    root.cursor = clamp(root.cursor + (e.text == Key.LeftArrow ? -1 : 1), 0, root.count - 1);
+                    return accept;
+                }
+                if e.text == Key.Space || e.text == Key.Return {
+                    root.pick(root.cursor, root.cursor, false);
+                    return accept;
+                }
+                return reject;
+            }
         }
         track := TouchArea {
-            mouse-cursor: pointer;
-            property <int> current: clamp(floor((self.mouse-x - 3px) * root.strip.cells.length / (self.width - 6px)), 0, max(0,root.strip.cells.length - 1));
+            enabled: root.count > 0; mouse-cursor: pointer;
+            property <int> current: clamp(floor(self.mouse-x / slots.pitch), 0, max(0,root.count - 1));
             property <int> anchor: -1;
             property <int> last: -1;
             pointer-event(e) => {
-                if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {self.anchor = self.current; self.last = -1;}
-                if (e.kind == PointerEventKind.up && self.anchor >= 0) {
-                    if (self.last == -1) {root.pick(self.anchor, self.current);}
+                if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                    self.anchor = self.current;
+                    self.last = -1;
+                }
+                if e.kind == PointerEventKind.up && self.anchor >= 0 {
+                    if self.last != self.current {
+                        root.pick(self.anchor, self.current, self.last >= 0 || self.current != self.anchor);
+                    }
                     self.anchor = -1;
                 }
-                if (e.kind == PointerEventKind.cancel) { self.anchor = -1; }
+                if e.kind == PointerEventKind.cancel { self.anchor = -1; }
             }
             moved => {
-                if (self.pressed && self.anchor >= 0 && self.current != self.last && (self.anchor != self.current || self.last >= 0)) {
+                if self.pressed && self.anchor >= 0 && self.current != self.last && (self.anchor != self.current || self.last >= 0) {
                     self.last = self.current;
-                    root.pick(self.anchor, self.current);
+                    root.pick(self.anchor, self.current, true);
                 }
             }
         }
+    }
+}
+
+component FilterChoice inherits Action {
+    in property <string> value;
+    in property <bool> expanded;
+    height: 40px; leading: true; dropdown: true; quiet: true; type-size: 13px;
+    selected: root.value != "" || root.expanded;
+    border-width: root.selected ? 2px : 0px; border-color: Palette.accent;
+    accessible-label: root.label + ", " + caption.text;
+    accessible-expanded: root.expanded;
+    caption := Label {
+        x: 20px + root.label-width; y: -1px; height: parent.height;
+        width: max(0px, parent.width - self.x - 32px);
+        horizontal-alignment: right; font-size: 13px; font-weight: 600;
+        text: root.value == "" ? "Any" : root.value;
+        color: root.selected ? Palette.accent : Palette.ink;
     }
 }
 
@@ -1436,6 +1499,7 @@ export component App inherits Window {
         Motion.pixel = root.physical-pixel;
     }
     changed physical-pixel => {
+        root.settings-menu = 0;
         Motion.pixel = root.physical-pixel;
         if (root.projected-card.width > 0 && !root.moving-card) { root.draw-card(); }
     }
@@ -1468,6 +1532,7 @@ export component App inherits Window {
     page-cue := DeckCue { length: 140ms; }
     detail-cue := DeckCue { length: 140ms; }
     changed screen => {
+        root.settings-menu = 0;
         root.direction = root.route-index < root.previous-index ? -1 : 1;
         root.previous-index = root.route-index;
         detail-cue.finish();
@@ -1505,7 +1570,8 @@ export component App inherits Window {
     in-out property <int> dialog;
     in-out property <string> reset-code;
     changed dialog => {
-        Motion.modal = root.dialog != 0 || root.card-menu == 5;
+        if root.dialog != 0 { root.settings-menu = 0; }
+        Motion.modal = root.dialog != 0 || root.card-menu == 5 || root.settings-menu != 0;
         if (root.dialog != 52) { root.reset-code = ""; }
         if (root.dialog != 21 && root.dialog != 25) { root.tour-catalog = false; }
     }
@@ -1539,7 +1605,7 @@ export component App inherits Window {
     callback frame-card(float, color);
     callback reset-card();
     changed card-menu => {
-        Motion.modal = root.dialog != 0 || root.card-menu == 5;
+        Motion.modal = root.dialog != 0 || root.card-menu == 5 || root.settings-menu != 0;
         if (root.card-menu != 5) { root.reset-card(); }
     }
     in property <int> card-sort;
@@ -1560,23 +1626,53 @@ export component App inherits Window {
     in-out property <int> preview-slot: -1;
     callback request-preview(string);
     changed scroll-y => {root.preview-slot = -1;}
-    callback pick-stat(int, int, int);
+    callback pick-stat(int, int, int, bool);
     // A cold deck open paints the deck and search controls first. The
     // catalog model is already populated and can keep receiving artwork.
     in property <bool> defer-results;
     property <bool> catalog-shown: root.screen == 1 || root.screen == 2;
     property <length> detail-width: min(408px, root.width * 0.41);
-    property <length> card-width: max(320px, root.browser-width - (root.screen == 1 && root.show-detail ? root.detail-width + 8px : 0px));
+    out property <length> card-width: max(320px, root.browser-width - (root.screen == 1 && root.show-detail ? root.detail-width + 8px : 0px));
     property <bool> narrow-cards: root.card-width < 720px;
     property <length> card-top: root.screen == 2 ? 112px : 76px;
     property <length> quick-top: root.search-top + 46px;
     property <length> chip-rows: root.card-width < (root.screen==2 ? 648px : 744px) ? 74px : 37px;
-    property <length> filters-top: root.quick-top + root.chip-rows + (root.show-filters ? 8px : 0px);
+    // Slide the full-size controls out from under the quick filters. One edge
+    // drives both the clip and the result list, including mid-flight reversals.
+    // Keep the number targets wide enough to scrub across, even in a split editor.
+    out property <bool> stacked-stats: root.card-width < 620px;
+    out property <length> filters-top: root.quick-top + root.chip-rows + 8px;
+    property <length> filter-pad: 12px;
+    property <length> filter-inner: root.card-width - 2 * root.filter-pad;
+    property <length> stat-step: root.stacked-stats ? 36px : 38px;
+    property <length> field-height: 40px;
+    out property <length> filters-height: 2 * root.filter-pad + (root.stacked-stats ? 4 : 2) * root.stat-step + 4px + root.field-height;
+    property <length> choice-width: Motion.snap(clamp(root.filter-inner * 0.21, 128px, 184px));
+    out property <length> choice-step: root.choice-width + 8px;
+    property <float> drawer-from;
+    drawer-cue := DeckCue {
+        length: root.show-filters ? 190ms : 150ms;
+    }
+    property <float> drawer-rest: pow(1 - drawer-cue.elapsed / drawer-cue.length, 3);
+    out property <float> drawer-progress: root.show-filters
+        ? 1 - (1 - root.drawer-from) * root.drawer-rest : root.drawer-from * root.drawer-rest;
+    property <length> drawer-space: Motion.snap((root.filters-height + 8px) * root.drawer-progress);
+    public function toggle-filters() {
+        root.drawer-from = root.drawer-progress;
+        root.show-filters = !root.show-filters;
+        root.preview-slot = -1;
+        drawer-cue.play();
+    }
+    public function restore-filters(open: bool) {
+        drawer-cue.finish();
+        root.show-filters = open;
+    }
     // Start the clipped viewport above the resting cards. Scrolling and
     // hit testing keep their original coordinates as the artwork lifts.
     property <length> lift-room: Motion.snap(4px);
-    property <length> results-top: root.filters-top + (root.show-filters ? (root.stacked-stats ? 204px : 124px) : 0px) + 12px;
-    out property <length> card-viewport: max(60px, self.height - self.results-top - (self.screen == 2 ? 24px : 0px));
+    property <length> results-top: root.quick-top + root.chip-rows + 12px + root.drawer-space;
+    out property <length> card-area: self.height - (root.quick-top + root.chip-rows + 12px) - (self.screen == 2 ? 24px : 0px);
+    out property <length> card-viewport: max(60px, root.card-area - root.drawer-space);
     // Keep column geometry stable when filtering toggles the scrollbar.
     property <length> card-span: root.card-width - Layout.scroll-gutter;
     out property <int> card-columns: root.card-list ? 1 : max(1, floor((root.card-span + 12px) / 148px));
@@ -1624,6 +1720,34 @@ export component App inherits Window {
     in-out property <string> fourth;
     in-out property <string> body;
     in-out property <int> settings-section;
+    // Keep choices in the window so Escape, touch dismissal and keyboard selection
+    // share one path and can never send the user back to the deck library.
+    out property <int> settings-menu;
+    property <[string]> setting-options;
+    property <int> setting-choice;
+    property <int> setting-cursor;
+    property <length> setting-x;
+    property <length> setting-y;
+    function open-setting(which: int, labels: [string], current: int, x: length, y: length) {
+        root.setting-options = labels;
+        root.setting-choice = current;
+        root.setting-cursor = current;
+        root.setting-x = x;
+        root.setting-y = y;
+        root.settings-menu = which;
+    }
+    function pick-setting(i: int) {
+        let which = root.settings-menu;
+        root.settings-menu = 0;
+        if which == 1 { root.act("pref-sort",[0,6,1,2,4,5,3][i]); }
+        else if which == 2 { root.act("pref-style",i); }
+        else if which == 3 { root.act("pref-rules",i); }
+    }
+    changed settings-section => { root.settings-menu = 0; }
+    changed settings-menu => {
+        Motion.modal = root.dialog != 0 || root.card-menu == 5 || root.settings-menu != 0;
+    }
+
     in property <int> start-choice;
     in property <int> default-sort;
     in property <string> device-name;
@@ -1637,6 +1761,7 @@ export component App inherits Window {
     in-out property <int> swatch-key: -1;
     in property <[color]> swatch-colors;
     in-out property <string> theme-hex;
+    in property <string> saved-hex;
     in property <int> color-style;
     in property <int> interface-size;
     in property <int> motion;
@@ -1645,6 +1770,7 @@ export component App inherits Window {
         Motion.reduced = root.reduce-motion;
         if (root.reduce-motion) {
             root.reset-card();
+            drawer-cue.finish();
             exit-cue.finish();
             swap-cue.finish();
         }
@@ -1668,7 +1794,8 @@ export component App inherits Window {
     property <bool> tour-catalog;
     in property <[Tile]> tour-cards;
     public function dismiss() {
-        if (root.card-menu == 5) {root.card-menu=0;}
+        if (root.settings-menu != 0) {root.settings-menu = 0;}
+        else if (root.card-menu == 5) {root.card-menu=0;}
         else if (root.dialog == 24 || root.dialog == 25) {root.act("choose",0);}
         else if (root.dialog == 29) {root.dialog=18;}
         else if (root.dialog == 50) {root.dialog=51;}
@@ -1677,7 +1804,7 @@ export component App inherits Window {
         else if (root.dialog != 0) {root.dialog = 0;}
         else if (root.library-menu) {root.library-menu=false;}
         else if (root.card-menu != 0) {root.card-menu=0;}
-        else if (root.show-filters) {root.show-filters=false;}
+        else if (root.show-filters) {root.toggle-filters();}
         else if (root.screen==1 && root.show-detail) {root.show-detail=false;}
         else {root.navigate(0);}
     }
@@ -1737,85 +1864,92 @@ export component App inherits Window {
             content-width: self.visible-width;
             content-height: settings-body.preferred-height;
             property <int> section: root.settings-section;
-            property <bool> switching;
-            changed section => {self.content-y = 0px; self.switching = !Motion.reduced;}
-            Timer { interval: 1ms; running: settings-scroll.switching; triggered => {settings-scroll.switching = false;} }
+            property <int> previous: 0;
+            property <int> direction: 1;
+            property <float> travel: pow(1 - cue.elapsed / cue.length, 3);
+            cue := DeckCue { length: 160ms; }
+            init => {self.previous = self.section;}
+            changed section => {
+                self.content-y = 0px;
+                self.direction = self.section < self.previous ? -1 : 1;
+                self.previous = self.section;
+                cue.play();
+            }
+            changed content-height => { self.content-y = clamp(self.content-y, min(0px, self.visible-height - self.content-height), 0px); }
             settings-body := VerticalLayout {
-                y: settings-scroll.switching ? 6px : 0px;
-                opacity: settings-scroll.switching ? 0.65 : 1;
-                animate y, opacity {duration: settings-scroll.switching ? 0ms : Motion.medium; easing:ease-out;}
+                y: Motion.snap(settings-scroll.direction * 8px * settings-scroll.travel);
+                opacity: 1 - 0.35 * settings-scroll.travel;
                 width: root.section-width;
                 x: root.section-x - settings-scroll.x + root.page-drift;
                 height: self.preferred-height; alignment: start;
                 padding-top: root.section-rail ? 16px : 4px; padding-bottom: 16px; spacing: 16px;
                 if root.settings-section == 0: SettingsGroup {
-                    heading: "General";
+                    heading: "General"; icon: @image-url("../assets/sliders.svg");
                     SettingRow {
-                        title: "Open on"; trailing: 288px;
+                        title: "Open on"; detail: "Choose where Lock On starts."; trailing: 312px;
                         SettingsSegments {
                             x: parent.width - self.width; labels: ["Decks", "Cards", "Last screen"];
-                            index: root.start-choice; reduce: root.reduce-motion;
-                            pick(i) => {root.act("pref-start",i);}
+                            index: root.start-choice; pick(i) => {root.act("pref-start",i);}
                         }
                     }
                     SettingRow {
-                        title: "Sort cards by";
+                        title: "Sort cards by"; detail: "Applies to Cards and open deck tabs."; trailing: 176px;
                         SettingsMenu {
-                            x: parent.width - self.width;
+                            x: parent.width - self.width; selected: root.settings-menu == 1;
                             labels: ["Number", "Newest", "Level", "Cost", "AP", "HP", "Name"];
                             index: [0,2,3,6,4,5,1][root.default-sort];
-                            pick(i) => {root.act("pref-sort",[0,6,1,2,4,5,3][i]);}
+                            open(options, current, x, y) => {root.open-setting(1,options,current,x,y);}
                         }
                     }
                     SettingRow {
-                        title: "Device name"; detail: root.device-name; detail-value: true; height: root.renamed ? 60px : 44px;
-                        if root.renamed: Label { x: 0px; y: 42px; height: 18px; font-size: 12px; color: Palette.accent; text: "From the next launch"; }
+                        title: "Welcome tour"; detail: "Revisit the basics of building and sharing decks.";
                         Action {
-                            x: parent.width - self.width; width: 80px; height: 36px;
-                            label: "Rename"; fire => {root.act("pref-rename",0);}
-                        }
-                    }
-                    SettingRow {
-                        title: "Welcome tour";
-                        Action {
-                            x: parent.width - self.width; width: 102px; height: 36px;
-                            label: "Show again"; fire => {root.act("pref-tour",0);}
+                            x: parent.width - self.width; width: 144px; height: 40px;
+                            label: "Show again"; glyph: @image-url("../assets/play.svg"); fire => {root.act("pref-tour",0);}
                         }
                     }
                 }
                 if root.settings-section == 0: SettingsGroup {
-                    heading: "Navigation bar";
-                    SettingsToggle {
-                        title: "Show Sync"; checked: root.sync-shown; reduce: root.reduce-motion;
-                        detail: root.sync-shown ? "Turn off to hide Sync from the bar" : "Sync still runs and opens from here";
-                        toggled => {root.act("pref-sync",0);}
-                    }
-                    if !root.sync-shown: SettingRow {
-                        title: "Sync";
-                        Action { x: parent.width - self.width; width: 68px; height: 36px; label: "Open"; fire => {root.act("sync",0);} }
-                    }
-                }
-                if root.settings-section == 1: SettingsGroup {
-                    heading: "Appearance";
+                    heading: "Sync"; icon: @image-url("../assets/sync.svg");
                     SettingRow {
-                        title: "Theme"; trailing: 288px;
-                        SettingsSegments {
-                            x: parent.width - self.width; labels: ["System", "Sky", "Twilight"];
-                            index: root.theme-choice; reduce: root.reduce-motion;
-                            pick(i) => {root.act("pref-theme",i);}
+                        title: root.renamed ? "Device name · Applies after restart" : "Device name";
+                        detail: root.device-name;
+                        Action {
+                            x: parent.width - self.width; width: 144px; height: 40px;
+                            label: "Rename"; glyph: @image-url("../assets/edit.svg"); fire => {root.act("pref-rename",0);}
                         }
                     }
                     SettingsToggle {
-                        title: "Material You colors"; checked: root.system-colors; reduce: root.reduce-motion;
-                        detail: !root.system-colors ? "" : root.usable-accent ? "From your Windows accent color" : "No usable Windows accent, so your theme color shows";
+                        title: "Show Sync in navigation"; checked: root.sync-shown;
+                        detail: "Hiding the tab keeps sync running.";
+                        toggled => {root.act("pref-sync",0);}
+                    }
+                    if !root.sync-shown: SettingRow {
+                        title: "Synced devices";
+                        Action { x: parent.width - self.width; width: 144px; height: 40px; label: "Open Sync"; glyph: @image-url("../assets/sync.svg"); fire => {root.act("sync",0);} }
+                    }
+                }
+                if root.settings-section == 1: SettingsGroup {
+                    heading: "Appearance"; icon: @image-url("../assets/palette.svg");
+                    SettingRow {
+                        title: "Theme"; trailing: 312px;
+                        detail: root.theme-choice == 0 ? "Follows Windows." : root.theme-choice == 1 ? "Light theme" : "Dark theme";
+                        SettingsSegments {
+                            x: parent.width - self.width; labels: ["System", "Sky", "Twilight"];
+                            index: root.theme-choice; pick(i) => {root.act("pref-theme",i);}
+                        }
+                    }
+                    SettingsToggle {
+                        title: "Material You colors"; checked: root.system-colors;
+                        detail: !root.system-colors ? "Using your theme color." : root.usable-accent ? "Uses your Windows accent color." : "No usable Windows accent. Choose a color below.";
                         toggled => {root.act("pref-system-colors",0);}
                     }
                     if !root.system-colors || !root.usable-accent: Rectangle {
-                        height: 124px;
-                        Label { x: 0px; y: 0px; height: 20px; font-family: "Quicksand"; font-weight: 700; text: "Theme color"; }
+                        height: 128px;
+                        Label { x: 0px; y: 0px; height: 20px; font-weight: 600; font-size: 15px; text: "Theme color"; }
                         for name[i] in ["Lock On","Purple","Blue","Green","Rose","Red","Gold"]: SettingsColor {
                             width: min(48px, (parent.width - 48px) / 7); height: self.width;
-                            x: (parent.width - self.width) * i / 6; y: 28px;
+                            x: Motion.snap((parent.width - self.width) * i / 6); y: 28px;
                             chosen: root.swatch == i; name: name;
                             shade: root.swatch-colors[3 * i];
                             shade-secondary: root.swatch-colors[3 * i + 1];
@@ -1823,71 +1957,86 @@ export component App inherits Window {
                             pick => {root.act("pref-swatch",i);}
                         }
                         Field {
-                            x: 0px; y: 84px; height: 40px; width: parent.width;
-                            hint: "Or a hex color, like #2E86C1"; value <=> root.theme-hex;
-                            change => {root.act("pref-hex",0);} submit => {root.act("pref-hex",1);}
+                            x: 0px; y: 88px; height: 40px; width: parent.width - 156px;
+                            hint: "Hex color, e.g. #2E86C1"; value <=> root.theme-hex;
+                            submit => {root.act("pref-hex",1);}
+                        }
+                        Action {
+                            x: parent.width - self.width; y: 88px; width: 144px; height: 40px;
+                            label: root.theme-hex == root.saved-hex && root.theme-hex != "" ? "Applied" : "Apply color";
+                            glyph: @image-url("../assets/check.svg");
+                            available: root.theme-hex != "" && root.theme-hex != root.saved-hex; fire => {root.act("pref-hex",1);}
                         }
                     }
                     if (root.system-colors && root.usable-accent) || root.swatch != 0: SettingRow {
-                        title: "Color style";
+                        title: "Color style"; trailing: 176px;
                         SettingsMenu {
                             x: parent.width - self.width; labels: ["Tonal spot", "Neutral", "Vibrant", "Expressive"];
-                            index: root.color-style; pick(i) => {root.act("pref-style",i);}
+                            index: root.color-style; selected: root.settings-menu == 2;
+                            open(options, current, x, y) => {root.open-setting(2,options,current,x,y);}
                         }
                     }
                     if root.theme-choice != 1: SettingsToggle {
-                        title: "Pure black"; detail: "Black background in the dark theme";
-                        checked: root.pure-black; reduce: root.reduce-motion; toggled => {root.act("pref-black",0);}
+                        title: "Pure black"; detail: "Use a black background in dark mode.";
+                        checked: root.pure-black; toggled => {root.act("pref-black",0);}
                     }
+                }
+                if root.settings-section == 1: SettingsGroup {
+                    heading: "Display"; icon: @image-url("../assets/desktop.svg");
                     SettingRow {
-                        title: "Interface size"; trailing: 288px;
+                        title: "Interface size"; trailing: 312px;
                         SettingsSegments {
                             x: parent.width - self.width; labels: ["Small", "Default", "Large", "Larger"];
-                            index: root.interface-size; reduce: root.reduce-motion; pick(i) => {root.act("pref-size",i);}
+                            index: root.interface-size; pick(i) => {root.act("pref-size",i);}
                         }
                     }
                     SettingRow {
-                        title: "Animations"; trailing: 288px;
+                        title: "Animations"; trailing: 312px;
+                        detail: root.motion == 0 ? "Follows Windows." : root.motion == 1 ? "Skip movement and transitions." : "Play all transitions.";
                         SettingsSegments {
                             x: parent.width - self.width; labels: ["System", "Reduced", "Full"];
-                            index: root.motion; reduce: root.reduce-motion; pick(i) => {root.act("pref-motion",i);}
+                            index: root.motion; pick(i) => {root.act("pref-motion",i);}
                         }
                     }
                     SettingsToggle {
-                        title: "Card artwork"; checked: root.show-artwork; reduce: root.reduce-motion;
+                        title: "Card artwork"; checked: root.show-artwork; detail: "Show card images in the browser and editor.";
                         toggled => {root.act("pref-artwork",0);}
                     }
                 }
                 if root.settings-section == 2: SettingsGroup {
-                    heading: "Deck editor";
+                    heading: "Deck editor"; icon: @image-url("../assets/decks.svg");
                     SettingsToggle {
-                        title: "Open decks as card images"; checked: root.deck-grid; reduce: root.reduce-motion;
-                        toggled => {root.act("toggle-view",0);}
+                        title: "Grid view"; detail: "Show the cards in your deck as a grid instead of a list.";
+                        checked: root.deck-grid; toggled => {root.act("toggle-view",0);}
                     }
                     SettingsToggle {
-                        title: "Deck colors only"; checked: root.auto-colors; reduce: root.reduce-motion;
+                        title: "Deck colors only"; checked: root.auto-colors;
+                        detail: "Filter available cards when a deck reaches its color limit.";
                         toggled => {root.act("pref-deck-colors",0);}
                     }
                     SettingRow {
-                        title: "Divider between cards and deck";
+                        title: "Deck pane width";
+                        detail: root.editor-width > 0px ? "Custom width · " + round(root.editor-width / 1px) + " px" : "Using the default width.";
                         Action {
-                            x: parent.width - self.width; width: 68px; height: 36px;
-                            label: "Reset"; available: root.editor-width > 0; fire => {root.act("pref-reset-divider",0);}
+                            x: parent.width - self.width; width: 144px; height: 40px;
+                            label: "Reset width"; glyph: @image-url("../assets/undo.svg");
+                            available: root.editor-width > 0px; fire => {root.act("pref-reset-divider",0);}
                         }
                     }
                     if root.rule-names.length > 1: SettingRow {
-                        title: "Ruleset"; trailing: 190px;
+                        title: "Ruleset"; trailing: 176px; detail: "Used to check deck legality.";
                         SettingsMenu {
                             x: parent.width - self.width; labels: root.rule-names; index: root.rule-index;
-                            pick(i) => {root.act("pref-rules",i);}
+                            selected: root.settings-menu == 3;
+                            open(options, current, x, y) => {root.open-setting(3,options,current,x,y);}
                         }
                     }
                 }
                 if root.settings-section == 3: SettingsGroup {
-                    heading: "App updates";
+                    heading: "App updates"; icon: @image-url("../assets/download.svg");
                     Rectangle {
                         property <bool> downloading: root.update-progress >= 0;
-                        property <length> room: self.downloading ? self.width : self.width - 176px - (root.update-action == "" ? 0px : 184px);
+                        property <length> room: self.downloading ? self.width : self.width - 176px - (root.update-action == "" ? 0px : 188px);
                         height: status.y + status.height + (self.downloading ? 30px : 6px);
                         Label { x: 0px; y: 2px; width: parent.room; text: root.app-version; font-family: "Quicksand"; font-weight: 700; height: 20px; }
                         status := Label {
@@ -1908,65 +2057,77 @@ export component App inherits Window {
                             }
                         }
                         if root.update-action != "": Action {
-                            x: parent.width - 344px; width: 176px; height: 36px;
+                            x: parent.width - 348px; width: 176px; height: 40px;
                             label: root.update-action; prominent: true; fire => {root.act("app-apply",0);}
                         }
                         if root.update-progress < 0: Action {
-                            x: parent.width - self.width; width: 160px; height: 36px; available: !root.update-busy;
+                            x: parent.width - self.width; width: 160px; height: 40px; available: !root.update-busy;
                             label: root.update-busy ? "Checking…" : "Check for updates";
                             fire => {root.act("app-check",0);}
                         }
                     }
                     if root.update-supported: SettingsToggle {
-                        title: "Check daily"; checked: root.daily-updates; reduce: root.reduce-motion;
-                        toggled => {root.act("app-daily",0);}
+                        title: "Check daily"; detail: "Look for new versions while Lock On is running.";
+                        checked: root.daily-updates; toggled => {root.act("app-daily",0);}
                     }
                     if root.update-supported: SettingsToggle {
-                        title: "Update automatically"; checked: root.automatic-updates; reduce: root.reduce-motion;
-                        detail: "Download new versions in the background and install when Lock On closes.";
+                        title: "Update automatically"; checked: root.automatic-updates;
+                        detail: "Check daily, download in the background and install on exit.";
                         toggled => {root.act("app-auto",0);}
                     }
                 }
                 if root.settings-section == 3: SettingsGroup {
-                    heading: "Data";
+                    heading: "Card database"; icon: @image-url("../assets/database.svg");
                     SettingRow {
-                        title: "Card database"; detail: root.catalog-update ? "Card database update available" : root.catalog-count + " cards"; detail-value: true;
-                        Action { x: parent.width - self.width; width: 80px; height: 36px; label: "Manage"; fire => {root.act("catalog",0);} }
+                        title: root.catalog-count + " cards"; detail: root.catalog-update ? "An updated list is available." : "Manage sources, downloads and artwork.";
+                        Action {
+                            x: parent.width - self.width; width: 144px; height: 40px;
+                            label: "Manage"; glyph: @image-url("../assets/sliders.svg"); fire => {root.act("catalog",0);}
+                        }
                     }
                     SettingsToggle {
-                        title: "Weekly card list check"; checked: root.weekly-checks; reduce: root.reduce-motion;
+                        title: "Weekly card list check"; checked: root.weekly-checks;
+                        detail: "Check the official list at startup, at most once a week.";
                         toggled => {root.act("pref-weekly",0);}
                     }
+                }
+                if root.settings-section == 3: SettingsGroup {
+                    heading: "Backups"; icon: @image-url("../assets/folder.svg");
                     SettingRow {
-                        title: "Back up all decks";
-                        Action { x: parent.width - self.width; width: 64px; height: 36px; label: "Save"; fire => {root.act("pref-backup",0);} }
+                        title: "Back up all decks"; detail: "Save a deck backup you can import later.";
+                        Action {
+                            x: parent.width - self.width; width: 144px; height: 40px;
+                            label: "Save backup"; glyph: @image-url("../assets/export.svg"); fire => {root.act("pref-backup",0);}
+                        }
                     }
                     SettingRow {
-                        title: "Private migration archive"; trailing: 80px; height: 60px;
-                        detail: "Includes deleted decks, all versions, folders, synced preferences and the card list. Keep private.";
-                        Action { x: parent.width - self.width; width: 64px; height: 36px; label: "Save"; fire => {root.act("pref-archive",0);} }
+                        title: "Import deck backup"; detail: "Restore decks as new copies.";
+                        Action {
+                            x: parent.width - self.width; width: 144px; height: 40px;
+                            label: "Import"; glyph: @image-url("../assets/download.svg"); fire => {root.act("import",0);}
+                        }
                     }
                     SettingRow {
-                        title: "Restore backups as copies";
-                        Action { x: parent.width - self.width; width: 80px; height: 36px; label: "Import"; fire => {root.act("import",0);} }
+                        title: "Private migration archive";
+                        detail: "Includes history, deleted decks, folders, synced settings and the card list. Keep private. Restore with --migrate.";
+                        Action {
+                            x: parent.width - self.width; width: 144px; height: 40px;
+                            label: "Save archive"; glyph: @image-url("../assets/export.svg"); fire => {root.act("pref-archive",0);}
+                        }
                     }
                 }
                 if root.settings-section == 3: Rectangle {
-                    height: 84px; border-radius: 12px; background: Palette.panel;
-                    Label {
-                        x: 16px; y: 12px; height: 24px; font-family: "Quicksand"; font-size: 16px;
-                        font-weight: 700; text: "Reset Lock On";
-                    }
-                    Label {
-                        x: 16px; y: 38px; width: parent.width - 208px; height: 36px;
-                        color: Palette.muted; font-size: 13px; wrap: word-wrap; vertical-alignment: top;
-                        text: "Permanently erase data on this PC. Back up your decks first.";
-                    }
-                    Action {
-                        x: parent.width - self.width - 16px; width: 158px; height: 40px;
-                        label: "Delete all data"; glyph: @image-url("../assets/trash.svg");
-                        ink: Palette.danger; background: Palette.danger.with-alpha(12%);
-                        fire => {root.act("reset-data",0);}
+                    height: reset-row.height + 36px; border-radius: 14px; background: Palette.panel;
+                    border-width: 1px; border-color: Palette.danger.with-alpha(32%);
+                    reset-row := SettingRow {
+                        x: 18px; width: parent.width - 36px; trailing: 160px;
+                        title: "Reset Lock On"; detail: "Permanently erase data on this PC. Back up your decks first.";
+                        Action {
+                            x: parent.width - self.width; width: 160px; height: 40px;
+                            label: "Delete all data"; glyph: @image-url("../assets/trash.svg");
+                            ink: Palette.danger; background: Palette.danger.with-alpha(12%);
+                            fire => {root.act("reset-data",0);}
+                        }
                     }
                 }
             }
@@ -2069,7 +2230,7 @@ export component App inherits Window {
                 background:root.retiring-selected ? Palette.selected : Palette.control;
                 Label {x:12px; width:parent.width - 44px; text:root.retiring-title; font-weight:500;
                     color:root.retiring-selected ? Palette.accent : Palette.muted;}
-                Image {x:parent.width - 25px; width:18px; height:18px; source:@image-url("../assets/x.svg");colorize:Palette.muted;}
+                Glyph {x:Motion.snap(parent.width - 25px); source:@image-url("../assets/x.svg");colorize:Palette.muted;}
             }
         }
         Flickable {
@@ -2101,13 +2262,16 @@ export component App inherits Window {
                         color:parent.selected ? Palette.accent : Palette.muted; font-weight:500;
                         animate color {duration:Motion.short;}
                     }
-                    Image {x:parent.width - 25px; width:18px; height:18px; source:@image-url("../assets/x.svg");
+                    Glyph {x:Motion.snap(parent.width - 25px); source:@image-url("../assets/x.svg");
                         colorize:close-tab.has-hover ? Palette.ink : Palette.muted;
                         opacity:parent.show-close ? 1 : 0; animate opacity { duration:Motion.short; }}
                 }
                 tab-touch := TouchArea {mouse-cursor:pointer; clicked=>{if !parent.current {root.open-deck(tab.action);}}
                     pointer-event(e)=>{if(e.kind == PointerEventKind.up && e.button == PointerEventButton.middle){root.act("close-at",i);}} }
                 close-tab := TouchArea {x:parent.width - 32px; width:32px; mouse-cursor:pointer;
+                    accessible-role: button; accessible-label: "Close " + tab.label;
+                    accessible-action-default => {root.act("close-at",i);}
+                    Tooltip { IconHint { label: "Close deck tab"; } }
                     clicked=>{root.act("close-at",i);}
                     pointer-event(e)=>{if(e.kind == PointerEventKind.up && e.button == PointerEventButton.middle){root.act("close-at",i);}}
                 }
@@ -2198,19 +2362,25 @@ export component App inherits Window {
                 property <bool> chosen: i==root.library-selection || (root.moving>=0 && root.drop-folder==i);
                 property <color> ink:chosen ? Palette.accent : Palette.ink;
                 background:chosen ? Palette.selected : rail-touch.has-hover ? Palette.line : transparent; border-radius:8px;
-                Image {x:14px;width:18px;height:18px;source:i==0 ? @image-url("../assets/decks.svg") : i==1 ? @image-url("../assets/check.svg") : i==2 ? @image-url("../assets/edit.svg") : @image-url("../assets/folder.svg"); colorize:parent.ink;}
+                Glyph {x:Motion.snap(14px);source:i==0 ? @image-url("../assets/decks.svg") : i==1 ? @image-url("../assets/check.svg") : i==2 ? @image-url("../assets/edit.svg") : @image-url("../assets/folder.svg"); colorize:parent.ink;}
                 Label {x:40px;width:parent.width - 86px;text:group.label; color:parent.ink; font-weight:500;}
                 Label {visible:i<3 || i+1==root.library-groups.length || !rail-touch.has-hover;x:parent.width - 37px;width:25px;text:group.action; color:parent.ink; horizontal-alignment:right; font-size:12px;}
                 rail-touch := TouchArea {mouse-cursor:pointer;clicked=>{root.act("library-select",i);}
                     pointer-event(e)=>{if(e.kind==PointerEventKind.down && e.button==PointerEventButton.right && i>=3 && i+1<root.library-groups.length){root.context-at(310px,self.absolute-position.y + 28px);root.act("library-select",i);root.act("folders",0);}}}
                 if i>=3 && i+1<root.library-groups.length: Rectangle {
                     x:parent.width - 40px;width:38px;height:38px;visible:rail-touch.has-hover || more-folder.has-hover;
-                    background:parent.chosen ? Palette.selected : Palette.bar;border-radius:8px;
-                    Image {width:18px;height:18px;source:@image-url("../assets/more.svg");colorize:Palette.ink;}
-                    more-folder := TouchArea {mouse-cursor:pointer;clicked=>{root.context-at(310px,self.absolute-position.y + 28px);root.act("library-select",i);root.act("folders",0);}}
+                    property <color> ink: parent.ink; background:parent.chosen ? Palette.selected : Palette.bar;border-radius:8px;
+                    Glyph {x:Motion.snap((parent.width - self.width)/2);source:@image-url("../assets/more.svg");colorize:parent.ink;}
+                    more-folder := TouchArea {
+                        mouse-cursor: pointer;
+                        accessible-role: button; accessible-label: "Folder menu for " + group.label;
+                        accessible-action-default => { self.clicked(); }
+                        Tooltip { IconHint { label: "Folder menu"; } }
+                        clicked=>{root.context-at(310px,self.absolute-position.y + 28px);root.act("library-select",i);root.act("folders",0);}
+                    }
                 }
             }
-            Action {x:12px;y:234px + (root.library-groups.length - 3)*44px; width:folders.row-width; height:40px; leading:true; plain:true; selected:root.moving>=0 && root.drop-folder==root.library-groups.length; ink:Palette.accent; glyph:@image-url("../assets/plus.svg");label:"New folder";fire=>{root.act("new-folder",0);}}
+            Action {x:12px;y:234px + (root.library-groups.length - 3)*44px; width:folders.row-width; height:40px; leading:true; plain:true; selected:root.moving>=0 && root.drop-folder==root.library-groups.length; ink:Palette.accent; glyph:@image-url("../assets/folderplus.svg");label:"New folder";fire=>{root.act("new-folder",0);}}
         }
     }
     library-heading := Heading {visible:root.show-library; x:root.library-left + root.page-drift; y:root.library-top; height:40px; width:root.title-width - 12px; font-size:22px;
@@ -2220,8 +2390,13 @@ export component App inherits Window {
         change=>{root.library-scroll = 0px;root.refresh();} }
     if root.show-library: Rectangle {
         x: root.page-drift;
-        Action {x:root.sort-x; y:root.library-top; width:root.lib-sort-width; height:40px; label:["Last edited","Name","Win rate"][root.library-sort]; glyph:@image-url("../assets/sort.svg"); icon-only:root.lib-sort-width < 100px; trailing:root.lib-sort-width < 100px ? 0px : 20px; fire=>{root.library-menu = !root.library-menu;}}
-        if root.lib-sort-width >= 100px: Image {x:root.sort-x + root.lib-sort-width - 24px; y:root.library-top + 12px; width:16px; height:16px; source:@image-url("../assets/chevd.svg"); colorize:Palette.ink;}
+        Action {
+            x:root.sort-x; y:root.library-top; width:root.lib-sort-width; height:40px;
+            label: (self.icon-only ? "Sort by " : "") + ["Last edited","Name","Win rate"][root.library-sort];
+            glyph: @image-url("../assets/sort.svg"); icon-only: root.lib-sort-width < 100px;
+            dropdown: true; selected: root.library-menu;
+            fire=>{root.library-menu = !root.library-menu;}
+        }
         ViewChoice { x:root.width - 224px; y:root.library-top; list:root.grid; pick(i)=>{root.act("library-view",i);} }
         Action { x:root.width - 136px; y:root.library-top; width:120px; height:40px; prominent:true; label:"New deck"; glyph:@image-url("../assets/plus.svg"); fire=>{root.act("new",0);}}
         if root.matches == 0: Label {x:root.library-left + 16px;y:root.library-top + 72px;width:parent.width - self.x - 24px;height:48px;wrap:word-wrap;
@@ -2357,7 +2532,7 @@ export component App inherits Window {
         background: Palette.control; border-radius: 8px;
         for label[i] in ["Deck", "Side"]: Action {
             x:4px + i*73px;y:4px;height:32px;width:73px;label:label;
-            glyph:i==0 ? @image-url("../assets/list.svg") : @image-url("../assets/side.svg");icon-size:14px;type-size:13px;
+            glyph:i==0 ? @image-url("../assets/decks.svg") : @image-url("../assets/side.svg");icon-size:16px;type-size:13px;
             selected: root.side == (i == 1); plain: true;
             background: self.selected ? Palette.thumb : transparent;
             fire => {if (root.side != (i == 1)) {root.act("side",0);}}
@@ -2371,8 +2546,7 @@ export component App inherits Window {
     if root.catalog-shown: Action {
         x: root.sort-pos; y: root.search-top; width: root.sort-width; height: 40px;
         glyph: @image-url("../assets/sort.svg");
-        label: root.sort-labels[root.card-sort]; leading: true; trailing:26px; icon-size: 16px; selected: root.card-menu == 1;
-        Image {x: parent.width - 26px; width: 18px; height: 18px; source: @image-url("../assets/chevd.svg"); colorize: Palette.ink;}
+        label: root.sort-labels[root.card-sort]; leading: true; dropdown: true; selected: root.card-menu == 1;
         fire => { root.card-menu = 1; }
     }
     if root.catalog-shown: ViewChoice {
@@ -2414,42 +2588,62 @@ export component App inherits Window {
             x: root.compact-types ? i * 54px : i < root.wrap-type ? 214px + root.type-start[i] : root.type-start[i] - root.type-start[root.wrap-type];
             y: i < root.wrap-type ? 2px : 39px;
             width: root.compact-types ? 50px : root.type-start[i + 1] - root.type-start[i] - 4px; height: 32px;
-            label: label; selected: root.active(root.type-index, i + 1); type-size: 13px; icon-size: 16px; icon-only: root.compact-types;
+            label: label; selected: root.active(root.type-index, i + 1); type-size: 13px; icon-only: root.compact-types;
             glyph: [@image-url("../assets/unit.svg"),@image-url("../assets/pilot.svg"),@image-url("../assets/command.svg"),@image-url("../assets/base.svg"),@image-url("../assets/resource.svg")][i];
             fire => {root.act("types", i + 1);}
         }
     }
     if root.screen == 1 && root.card-types >= 64: Action {
         x: root.margin + root.extra-x; y: root.extra-y; height: 32px; width: 105px;
-        label: "Tokens"; selected: root.type-index >= 64; leading: true;
-        Image {x: parent.width - 28px; width: 18px; height: 18px; source: @image-url("../assets/chevd.svg"); colorize: Palette.ink;}
+        label: "Tokens"; selected: root.type-index >= 64 || root.card-menu == 2; leading: true; dropdown: true;
         fire => {root.card-menu = 2;}
     }
     if root.screen == 2 && root.deck-colors != 0: Action {
         x: root.margin + root.extra-x; y: root.extra-y; height: 32px; width: 110px;
         label: "Deck colors"; type-size:13px; glyph: @image-url("../assets/check.svg"); has-icon:root.only; selected: root.only; fire => {root.act("deck-colors",0);}
     }
-    property <bool> stacked-stats: root.card-width < 500px;
-    property <length> values-top: root.filters-top + (root.stacked-stats ? 160px : 80px);
-    if root.catalog-shown && root.show-filters: Arrival {
+    if root.catalog-shown && (root.show-filters || root.drawer-space > 0px): Rectangle {
         x: root.margin; y: root.filters-top; width: root.card-width;
-        height: root.values-top - self.y + 44px;
-        for strip[i] in root.card-strips: CardRange {
-            x: root.stacked-stats ? 0px : mod(i,2) * (self.width + 16px);
-            y: (root.stacked-stats ? i : floor(i / 2)) * 40px;
-            strip: strip; width: root.stacked-stats ? parent.width : (parent.width - 16px)/2;
-            pick(start,end) => { root.pick-stat(i,start,end); }
-        }
+        height: max(0px, root.drawer-space - 8px); clip: true;
         Rectangle {
-            x: 0px; y: root.values-top - root.filters-top; height: 40px; width: parent.width;
-            Label {x:0px; width:36px; text:"Set"; color:Palette.muted; font-weight:600;}
-            Action {x:36px; width:85px; label:root.card-set-caption; selected:root.card-set-caption != "Any";
-                fire=>{root.card-menu = 3;}}
-            Action {x:129px; width:76px; label:root.card-rarity-caption; selected:root.card-rarity-caption != "Rarity";
-                fire=>{root.card-menu = 4;}}
-            Field {x:213px; width:parent.width - self.x - (root.can-clear-filters ? 70px : 0px); hint:"Trait";
-                value <=> root.card-trait; change=>{root.act("card-trait",0);}}
-            if root.can-clear-filters: Action {x:parent.width - 64px; width:64px; label:"Clear"; fire=>{root.act("clear",0);}}
+            x: 0px; y: parent.height - self.height;
+            width: parent.width; height: root.filters-height;
+            opacity: min(1, root.drawer-progress * 1.6);
+            background: Palette.bar; border-radius: 12px;
+            border-color: Palette.line; border-width: 1px;
+            // Keep pointer capture and keyboard focus as results replace the cell models.
+            for i in 4: CardRange {
+                width: root.stacked-stats ? root.filter-inner : Motion.snap((root.filter-inner - 20px) / 2);
+                x: root.filter-pad + (root.stacked-stats ? 0px : mod(i,2) * (root.filter-inner - self.width));
+                y: root.filter-pad + (root.stacked-stats ? i : floor(i / 2)) * root.stat-step;
+                height: root.stat-step - 6px; strip: root.card-strips[i];
+                pick(start,end,dragged) => { root.pick-stat(i,start,end,dragged); }
+            }
+            Rectangle {
+                x: root.filter-pad; y: parent.height - root.filter-pad - self.height;
+                width: root.filter-inner; height: root.field-height;
+                FilterChoice {
+                    x: 0px; width: root.choice-width; label: "Set"; value: root.card-set-caption;
+                    expanded: root.card-menu == 3; fire => {root.card-menu = 3;}
+                }
+                FilterChoice {
+                    x: root.choice-step; width: root.choice-width; label: "Rarity"; value: root.card-rarity-caption;
+                    expanded: root.card-menu == 4; fire => {root.card-menu = 4;}
+                }
+                Field {
+                    x: 2 * root.choice-step; width: clear-filters.x - self.x - 8px;
+                    hint: self.width >= 176px ? "Filter by trait" : "Trait"; type-size: 14px;
+                    glyph: @image-url("../assets/search.svg"); show-glyph: self.width >= 176px;
+                    value <=> root.card-trait; change => {root.act("card-trait",0);}
+                }
+                clear-filters := Action {
+                    x: parent.width - self.width; width: root.stacked-stats ? 64px : 88px;
+                    height: parent.height; label: "Clear"; accessible-label: "Clear filters";
+                    glyph: @image-url("../assets/x.svg"); has-icon: !root.stacked-stats;
+                    plain: true; ink: Palette.accent; available: root.can-clear-filters;
+                    fire => {root.act("clear",0);}
+                }
+            }
         }
     }
     if root.catalog-shown && !root.defer-results: results := ScrollView {
@@ -2470,7 +2664,7 @@ export component App inherits Window {
                 clamp(self.y + root.scroll-y, 0px, Motion.snap(3px)) : 0px;
             animate lift { duration: Motion.reduced ? 0ms : 100ms; easing: ease-out; }
             property <bool> can-peek: !root.card-list && card-hover.has-hover && !card-hover.pressed &&
-                root.dialog == 0 && root.card-menu == 0 && root.dragging < 0;
+                root.dialog == 0 && root.card-menu == 0 && root.dragging < 0 && root.drawer-rest == 0;
             changed can-peek => {
                 if (!self.can-peek && root.preview-slot == i) { root.preview-slot = -1; }
             }
@@ -2565,10 +2759,18 @@ export component App inherits Window {
             property <bool> tokens: root.card-menu == 2;
             property <[OptionRow]> entries: root.card-menu == 3 ? root.card-sets : root.card-rarities;
             property <int> count: self.sort ? 7 : self.tokens ? 4 : self.entries.length;
+            property <bool> choice: root.card-menu == 3 || root.card-menu == 4;
+            property <length> trigger-y: root.filters-top + root.drawer-space - 8px - root.filter-pad - root.field-height;
+            property <length> below: trigger-y + root.field-height + 6px;
+            property <length> desired-height: min(296px, self.count * 36px + 12px);
+            property <bool> above: self.choice && self.below + self.desired-height > root.height - 12px
+                && self.trigger-y - 6px > root.height - self.below;
             x: self.sort ? root.sort-pos : self.tokens ? root.margin + root.extra-x :
-                root.margin + (root.card-menu == 3 ? 36px : 129px);
-            y: min(root.height - self.height - 12px, self.sort ? root.search-top + 44px : self.tokens ? root.extra-y + 35px : root.values-top + 44px);
-            width: 175px; height: min(296px, self.count * 36px + 12px);
+                root.margin + root.filter-pad + (root.card-menu == 3 ? 0px : root.choice-step);
+            y: self.choice ? (self.above ? self.trigger-y - self.height - 6px : self.below) :
+                min(root.height - self.height - 12px, self.sort ? root.search-top + 44px : root.extra-y + 35px);
+            width: self.choice ? max(175px, root.choice-width) : 175px;
+            height: self.choice ? min(self.desired-height, (self.above ? self.trigger-y - 6px : root.height - self.below) - 12px) : self.desired-height;
             background: Palette.panel; border-width: 1px; border-color: Palette.line; border-radius: 10px;
             TouchArea {}
             menu := ScrollView {
@@ -2582,6 +2784,7 @@ export component App inherits Window {
                         root.card-menu == 2 ? ["Unit token","Base token","EX Base","EX Resource"][i] : menu.entries[i].label;
                     selected: root.card-menu == 1 ? root.card-sort == self.value :
                         root.card-menu == 2 ? root.active(root.type-index,i + 6) : menu.entries[i].action != "";
+                    glyph: @image-url("../assets/check.svg"); has-icon: root.card-menu >= 3 && self.selected;
                     available: root.card-menu != 2 || root.active(root.card-types, i + 6);
                     fire => {
                         root.act(["","card-sort","types","card-set","card-rarity"][root.card-menu], root.card-menu == 2 ? i + 6 : self.value);
@@ -2723,8 +2926,8 @@ export component App inherits Window {
                 height:32px; border-radius:5px;
                 label:name; selected:root.editor-section==i; type-size:13px;
                 background:transparent; ink:self.selected ? Palette.on-accent : Palette.muted;
-                icon-size:14px;
-                glyph:[@image-url("../assets/list.svg"),@image-url("../assets/chart.svg"),@image-url("../assets/play.svg"),@image-url("../assets/trophy.svg"),@image-url("../assets/versions.svg")][i];
+                icon-size:16px;
+                glyph:[@image-url("../assets/decks.svg"),@image-url("../assets/chart.svg"),@image-url("../assets/play.svg"),@image-url("../assets/trophy.svg"),@image-url("../assets/versions.svg")][i];
                 has-icon:parent.width>=462px;
                 fire=>{root.act("section",i);}
             }
@@ -2831,7 +3034,7 @@ export component App inherits Window {
                     Label {x:12px;y:10px;height:22px;text:title;color:Palette.muted;font-size:12px;font-weight:600;}
                     Heading {x:12px;y:32px;height:34px;text:root.analysis-counts[i];font-size:22px;}
                     if i==2 && root.analysis-links!="": Rectangle {
-                        Image {x:parent.width - 28px;y:38px;width:18px;height:18px;colorize:Palette.accent;
+                        Glyph {x:Motion.snap(parent.width - 26px);y:39px;size:16px;height:16px;colorize:Palette.accent;
                             source:chart.show-links ? @image-url("../assets/chevu.svg") : @image-url("../assets/chevd.svg");}
                         TouchArea {mouse-cursor:pointer;clicked=>{chart.show-links=!chart.show-links;}}
                     }
@@ -2901,7 +3104,7 @@ export component App inherits Window {
                 for name[i] in ["1st","2nd"]: Action {
                     x:parent.width - 144px + i*50px;y:0px;height:40px;width:46px;label:name;selected:root.choice==i+1;
                     fire=>{root.choice=root.choice==i+1 ? 0 : i+1;}}
-                Action {x:parent.width - 42px;y:0px;height:40px;width:42px;label:"Notes";icon-only:true;glyph:@image-url("../assets/edit.svg");selected:entry.notes || root.second!="";fire=>{entry.notes=!entry.notes;}}
+                Action {x:parent.width - 42px;y:0px;height:40px;width:42px;label:"Notes";icon-only:true;glyph:@image-url("../assets/note.svg");selected:entry.notes || root.second!="";fire=>{entry.notes=!entry.notes;}}
                 if self.notes: Field {x:0px;y:48px;width:parent.width;hint:"Notes";value<=>root.second;
                     opacity:clamp((parent.height - 103px)/43px,0,1);}
                 for name[i] in ["Win","Loss","Draw"]: Action {
@@ -2921,7 +3124,7 @@ export component App inherits Window {
                     y:34px + i*58px;height:54px;border-radius:8px;background:match-hit.has-hover ? Palette.control : transparent;
                     Label {x:4px;y:game.action=="" ? 12px : 2px;height:25px;width:parent.width - 34px;text:game.label;}
                     if game.action!="": Label {x:4px;y:27px;height:22px;width:parent.width - 34px;color:Palette.muted;font-size:13px;text:game.action;}
-                    Image {x:parent.width - 24px;width:18px;height:18px;source:@image-url("../assets/chev.svg");colorize:Palette.muted;}
+                    Glyph {x:Motion.snap(parent.width - 26px);size:16px;source:@image-url("../assets/chev.svg");colorize:Palette.muted;}
                     match-hit := TouchArea {mouse-cursor:pointer;clicked=>{root.act("section-action",i);}}
                 }
             }
@@ -2961,7 +3164,7 @@ export component App inherits Window {
                     Image {x:8px;width:18px;height:18px;source:op.local ? @image-url("../assets/desktop.svg") : @image-url("../assets/phone.svg");colorize:Palette.muted;}
                     Label {x:38px;y:9px;height:24px;width:parent.width - 74px;font-weight:600;text:op.title;}
                     Label {x:38px;y:34px;height:20px;width:parent.width - 62px;font-size:12px;color:Palette.muted;text:op.sub;}
-                    Image {x:parent.width - 28px;width:18px;height:18px;source:@image-url("../assets/chev.svg");colorize:Palette.muted;}
+                    Glyph {x:Motion.snap(parent.width - 26px);size:16px;source:@image-url("../assets/chev.svg");colorize:Palette.muted;}
                     version-hit := TouchArea {mouse-cursor:pointer;clicked=>{root.act("section-action",i);}}
                 }
             }
@@ -3082,9 +3285,9 @@ export component App inherits Window {
     in property <[OptionRow]> sync-peers;
     in property <[bool]> sync-wait;
     in property <int> paired-count;
-    in property <[OptionRow]> send-choices;
+    in property <[SendChoice]> send-choices;
     in property <[int]> send-picked;
-    in property <[OptionRow]> send-folders;
+    in property <[SendChoice]> send-folders;
     in property <int> send-count;
     in property <string> sync-notice;
     in property <string> sync-detail;
@@ -3125,8 +3328,10 @@ export component App inherits Window {
                 Action {x:16px;y:18px;width:156px;height:42px;label:"Choose decks";glyph:@image-url("../assets/plus.svg");prominent:root.send-count==0;
                     fire=>{root.act("select-decks",0);}}
                 if root.send-folders.length>0: Action {
-                    x:180px;y:18px;width:208px;height:42px;leading:true;glyph:@image-url("../assets/folder.svg");
-                    label:root.send-folders.length==1 ? root.send-folders[0].label + " · " + root.send-folders[0].action : "Folders";
+                    x:180px;y:18px;width:208px;height:42px;leading:true;
+                    selected:root.send-folders.length==1 && root.send-folders[0].selected;
+                    glyph:self.selected ? @image-url("../assets/check.svg") : @image-url("../assets/folder.svg");
+                    label:root.send-folders.length==1 ? root.send-folders[0].label + " · " + root.send-folders[0].count : "Folders";
                     fire=>{root.act(root.send-folders.length==1 ? "send-folder" : "sync-folders",0);}
                 }
                 if root.send-count==0 && root.send-choices.length>1 && root.send-choices.length<=50: Action {
@@ -3207,7 +3412,8 @@ export component App inherits Window {
             Action {x:parent.width - self.width - (sync-footer.quick ? 148px : 8px);y:parent.height - 60px;width:256px;height:42px;
                 label:"Show QR code and address";glyph:@image-url("../assets/qr.svg");fire=>{root.act("sync-address",0);}}
             if self.quick: Action {x:parent.width - 140px;y:parent.height - 60px;width:132px;height:42px;
-                label:root.sync-wait[0] ? "Cancel" : "Sync now";glyph:@image-url("../assets/sync.svg");prominent:true;
+                label:root.sync-wait[0] ? "Cancel" : "Sync now";prominent:true;
+                glyph:root.sync-wait[0] ? @image-url("../assets/x.svg") : @image-url("../assets/sync.svg");
                 fire=>{root.act(root.sync-wait[0] ? "stop-sync" : "device",0);}}
         }
     }
@@ -3237,7 +3443,7 @@ export component App inherits Window {
                     Label {x:16px;y:12px;width:parent.width - 54px;height:24px;font-weight:600;text:title;}
                     Label {x:16px;y:38px;width:parent.width - 54px;height:24px;color:Palette.muted;
                         text:i==0 ? "Replace everything here with the other library." : i==1 ? "Replace everything there with this library." : "Combine both libraries. Both devices keep their settings.";}
-                    Image {x:parent.width - 34px;width:18px;height:18px;source:@image-url("../assets/chev.svg");colorize:Palette.muted;}
+                    Glyph {x:Motion.snap(parent.width - 26px);size:16px;source:@image-url("../assets/chev.svg");colorize:Palette.muted;}
                     mode-touch := TouchArea {mouse-cursor:pointer;clicked=>{root.act("choose",i==2 ? 1 : i+2);}}
                 }
                 Label {x:24px;y:228px;height:32px;text:"Or keep both";color:Palette.muted;}
@@ -3280,8 +3486,8 @@ export component App inherits Window {
                     for entry[i] in (root.dialog==42 ? root.send-choices : root.send-folders): Rectangle {
                         x:0px;width:parent.visible-width - Layout.scroll-gutter;height:52px;
                         Action {width:parent.width;x:0px;height:46px;leading:true;
-                            selected:entry.action=="Selected" || entry.action.starts-with("✓");
-                            label:entry.label + (root.dialog==43 ? "   ·   " + entry.action : "");
+                            selected:entry.selected;
+                            label:entry.label + (root.dialog==43 ? "   ·   " + entry.count : "");
                             glyph:self.selected ? @image-url("../assets/check.svg") : root.dialog==43 ? @image-url("../assets/folder.svg") : @image-url("../assets/decks.svg");
                             fire=>{root.act(root.dialog==42 ? "send-choice" : "send-folder",i);}
                         }
@@ -3309,6 +3515,52 @@ export component App inherits Window {
         background:root.over-deck ? Palette.accent : #596581;border-radius:7px;
         Art {x:4px;y:4px;width:78px;height:108px;item:root.cards[root.dragging];}
     }
+    if root.settings-menu != 0: Rectangle {
+        TouchArea { clicked => {root.settings-menu = 0;} }
+        Rectangle {
+            menu-cue := DeckCue { length: 120ms; on-entry: true; }
+            property <float> entering: pow(1 - menu-cue.elapsed / menu-cue.length, 3);
+            width: 216px; height: min(8,root.setting-options.length) * 40px + 12px;
+            transform-scale-x: 1 - 0.02 * self.entering; transform-scale-y: self.transform-scale-x;
+            x: clamp(root.setting-x + 176px - self.width, 8px, parent.width - self.width - 8px);
+            y: clamp(root.setting-y + 46px + self.height <= parent.height - 8px
+                ? root.setting-y + 46px : root.setting-y - self.height - 6px, 8px, parent.height - self.height - 8px);
+            background: Palette.panel; border-color: Palette.line; border-width: 1px; border-radius: 12px;
+            drop-shadow-color: #0004; drop-shadow-blur: 16px; drop-shadow-offset-y: 4px;
+            FocusScope {
+                init => {self.focus();}
+                key-pressed(e) => {
+                    if e.text == Key.Escape { root.settings-menu = 0; return accept; }
+                    if e.text == Key.Return || e.text == Key.Space {root.pick-setting(root.setting-cursor); return accept;}
+                    if e.text == Key.UpArrow || e.text == Key.DownArrow || e.text == Key.Tab {
+                        let n = root.setting-options.length;
+                        let back = e.text == Key.UpArrow || (e.text == Key.Tab && e.modifiers.shift);
+                        root.setting-cursor = mod(root.setting-cursor + n + (back ? -1 : 1), n);
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
+            ScrollView {
+                x: 6px; y: 6px; width: parent.width - 12px; height: parent.height - 12px;
+                content-height: root.setting-options.length * 40px; content-width: self.visible-width;
+                property <int> cursor: root.setting-cursor;
+                changed cursor => {
+                    self.content-y = clamp(self.content-y, -self.cursor * 40px, self.visible-height - (self.cursor + 1) * 40px);
+                }
+                for label[i] in root.setting-options: Rectangle {
+                    x: 0px; y: i * 40px; height: 40px; border-radius: 7px;
+                    width: Layout.row-width(parent.visible-width, parent.content-height, parent.visible-height);
+                    accessible-role: button; accessible-label: label; accessible-checked: root.setting-choice == i;
+                    accessible-action-default => {root.pick-setting(i);}
+                    background: root.setting-cursor == i ? Palette.selected : transparent;
+                    Label { x: 12px; width: parent.width - 44px; text: label; color: root.setting-choice == i ? Palette.accent : Palette.ink; }
+                    if root.setting-choice == i: Glyph { x: parent.width - 28px; source: @image-url("../assets/check.svg"); colorize: Palette.accent; }
+                    TouchArea { mouse-cursor: pointer; moved => {root.setting-cursor = i;} clicked => {root.pick-setting(i);} }
+                }
+            }
+        }
+    }
     if root.dialog==18 || root.dialog==29: Rectangle {
         background:#00000088;
         TouchArea {clicked=>{root.dialog=0;}}
@@ -3322,7 +3574,7 @@ export component App inherits Window {
             if root.dialog==18: Rectangle {
                 x:24px;y:70px;width:parent.width - 48px;height:parent.height - 94px;
                 property <length> form-height:root.import-backup ? 0px : root.pasting-list ? 154px : 56px;
-                if !root.import-backup: Field {
+                if !root.import-backup: Field { in-modal: true;
                     x:0px;y:0px;width:parent.width;height:44px;hint:"Deck name";value<=>root.first;
                 }
                 if root.pasting-list && !root.import-backup: Rectangle {
@@ -3330,16 +3582,16 @@ export component App inherits Window {
                     Flickable {
                         x:0px;y:0px;width:parent.width;height:40px;content-height:40px;
                         content-width:max(self.width,(root.library-groups.length - 3)*132px);
-                        for n in max(0,root.library-groups.length - 3): Action {
+                        for n in max(0,root.library-groups.length - 3): Action { in-modal: true;
                             property <string> folder: n+4==root.library-groups.length ? "" : root.library-groups[n+3].label;
                             x:n*132px;width:126px;height:34px;label:root.library-groups[n+3].label;
                             glyph:@image-url("../assets/folder.svg");selected:root.new-folder==self.folder;
                             fire=>{root.new-folder=self.folder;}
                         }
                     }
-                    Field {x:0px;y:48px;width:parent.width;hint:"New or existing folder";value<=>root.new-folder;}
+                    Field { in-modal: true; x:0px;y:48px;width:parent.width;hint:"New or existing folder";value<=>root.new-folder;}
                 }
-                if root.pasting-list: SettingsSegments {
+                if root.pasting-list: SettingsSegments { in-modal: true;
                     y:parent.form-height;width:parent.width;labels:["Empty","Paste a list"];index:1;reduce:root.reduce-motion;
                     pick(i)=>{if(i==0){root.draft-name=root.first;root.dialog=1;}}
                 }
@@ -3354,9 +3606,9 @@ export component App inherits Window {
                 Label {x:0px;y:parent.height - 104px;width:parent.width;height:54px;wrap:word-wrap;
                     color:Palette.muted;text:root.import-summary!="" ? root.import-summary :
                         "Paste a list or deck code, or open a deck file or Lock On backup.";}
-                Action {x:0px;y:parent.height - 42px;width:114px;height:42px;label:"Open file";fire=>{root.act("file",0);}}
-                Action {x:parent.width - 250px;y:parent.height - 42px;width:92px;height:42px;plain:true;label:"Cancel";fire=>{root.dialog=0;}}
-                Action {x:parent.width - 150px;y:parent.height - 42px;width:150px;height:42px;
+                Action { in-modal: true; x:0px;y:parent.height - 42px;width:114px;height:42px;label:"Open file";fire=>{root.act("file",0);}}
+                Action { in-modal: true; x:parent.width - 250px;y:parent.height - 42px;width:92px;height:42px;plain:true;label:"Cancel";fire=>{root.dialog=0;}}
+                Action { in-modal: true; x:parent.width - 150px;y:parent.height - 42px;width:150px;height:42px;
                     label:root.pasting-list && !root.import-backup ? "Create" : "Review import";
                     prominent:true;available:root.body!="";fire=>{root.act("preview",0);}}
             }
@@ -3371,8 +3623,8 @@ export component App inherits Window {
                         Label {x:12px;width:parent.width - 24px;wrap:word-wrap;text:root.options[n+2].label;}
                     }
                 }
-                Action {x:parent.width - 250px;y:parent.height - 42px;width:92px;height:42px;plain:true;label:"Back";fire=>{root.act("choose",1);}}
-                Action {x:parent.width - 150px;y:parent.height - 42px;width:150px;height:42px;
+                Action { in-modal: true; x:parent.width - 250px;y:parent.height - 42px;width:92px;height:42px;plain:true;label:"Back";fire=>{root.act("choose",1);}}
+                Action { in-modal: true; x:parent.width - 150px;y:parent.height - 42px;width:150px;height:42px;
                     prominent:true;label:"Import copies";fire=>{root.act("choose",0);}}
             }
         }
@@ -3381,60 +3633,66 @@ export component App inherits Window {
         background:#00000088;
         TouchArea {clicked=>{root.dismiss();}}
         Arrival {
-            width:560px;height:root.dialog==25 ? 472px : root.catalog-others ? 626px : 502px;
+            width:560px;height:min(root.height - 24px, root.dialog==25 ? 472px : root.catalog-others ? 626px : 502px);
             y:(root.height - self.height)/2 + self.rise;
             animate height {duration:Motion.medium;easing:ease-in-out;}
             background:Palette.light ? #fff : Palette.panel;border-radius:24px;clip:true;
             TouchArea {}
             Heading {x:24px;y:16px;height:44px;font-size:20px;text:root.dialog==25 ? "Review catalog" : "Card database";}
-            if root.dialog==21: Rectangle {
-                x:24px;y:68px;width:parent.width - 48px;height:parent.height - 92px;
+            if root.dialog==21: ScrollView {
+                x:24px;y:68px;width:parent.width - 34px;height:parent.height - 92px;
+                content-height: root.catalog-others ? 534px : 410px;
+                content-width: self.visible-width;
+                changed content-height => { self.content-y = 0px; }
                 Rectangle {
-                    y:0px;height:222px;border-radius:12px;background:Palette.button;border-width:1px;border-color:Palette.line;
-                    Heading {x:16px;y:14px;width:parent.width - 32px;height:28px;text:root.catalog-title;}
-                    Label {x:16px;y:51px;width:220px;height:30px;text:root.catalog-count+" cards";
-                        font-size:20px;font-weight:700;color:Palette.accent;}
-                    Label {x:240px;y:51px;height:30px;width:parent.width - 256px;text:root.catalog-version;
-                        horizontal-alignment:right;font-size:13px;color:Palette.muted;}
-                    Rectangle {x:16px;y:92px;width:parent.width - 32px;height:1px;background:Palette.line;}
-                    for name[i] in [root.catalog-official ? "Status" : "Source","Installed"]: Rectangle {
-                        x:16px;y:101px + i*28px;width:parent.width - 32px;height:28px;
-                        Label {x:0px;width:90px;text:name;color:Palette.muted;font-size:13px;}
-                        Label {x:94px;width:parent.width - 94px;horizontal-alignment:right;
-                            text:i==1 ? root.catalog-installed : root.catalog-official ? root.hint : root.catalog-source;
-                            color:i==0 && root.catalog-update ? Palette.accent : Palette.muted;font-weight:600;}
+                x: 0px; y: 0px; width: parent.visible-width - 14px; height: parent.content-height;
+                    Rectangle {
+                        y:0px;height:222px;border-radius:12px;background:Palette.button;border-width:1px;border-color:Palette.line;
+                        Heading {x:16px;y:14px;width:parent.width - 32px;height:28px;text:root.catalog-title;}
+                        Label {x:16px;y:51px;width:220px;height:30px;text:root.catalog-count+" cards";
+                            font-size:20px;font-weight:700;color:Palette.accent;}
+                        Label {x:240px;y:51px;height:30px;width:parent.width - 256px;text:root.catalog-version;
+                            horizontal-alignment:right;font-size:13px;color:Palette.muted;}
+                        Rectangle {x:16px;y:92px;width:parent.width - 32px;height:1px;background:Palette.line;}
+                        for name[i] in [root.catalog-official ? "Status" : "Source","Installed"]: Rectangle {
+                            x:16px;y:101px + i*28px;width:parent.width - 32px;height:28px;
+                            Label {x:0px;width:90px;text:name;color:Palette.muted;font-size:13px;}
+                            Label {x:94px;width:parent.width - 94px;horizontal-alignment:right;
+                                text:i==1 ? root.catalog-installed : root.catalog-official ? root.hint : root.catalog-source;
+                                color:i==0 && root.catalog-update ? Palette.accent : Palette.muted;font-weight:600;}
+                        }
+                        Action { in-modal: true; x:16px;y:166px;width:parent.width - 32px;height:40px;prominent:true;
+                            glyph:root.catalog-official && !root.catalog-update ? @image-url("../assets/sync.svg") : @image-url("../assets/download.svg");
+                            label:root.catalog-official ? (root.catalog-update ? "Download update" : "Check for updates") : "Get the official card list";
+                            available:root.hint!="Checking…";fire=>{root.act("download",0);}}
                     }
-                    Action {x:16px;y:166px;width:parent.width - 32px;height:40px;prominent:true;
-                        glyph:root.catalog-official && !root.catalog-update ? @image-url("../assets/sync.svg") : @image-url("../assets/download.svg");
-                        label:root.catalog-official ? (root.catalog-update ? "Download update" : "Check for updates") : "Get the official card list";
-                        available:root.hint!="Checking…";fire=>{root.act("download",0);}}
+                    Rectangle {
+                        y:234px;height:root.catalog-others ? 176px : 52px;background:Palette.button;
+                        border-radius:12px;border-width:1px;border-color:Palette.line;clip:true;
+                        animate height {duration:Motion.medium;easing:ease-in-out;}
+                        Action { in-modal: true; x:0px;y:0px;width:parent.width;height:52px;plain:true;leading:true;quiet:true;
+                            label:"Other sources";fire=>{root.catalog-others=!root.catalog-others;}}
+                        DownArrow {x:Motion.snap(parent.width - 26px);y:0px;height:52px;
+                            colorize:Palette.muted;transform-rotation:root.catalog-others ? 180deg : 0deg;
+                            animate transform-rotation {duration:Motion.short;}
+                        }
+                        if root.catalog-others: Rectangle {
+                            x:16px;y:58px;width:parent.width - 32px;height:104px;
+                            Field { in-modal: true; x:0px;y:0px;width:parent.width;height:40px;hint:"HTTPS card list link";value<=>root.first;
+                                border-width:1px;border-color:Palette.line;}
+                            Action { in-modal: true; x:0px;y:52px;width:146px;label:"Download";available:root.first!="";fire=>{root.act("download",1);}}
+                            Action { in-modal: true; x:158px;y:52px;width:146px;label:"Import file";fire=>{root.act("local",0);}}
+                            Action { in-modal: true; x:316px;y:52px;width:164px;label:"Use included sample";fire=>{root.act("sample-catalog",0);}}
+                        }
+                    }
+                    Label {x:0px;y:parent.height - 114px;width:parent.width;height:62px;color:Palette.muted;
+                        font-size:12px;wrap:word-wrap;vertical-alignment:top;
+                        text:"Contains data from gcg-api (https://gcgapi.com), made available under the Open Database License (ODbL) v1.0. Not affiliated with Bandai. Gundam, card text and card images are copyright Bandai.";}
+                    if root.catalog-official: Action { in-modal: true; x:0px;y:parent.height - 40px;width:174px;height:40px;plain:true;
+                        label:"Download artwork";fire=>{root.act("install-art",0);}}
+                    Action { in-modal: true; x:parent.width - 72px;y:parent.height - 40px;width:72px;height:40px;
+                        label:"Close";fire=>{root.dismiss();}}
                 }
-                Rectangle {
-                    y:234px;height:root.catalog-others ? 176px : 52px;background:Palette.button;
-                    border-radius:12px;border-width:1px;border-color:Palette.line;clip:true;
-                    animate height {duration:Motion.medium;easing:ease-in-out;}
-                    Action {x:0px;y:0px;width:parent.width;height:52px;plain:true;leading:true;quiet:true;
-                        label:"Other sources";fire=>{root.catalog-others=!root.catalog-others;}}
-                    Image {x:122px;y:18px;width:16px;height:16px;source:@image-url("../assets/chevd.svg");
-                        colorize:Palette.muted;transform-rotation:root.catalog-others ? 180deg : 0deg;
-                        animate transform-rotation {duration:Motion.short;}
-                    }
-                    if root.catalog-others: Rectangle {
-                        x:16px;y:58px;width:parent.width - 32px;height:104px;
-                        Field {x:0px;y:0px;width:parent.width;height:40px;hint:"HTTPS card list link";value<=>root.first;
-                            border-width:1px;border-color:Palette.line;}
-                        Action {x:0px;y:52px;width:146px;label:"Download";available:root.first!="";fire=>{root.act("download",1);}}
-                        Action {x:158px;y:52px;width:146px;label:"Import file";fire=>{root.act("local",0);}}
-                        Action {x:316px;y:52px;width:164px;label:"Use included sample";fire=>{root.act("sample-catalog",0);}}
-                    }
-                }
-                Label {x:0px;y:parent.height - 114px;width:parent.width;height:62px;color:Palette.muted;
-                    font-size:12px;wrap:word-wrap;vertical-alignment:top;
-                    text:"Contains data from gcg-api (https://gcgapi.com), made available under the Open Database License (ODbL) v1.0. Not affiliated with Bandai. Gundam, card text and card images are copyright Bandai.";}
-                if root.catalog-official: Action {x:0px;y:parent.height - 40px;width:174px;height:40px;plain:true;
-                    label:"Download artwork";fire=>{root.act("install-art",0);}}
-                Action {x:parent.width - 72px;y:parent.height - 40px;width:72px;height:40px;
-                    label:"Close";fire=>{root.dismiss();}}
             }
             if root.dialog==25: Rectangle {
                 x:24px;y:74px;width:parent.width - 48px;height:parent.height - 98px;
@@ -3449,8 +3707,8 @@ export component App inherits Window {
                         }
                     }
                 }
-                Action {x:parent.width - 266px;y:parent.height - 42px;width:92px;height:42px;plain:true;label:"Cancel";fire=>{root.act("choose",0);}}
-                Action {x:parent.width - 166px;y:parent.height - 42px;width:166px;height:42px;
+                Action {in-modal: true; x:parent.width - 266px;y:parent.height - 42px;width:92px;height:42px;plain:true;label:"Cancel";fire=>{root.act("choose",0);}}
+                Action {in-modal: true; x:parent.width - 166px;y:parent.height - 42px;width:166px;height:42px;
                     prominent:true;label:root.catalog-is-update ? "Update" : "Replace catalog";fire=>{root.act("choose",1);}}
             }
         }
@@ -3545,7 +3803,7 @@ export component App inherits Window {
                         reduce:root.reduce-motion;index:root.dialog==30 ? 1 : 0;
                         pick(i)=>{root.act(i==1 ? "list-export" : "text-export",0);}}
                     Action {x:0px;y:92px;width:146px;plain:true;glyph:@image-url("../assets/qr.svg");label:"QR code";fire=>{root.act("qr",0);}}
-                    Action {x:154px;y:92px;width:162px;plain:true;glyph:@image-url("../assets/text.svg");label:"Print sheet";fire=>{root.act("sheet",0);}}
+                    Action {x:154px;y:92px;width:162px;plain:true;glyph:@image-url("../assets/print.svg");label:"Print sheet";fire=>{root.act("sheet",0);}}
                 }
                 if root.dialog==51: Action {
                     x:0px;y:210px;width:parent.width;height:40px;label:"View full size";available:root.export-picture.width>0;fire=>{root.dialog=50;}
@@ -3623,7 +3881,7 @@ export component App inherits Window {
                 label:parent.folders ? (i==0 ? "Rename" : "Remove folder") : root.options[i].label;
                 ink:self.key=="delete" ? Palette.danger : Palette.ink;
                 glyph:self.key=="rename" ? @image-url("../assets/edit.svg") : self.key=="move-folder" ? @image-url("../assets/folder.svg")
-                    : self.key=="duplicate" ? @image-url("../assets/decks.svg") : self.key=="export" ? @image-url("../assets/export.svg")
+                    : self.key=="duplicate" ? @image-url("../assets/copy.svg") : self.key=="export" ? @image-url("../assets/export.svg")
                     : self.key=="delete" ? @image-url("../assets/trash.svg") : self.key=="text" ? @image-url("../assets/text.svg") : @image-url("../assets/versions.svg");
                 fire=>{if(!parent.folders){root.act("menu-pick",i);}else if(i==0){root.dialog=36;}else{root.act("removeFolder",0);}}
             }
@@ -3738,7 +3996,7 @@ export component App inherits Window {
             TouchArea {}
             Heading {x:24px; y:18px; height:40px; width:parent.width - 145px; font-size:19px;
                 text: root.dialog == 1 ? "New deck" : root.dialog == 2 ? "Rename deck" : root.dialog == 3 ? root.detail.title : root.heading; }
-            if root.dialog!=1: Action {x: parent.width - 95px; y: 20px; width: 73px; label: "Close"; fire => {root.dialog = 0;}}
+            if root.dialog!=1: Action {in-modal:true; x: parent.width - 95px; y: 20px; width: 73px; label: "Close"; fire => {root.dialog = 0;}}
             if root.dialog <= 2: Field { x: 24px; y: 77px; width: parent.width - 48px; hint: "Deck name"; value <=> root.draft-name;
                 init => {self.focus();}
                 submit => {root.edit-name(root.draft-name,root.dialog == 1);} }
@@ -3792,12 +4050,12 @@ export component App inherits Window {
             if root.dialog >= 5: Rectangle {x:24px;y:78px;width:parent.width - 48px;height:parent.height - self.y - 20px;
                 if root.dialog == 32: Rectangle {
                     x: 0px; y: 0px; width: 392px; height: 108px;
-                    Field {
+                    Field { in-modal: true;
                         y: 0px; value <=> root.first; hint: "Device name"; init => {self.focus();}
                         submit => {root.act("pref-rename",1);}
                     }
-                    Action {x: 212px; y: 70px; width: 80px; plain: true; label: "Cancel"; fire => {root.dialog = 0;}}
-                    Action {x: 300px; y: 70px; width: 92px; prominent: true; label: "Rename"; available: root.first != ""; fire => {root.act("pref-rename",1);}}
+                    Action { in-modal: true; x: 212px; y: 70px; width: 80px; plain: true; label: "Cancel"; fire => {root.dialog = 0;}}
+                    Action { in-modal: true; x: 300px; y: 70px; width: 92px; prominent: true; label: "Rename"; available: root.first != ""; fire => {root.act("pref-rename",1);}}
                 }
                 if root.dialog == 6: Rectangle {
                     Label {x:0px;y:0px;height:24px;text:"Deck name";}

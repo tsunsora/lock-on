@@ -58,6 +58,7 @@ final class AppUpdates {
     void resume(MainActivity a){
         active=a;
         render();
+        a.tools.refreshPanel();
         schedule();
     }
     void pause(MainActivity a){
@@ -96,6 +97,7 @@ final class AppUpdates {
     private void state(String work,String error){
         operation=work;problem=error;progress=0;
         render();
+        if(active!=null)active.tools.refreshPanel();
     }
     private void check(){
         if(operation!=null)return;

@@ -1,8 +1,5 @@
 package app.lockon.rustlab;
 
-import android.app.AlertDialog;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.widget.*;
 import android.view.*;
 import android.animation.ValueAnimator;
@@ -11,55 +8,80 @@ import org.json.*;
 final class Practice {
     private static final int PER_ROW=7;
     final MainActivity a;
-    final LinearLayout hand, actions, table;
+    final LinearLayout hand, actions;
     final ScrollView scroll;
     boolean fan;
     int shown;
-    final TextView status;
-    final AlertDialog dialog;
-    static void open(MainActivity a){
-        a.query("practice","deal",0,initial->new Practice(a,initial));
+    final LinearLayout root;
+    final TextView title,status;
+    final LinearLayout shieldsArea;
+    boolean busy;
+    static View page(MainActivity a){
+        if(a.total<11){
+            LinearLayout empty=EditorPages.column(a);empty.setGravity(Gravity.CENTER);
+            empty.addView(EditorPages.empty(a,"Not enough cards to test",
+                "Add at least 11 main-deck cards to draw a hand and set shields."),a.F,a.W);
+            empty.addView(a.primary("Add cards",v->a.openSection("ADD")));
+            return empty;
+        }
+        return new Practice(a).root;
     }
-    private Practice(MainActivity owner,JSONObject initial){
+    private Practice(MainActivity owner){
         a=owner;
-        LinearLayout root=a.box(true);root.setBackgroundColor(a.BG);
-        int pad=a.dp(12);root.setPadding(pad,pad,pad,pad);
-        status=a.text("",14,a.SUB,true);status.setGravity(Gravity.CENTER);
-        status.setPadding(0,0,0,a.dp(8));root.addView(status,a.F,a.W);
+        root=EditorPages.column(a);
+        int pad=a.dp(16);root.setPadding(pad,a.dp(8),pad,a.dp(10));
+        LinearLayout header=a.box(false);
+        title=EditorPages.title(a,"Opening hand");
+        title.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        header.addView(title,a.flex());
+        TextView restart=a.button("Restart",v->run("deal"));
+        restart.setBackground(null);
+        header.addView(restart);
+        root.addView(header,a.F,a.W);
         scroll=new ScrollView(a);
-        table=a.box(true);hand=a.box(true);
+        LinearLayout table=EditorPages.column(a);hand=EditorPages.column(a);
         table.addView(hand,a.F,a.W);
+        shieldsArea=EditorPages.column(a);table.addView(shieldsArea,a.F,a.W);
+        status=a.text("",14,a.SUB,false);
+        status.setPadding(0,a.dp(10),0,a.dp(10));table.addView(status,a.F,a.W);
         scroll.addView(table);
         root.addView(scroll,new LinearLayout.LayoutParams(a.F,0,1));
         actions=a.box(false);root.addView(actions,a.F,a.W);
-        dialog=a.alert("Opening hand").setView(root)
-            .setNegativeButton("Close",null).create();
-        dialog.show();
-        dialog.getWindow().setLayout(a.F,a.W);
-        render(initial,"deal");
+        run("resume");
+    }
+    void run(String command){
+        if(busy||!a.ready)return;
+        busy=true;
+        a.query("practice",command,0,s->{
+            busy=false;
+            if(!root.isAttachedToWindow())return;
+            if(command.equals("resume")&&s.optJSONArray("hand").length()==0)run("deal");
+            else render(s,command);
+        },error->{
+            busy=false;
+            if(root.isAttachedToWindow())status.setText(error);
+        });
     }
     void action(String title,String command){
-        TextView b=a.button(title,v->{
-            for(int i=0;i<actions.getChildCount();i++)actions.getChildAt(i).setEnabled(false);
-            a.query("practice",command,0,s->render(s,command));
-        });
-        LinearLayout.LayoutParams space=a.flex();
-        if(actions.getChildCount()>0)space.setMarginStart(a.dp(6));
-        actions.addView(b,space);
+        View.OnClickListener tap=v->run(command);
+        TextView b=command.equals("mulligan")?a.button(title,tap):a.primary(title,tap);
+        EditorPages.split(actions,b,8);
     }
     void render(JSONObject state,String command){
-        if(!dialog.isShowing())return;
         JSONArray cards=state.optJSONArray("hand");
         int left=state.optInt("left"), shields=state.optInt("shields");
-        status.setText(cards.length()+" in hand   ·   "+shields+" shields   ·   "+left+" in deck");
+        boolean redrawn=state.optBoolean("redrawn");
+        title.setText(shields>0?"Turn "+(state.optInt("draws")+1):redrawn?"New hand":"Opening hand");
+        status.setText(shields>0?cards.length()+" in hand   ·   "+left+" in deck":redrawn?
+            "Mulligan used. Keep this hand to set your shields.":
+            "One mulligan available. Put all 5 cards on the bottom of your deck and draw 5 new cards.");
         actions.removeAllViews();
         // A draw reveals one new card. Keep the earlier rows and their loaded artwork.
-        boolean reset=command.equals("deal")||command.equals("mulligan");
+        boolean reset=command.equals("deal")||command.equals("mulligan")||command.equals("resume");
         if(reset){
             hand.removeAllViews();
-            while(table.getChildCount()>1)table.removeViewAt(1);
             shown=0;
-            fan=a.grid&&a.enabled("showArtwork",true);
+            fan=a.enabled("showArtwork",true);
             scroll.scrollTo(0,0);
         }
         for(int i=shown;i<cards.length();i++){
@@ -72,13 +94,7 @@ final class Practice {
                 continue;
             }
             LinearLayout row=a.box(false);row.setPadding(0,a.dp(4),0,a.dp(4));
-            FrameLayout stack=new FrameLayout(a);
-            ImageView art=new ImageView(a);
-            stack.addView(art,a.dp(64),a.dp(90));
-            a.load(art,c.optString("art"),false);
-            row.addView(stack,a.dp(64),a.dp(90));
-            if(a.motion()&&a.enabled("showArtwork",true)&&!c.optString("art").isEmpty())
-                flip(stack,art,Math.min(4,cards.length()-1-i)*35);
+            row.addView(back(),a.dp(42),a.dp(59));
             TextView t=a.text(c.optString("name")+"\n"+c.optString("id"),15,a.INK,true);
             t.setPadding(a.dp(12),0,0,0);row.addView(t,a.flex());
             a.interactive(row,12);
@@ -86,13 +102,15 @@ final class Practice {
             hand.addView(row,0,new LinearLayout.LayoutParams(a.F,a.W));
         }
         shown=cards.length();
-        if(shields>0&&table.getChildCount()==1)showShields(state.optJSONArray("shieldCards"));
-        if(shields==0 && left>=6){
-            if(!state.optBoolean("redrawn"))action("Redraw","mulligan");
-            action("Keep","keep");
-        }else if(shields>0 && left>0)action("Draw","draw");
-        else if(shields==0)status.append("\nUse at least 11 cards to set shields.");
-        action("Deal again","deal");
+        if(reset||command.equals("keep"))showShields(state.optJSONArray("shieldCards"));
+        if(shields==0){
+            if(!redrawn)action("Mulligan","mulligan");
+            action("Keep hand","keep");
+        }else if(left>0)action("Draw card","draw");
+        else {
+            TextView empty=a.button("Deck empty",null);empty.setTextColor(a.SUB);empty.setEnabled(false);
+            EditorPages.split(actions,empty,0);
+        }
     }
     // Overlap the faces, keeping a full-width hit area on the last card and
     // an exposed strip on every other one. Start a second row before the strips get too narrow.
@@ -109,6 +127,15 @@ final class Practice {
             if(card.optString("art").isEmpty())stack.addView(label(card),a.F,a.F);
             addView(stack);
             if(a.motion())flip(stack,face,slot*18);
+            stack.setOnTouchListener((v,event)->{
+                int action=event.getActionMasked();
+                if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_UP){
+                    boolean lift=action==MotionEvent.ACTION_DOWN;
+                    v.setTranslationZ(lift?a.dp(8):0);
+                    if(a.motion())v.animate().translationY(lift?-v.getHeight()*.08f:0).setDuration(100).setInterpolator(a.ease);
+                }
+                return false;
+            });
         }
         @Override protected void onMeasure(int w,int h){
             int width=MeasureSpec.getSize(w);
@@ -154,32 +181,43 @@ final class Practice {
         return text;
     }
     void showShields(JSONArray cards){
-        if(cards==null||cards.length()!=6)return;
-        TextView toggle=a.button("Reveal shields",null);
+        shieldsArea.removeAllViews();
+        boolean placed=cards!=null&&cards.length()==6;
+        int bursts=0;
+        if(placed)for(int i=0;i<6;i++)if(cards.optJSONObject(i).optBoolean("burst"))bursts++;
+        int burstCount=bursts;
+        LinearLayout header=a.box(false);
+        TextView readout=a.text("Shields   6",14,a.INK,true);
+        header.addView(readout,a.flex());
+        TextView toggle=a.button("Reveal",null);toggle.setBackground(null);
+        if(placed)header.addView(toggle);
+        else header.addView(a.text("Set when you keep",13,a.SUB,false));
+        shieldsArea.addView(header,a.F,a.W);
         LinearLayout strip=a.box(false);
-        int width=Math.min(a.dp(76),(a.getResources().getDisplayMetrics().widthPixels-a.dp(82))/6);
+        int available=shieldsArea.getWidth();
+        if(available<=0)available=a.getResources().getDisplayMetrics().widthPixels-a.dp(32);
+        int width=Math.max(1,Math.min(a.dp(76),(available-a.dp(20))/6));
         strip.setGravity(Gravity.CENTER);
         strip.setPadding(0,a.dp(10),0,a.dp(8));
-        table.addView(strip,a.F,a.W);
-        LinearLayout.LayoutParams gap=new LinearLayout.LayoutParams(a.F,a.W);
-        gap.bottomMargin=a.dp(8);
-        table.addView(toggle,gap);
+        shieldsArea.addView(strip,a.F,a.W);
         for(int i=0;i<6;i++){
-            JSONObject card=cards.optJSONObject(i);
+            JSONObject card=placed?cards.optJSONObject(i):null;
             FrameLayout stack=new FrameLayout(a);
             ImageView back=back();
             stack.addView(back,a.F,a.F);
             stack.setContentDescription("Shield "+(i+1));
-            stack.setOnClickListener(v->CardInspect.open(a,card,""));
+            if(placed)stack.setOnClickListener(v->CardInspect.open(a,card,""));
             stack.setEnabled(false);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(width,Math.round(width*88f/63));
             if(i!=0)lp.setMarginStart(a.dp(4));
             strip.addView(stack,lp);
             if(a.motion())a.arrive(stack,14);
         }
+        if(!placed)return;
         toggle.setOnClickListener(v->{
             boolean reveal=!strip.getChildAt(0).isEnabled();
-            toggle.setText(reveal?"Hide shields":"Reveal shields");
+            toggle.setText(reveal?"Hide":"Reveal");
+            readout.setText(reveal?"Shields   6   ·   Burst "+burstCount:"Shields   6");
             for(int i=0;i<6;i++){
                 JSONObject card=cards.optJSONObject(i);
                 FrameLayout stack=(FrameLayout)strip.getChildAt(i);
@@ -196,19 +234,11 @@ final class Practice {
         });
     }
     ImageView back(){
-        Bitmap image=a.cache.get("gundam_card_back");
-        if(image==null){
-            int id=a.getResources().getIdentifier("gundam_card_back","drawable",a.getPackageName());
-            Bitmap stack=BitmapFactory.decodeResource(a.getResources(),id);
-            // Match the desktop crop of the top card in the play guide stack.
-            image=Bitmap.createBitmap(stack,0,0,stack.getWidth(),424);
-            a.cache.put("gundam_card_back",image);
-        }
         ImageView back=new ImageView(a);
         back.setBackground(a.pill(a.PANEL,6));
         back.setClipToOutline(true);
         back.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        back.setImageBitmap(image);
+        back.setImageBitmap(a.cardBack);
         return back;
     }
     void flip(FrameLayout stack,ImageView face,int delay){

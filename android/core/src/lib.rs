@@ -29,10 +29,13 @@ use jni::{
     objects::{JClass, JString},
     sys::{jbyteArray, jstring},
 };
-use model::{Catalog, Deck};
+use model::{Catalog, Deck, Entry};
 use serde::Serialize;
 use serde_json::json;
-use std::sync::Mutex;
+use std::{
+    collections::{BTreeSet, HashMap},
+    sync::Mutex,
+};
 
 #[derive(Default)]
 struct Session {
@@ -58,20 +61,106 @@ struct Tile<'a> {
     cost: i32,
     qty: i32,
     side: i32,
+    limit: i32,
+    side_limit: i32,
+    playable: bool,
+    colors: &'a [String],
+    #[serde(skip_serializing_if = "Option::is_none", rename = "sideArt")]
+    side_art: Option<&'a str>,
     art: &'a str,
 }
 
 #[derive(Serialize)]
-struct Screen<'a> {
-    ids: Vec<&'a str>,
-    cards: Vec<Tile<'a>>,
+struct DeckStatus<'a> {
     total: i32,
     size: i32,
+    #[serde(rename = "colorLimit")]
+    color_limit: usize,
+    cover: Option<&'a str>,
+    colors: BTreeSet<&'a str>,
     issues: Vec<String>,
     deck: &'a Deck,
-    names: Vec<&'a str>,
     active: usize,
+}
+
+#[derive(Serialize)]
+struct Screen<'a> {
+    #[serde(flatten)]
+    status: DeckStatus<'a>,
+    ids: Vec<&'a str>,
+    names: Vec<&'a str>,
+    cards: Vec<Tile<'a>>,
     editable: bool,
+}
+
+#[derive(Serialize)]
+struct Step<'a> {
+    #[serde(flatten)]
+    status: DeckStatus<'a>,
+    id: &'a str,
+    qty: i32,
+}
+
+#[derive(Serialize)]
+struct DeckPane<'a> {
+    id: &'a str,
+    cards: Vec<Tile<'a>>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Sections<'a> {
+    main: Option<&'a Entry>,
+    side: Option<&'a Entry>,
+}
+
+type Entries<'a> = HashMap<&'a str, Sections<'a>>;
+
+fn tiles<'a>(
+    cat: &'a Catalog,
+    deck: &Deck,
+    query: &str,
+    filters: &catalog_tools::Filters,
+    colors: &BTreeSet<&str>,
+    deck_only: bool,
+) -> Vec<Tile<'a>> {
+    let mut entries = Entries::with_capacity(deck.entries.len());
+    for e in &deck.entries {
+        let Some(c) = cat.card(&e.card_number) else {
+            continue;
+        };
+        if e.section == c.section(false) {
+            entries.entry(&e.card_number).or_default().main = Some(e);
+        } else if e.section == "CONSIDERING" {
+            entries.entry(&e.card_number).or_default().side = Some(e);
+        }
+    }
+    catalog_tools::results(cat, query, filters, colors, deck_only.then_some(&entries))
+        .into_iter()
+        .map(|c| {
+            let Sections { main, side } = entries
+                .get(c.card_number.as_str())
+                .copied()
+                .unwrap_or_default();
+            Tile {
+                id: &c.card_number,
+                name: &c.name,
+                kind: &c.kind,
+                cost: c.cost.unwrap_or(-1),
+                qty: main.map_or(0, |e| e.quantity),
+                side: side.map_or(0, |e| e.quantity),
+                playable: c.playable(),
+                colors: &c.colors,
+                limit: cat.rules.limit(c, false).clamp(0, 1000),
+                side_limit: cat.rules.limit(c, true).clamp(0, 1000),
+                side_art: side.and_then(|e| editor::artwork(c, Some(e))),
+                art: editor::artwork(c, main.or(side)).unwrap_or(""),
+            }
+        })
+        .collect()
+}
+
+fn encode_reply(value: impl Serialize) -> Result<String, String> {
+    serde_json::to_string(&value).map_err(|_| "Could not encode deck".into())
 }
 
 #[derive(serde::Deserialize)]
@@ -143,13 +232,7 @@ impl Session {
         }
         let cat = self.catalog.as_ref().ok_or("Load a catalog first")?;
         let (key, deck) = &self.library[self.active];
-        // Crossing an empty section can change which printing supplies the tile.
-        let refresh_art = op == "step"
-            && (self.filters.deck_colors
-                || deck
-                    .entries
-                    .iter()
-                    .any(|e| e.card_number == arg && e.printing_id.is_some()));
+        let mut previous = None;
         if matches!(
             op,
             "syncState" | "switch" | "versions" | "keepVersion" | "export"
@@ -158,8 +241,17 @@ impl Session {
         }
         match op {
             "init"|"filters"|"keepVersion"=>(),
+            // Wide view needs only the selected deck, independent of the catalog pane.
+            "deckPane"=>return encode_reply(DeckPane {
+                id:key,
+                cards:tiles(cat,deck,"",&catalog_tools::Filters::default(),&BTreeSet::new(),true),
+            }),
             "syncId"=>return Ok(json!({"deviceId":self.history.device_id,"count":self.history.revisions.len()}).to_string()),
             "syncState"=>return Ok(self.history.state(&self.library).to_string()),
+            "shareCopies" => {
+                if self.draft {return Err("Open a saved deck first".into());}
+                return editor::shared_copies(&self.library,arg);
+            }
             "shareCopy" => {
                 if self.draft {return Err("Open a saved deck first".into());}
                 return serde_json::to_string(&editor::shared_copy(deck.clone())?)
@@ -167,7 +259,14 @@ impl Session {
             }
             "library"=>return Ok(self.library_info().to_string()),
             "versions"=>return Ok(self.history.versions(key,deck).to_string()),
-            "analysis"=>return Ok(json!({"lines":rules::Analysis::new(cat,deck).lines(),"score":rules::score(deck.matches.iter()),"rules":cat.rules.name,"resources":deck.count("RESOURCE"),"side":deck.count("CONSIDERING")}).to_string()),
+            "analysis" => {
+                let a = rules::Analysis::new(cat,deck);
+                return Ok(json!({"lines":a.lines(), "score":rules::score(deck.matches.iter()),
+                    "rules":cat.rules.name,"resources":deck.count("RESOURCE"),"side":deck.count("CONSIDERING"),
+                    "levels":a.levels, "costs":a.costs, "types":a.types, "colors":a.colors,
+                    "errors":a.errors, "warnings":a.warnings, "links":a.links,
+                    "burst":a.burst, "blocker":a.blocker}).to_string());
+            }
             "cardInfo"=>return editor::card_info(cat,deck,arg),
             "practice"=>return practice::request(&mut self.practice,cat,deck,arg),
             "exchange"=>return exchange::request(cat,deck,arg,n),
@@ -191,7 +290,7 @@ impl Session {
                 return Ok(json!({"backup":transfer::encode(decks, history::now())?, "active":self.active}).to_string());
             }
             "search" => {self.query=arg.to_owned();self.deck_only=n==1;}
-            "view" | "startView" => {
+            "view" | "startView" | "bindView" => {
                 let view:View=serde_json::from_str(arg).map_err(|_|"Invalid view")?;
                 if op=="startView" && let Some(i)=self.library.iter().position(|(id,_)|*id==view.id) {
                     self.active=i;
@@ -199,8 +298,11 @@ impl Session {
                 self.filters=view.filters;
                 self.query=view.query;
                 self.deck_only=n==1;
+                // Java already has the matching page. Keep future edits and
+                // searches bound to it without serializing that page again.
+                if op=="bindView" {return Ok("{}".into());}
             }
-            _=>self.mutate(op,arg,n)?,
+            _=>previous=self.mutate(op,arg,n)?,
         }
         let cat = self.catalog.as_ref().ok_or("Load a catalog first")?;
         let deck = &self.library[self.active].1;
@@ -214,67 +316,50 @@ impl Session {
         } else if !editable {
             analysis.warnings.push("Read-only. Some cards, sections or rules are unavailable in this catalog. The backup keeps every entry.".into());
         }
-        // Catalog edits only change a quantity. Do not resend every card over JNI.
-        if op == "step" && !self.deck_only && !refresh_art {
-            let card = cat.card(arg).ok_or("Unknown card")?;
-            return Ok(json!({
-                "active": self.active, "id": arg, "qty": deck.copies(arg, card.section(false)),
-                "total": deck.count("MAIN"), "size":cat.rules.main_deck_size, "deck": deck,
-                "issues": analysis.errors.into_iter().chain(analysis.warnings).collect::<Vec<_>>()
-            })
-            .to_string());
-        }
-        // Each entry is unique by card and section. Index once instead of scanning
-        // the entire deck up to three times for every catalog tile.
-        let entries: std::collections::HashMap<_, _> = deck
-            .entries
-            .iter()
-            .map(|e| ((e.card_number.as_str(), e.section.as_str()), e))
-            .collect();
-        let cards = catalog_tools::results(cat, &self.query, &self.filters, deck, |c| {
-            let number = c.card_number.as_str();
-            !self.deck_only
-                || entries.contains_key(&(number, c.section(false)))
-                || entries.contains_key(&(number, "CONSIDERING"))
-        })
-        .into_iter()
-        .map(|c| {
-            let number = c.card_number.as_str();
-            let main = entries.get(&(number, c.section(false)));
-            let side = entries.get(&(number, "CONSIDERING"));
-            Tile {
-                id: &c.card_number,
-                name: &c.name,
-                kind: &c.kind,
-                cost: c.cost.unwrap_or(-1),
-                qty: main.map_or(0, |e| e.quantity),
-                side: side.map_or(0, |e| e.quantity),
-                art: main
-                    .or(side)
-                    .and_then(|e| e.printing_id.as_ref())
-                    .and_then(|p| c.variants.iter().find(|(id, _)| id == p))
-                    .map(|v| v.1.as_str())
-                    .or(c.art.as_deref())
-                    .unwrap_or(""),
-            }
-        })
-        .collect();
-        serde_json::to_string(&Screen {
-            ids: self.library.iter().map(|(id, _)| id.as_str()).collect(),
-            cards,
+        let status = DeckStatus {
+            active: self.active,
             total: deck.count("MAIN"),
             size: cat.rules.main_deck_size,
+            color_limit: cat.rules.max_colors,
+            cover: editor::cover_art(cat, deck),
+            colors: rules::colors(deck, cat),
             issues: analysis
                 .errors
                 .into_iter()
                 .chain(analysis.warnings)
                 .collect(),
             deck,
+        };
+        if op == "step"
+            && !self.deck_only
+            && let Some(before) = previous
+        {
+            let card = cat.card(arg).ok_or("Unknown card")?;
+            if !self
+                .filters
+                .needs_refresh(cat, &self.query, card, &before, deck, &status.colors)
+            {
+                return encode_reply(Step {
+                    status,
+                    id: arg,
+                    qty: deck.copies(arg, card.section(false)),
+                });
+            }
+        }
+        encode_reply(Screen {
+            ids: self.library.iter().map(|(id, _)| id.as_str()).collect(),
             names: self.library.iter().map(|(_, d)| d.name.as_str()).collect(),
-            active: self.active,
+            cards: tiles(
+                cat,
+                deck,
+                &self.query,
+                &self.filters,
+                &status.colors,
+                self.deck_only,
+            ),
+            status,
             editable,
         })
-        .map_err(|_| "Could not encode deck".into())
     }
 }
 
@@ -323,6 +408,154 @@ mod mobile_tests {
 
     fn run(s: &mut Session, op: &str, arg: &str, n: i32) -> Value {
         serde_json::from_str(&s.request(op, arg, n).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn phone_destinations_keep_selection_and_share_only_valid_copies() {
+        let mut s = Session::default();
+        run(&mut s, "init", catalog::SAMPLE, 0);
+        let empty = run(&mut s, "library", "", 0);
+        assert!(empty["rows"].as_array().unwrap().is_empty());
+        assert!(empty["picks"].is_array());
+        run(&mut s, "load", &backup(), 0);
+        let info = run(&mut s, "library", "", 0);
+        assert_eq!(info["rows"][0]["id"], "a");
+        assert!(info["rows"][0]["limit"].as_i64().unwrap() > 0);
+        let current = s.active;
+        let copies = run(&mut s, "shareCopies", r#"["b","a"]"#, 0);
+        assert_eq!(copies["decks"][1]["name"], "空");
+        assert!(copies["decks"][1]["folder"].is_null());
+        assert!(
+            copies["decks"][1]["matches"]
+                .as_array()
+                .is_none_or(Vec::is_empty)
+        );
+        for input in [r#"["b","b"]"#, r#"["a","unknown"]"#, "[]", "false"] {
+            assert!(s.request("shareCopies", input, 0).is_err());
+        }
+        assert_eq!(s.active, current);
+        let stats = run(&mut s, "analysis", "", 0);
+        assert!(stats["types"].is_object() && stats["levels"].is_object());
+        assert!(stats["links"].is_array() && stats["errors"].is_array());
+    }
+
+    #[test]
+    fn catalog_edits_only_resend_rows_when_filters_change_membership() {
+        let mut s = Session::default();
+        run(&mut s, "init", catalog::SAMPLE, 0);
+        run(&mut s, "filters", r#"{"deck_colors":true}"#, 0);
+        let first = run(&mut s, "step", "SMP-001", 1);
+        assert_eq!(first["colors"], json!(["BLUE"]));
+        assert_eq!(first["qty"], 1);
+        assert!(first.get("cards").is_none());
+        let repeated = run(&mut s, "step", "SMP-001", 1);
+        assert_eq!(repeated["qty"], 2);
+        assert!(repeated.get("cards").is_none());
+        assert_eq!(run(&mut s, "step", "SMP-001", -1)["qty"], 1);
+        let two = run(&mut s, "step", "SMP-008", 1);
+        assert_eq!(two["cards"].as_array().unwrap().len(), 16);
+        assert_eq!(run(&mut s, "step", "SMP-002", 1)["qty"], 1);
+        assert_eq!(run(&mut s, "step", "SMP-001", -1)["qty"], 0);
+        let one = run(&mut s, "step", "SMP-008", -1);
+        assert_eq!(one["cards"].as_array().unwrap().len(), 20);
+        assert_eq!(run(&mut s, "step", "SMP-002", -1)["qty"], 0);
+    }
+
+    #[test]
+    fn automatic_color_changes_account_for_queries_other_filters_and_multicolor_cards() {
+        let mut source: Value = serde_json::from_str(catalog::SAMPLE).unwrap();
+        source["cards"][14]["colors"] = json!(["GREEN", "WHITE"]);
+        let mut s = Session::default();
+        run(&mut s, "init", &source.to_string(), 0);
+        run(&mut s, "filters", r#"{"deck_colors":true}"#, 0);
+        // Even the first color rules out a card that needs two other colors.
+        let narrowed = run(&mut s, "step", "SMP-001", 1);
+        assert_eq!(narrowed["cards"].as_array().unwrap().len(), 19);
+        run(&mut s, "search", "Lancer", 0);
+        assert_eq!(run(&mut s, "step", "SMP-008", 1)["qty"], 1);
+        run(
+            &mut s,
+            "view",
+            r#"{"filters":{"deck_colors":true,"traits":"Orbital"}}"#,
+            0,
+        );
+        assert_eq!(run(&mut s, "step", "SMP-008", -1)["qty"], 0);
+        run(&mut s, "filters", r#"{"deck_colors":true}"#, 0);
+        let full = run(&mut s, "step", "SMP-001", -1);
+        assert_eq!(full["cards"].as_array().unwrap().len(), 20);
+    }
+
+    #[test]
+    fn first_and_last_main_copy_preserve_side_printing_and_refresh_visible_art() {
+        let mut source: Value = serde_json::from_str(catalog::SAMPLE).unwrap();
+        source["printings"][0]["artworkUrl"] = json!("base");
+        source["printings"][1]["artworkUrl"] = json!("alternate");
+        let mut s = Session::default();
+        let original = run(&mut s, "init", &source.to_string(), 0);
+        let choice = r#"{"id":"SMP-001","printing":"SMP-001-P1"}"#;
+        let side = run(&mut s, "addPrinting", choice, 1);
+        let both = run(&mut s, "step", "SMP-001", 1);
+        assert_eq!(both["cards"][0]["art"], original["cards"][0]["art"]);
+        assert_eq!(both["cards"][0]["sideArt"], side["cards"][0]["art"]);
+        assert_ne!(both["cards"][0]["sideArt"], both["cards"][0]["art"]);
+        assert_eq!(run(&mut s, "step", "SMP-001", -1)["cards"], side["cards"]);
+        // If both sections already show the same art, removing main is compact.
+        run(&mut s, "addPrinting", choice, 0);
+        assert_eq!(run(&mut s, "step", "SMP-001", -1)["qty"], 0);
+        assert_eq!(run(&mut s, "deckPane", "", 0)["cards"][0], side["cards"][0]);
+    }
+
+    #[test]
+    fn deck_rows_match_the_catalog_for_each_sort_and_section() {
+        let mut s = Session::default();
+        let mut source: Value = serde_json::from_str(catalog::SAMPLE).unwrap();
+        source["cards"][0]["name"] = source["cards"][7]["name"].clone();
+        run(&mut s, "init", &source.to_string(), 0);
+        run(&mut s, "side", "SMP-008", 1);
+        run(&mut s, "step", "SMP-019", 1);
+        run(&mut s, "step", "SMP-001", 1);
+        run(&mut s, "side", "SMP-001", 1);
+        for sort in 0..=6 {
+            let view = json!({"filters":{"sort":sort}}).to_string();
+            let catalog = run(&mut s, "view", &view, 0);
+            let expected: Vec<_> = catalog["cards"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|c| c["qty"] != 0 || c["side"] != 0)
+                .collect();
+            assert_eq!(expected.len(), 3);
+            assert_eq!(run(&mut s, "view", &view, 1)["cards"], json!(expected));
+            if sort == 0 {
+                assert_eq!(run(&mut s, "deckPane", "", 0)["cards"], json!(expected));
+            }
+        }
+    }
+
+    #[test]
+    fn cached_view_rebinds_query_filters_and_deck_mode_without_rows() {
+        let mut s = Session::default();
+        run(&mut s, "init", catalog::SAMPLE, 0);
+        run(&mut s, "step", "SMP-001", 1);
+        run(&mut s, "side", "SMP-008", 1);
+        let view = r#"{"query":"Lancer","filters":{"types":["UNIT"],"colors":["BLUE"]}}"#;
+        let expected = run(&mut s, "view", view, 1);
+        run(&mut s, "view", r#"{"filters":{"types":["RESOURCE"]}}"#, 0);
+        assert_eq!(run(&mut s, "bindView", view, 1), json!({}));
+        assert!(s.request("bindView", "invalid", 0).is_err());
+        let edited = run(&mut s, "step", "SMP-002", 1);
+        assert_eq!(edited["cards"], expected["cards"]);
+        assert_eq!(edited["cards"].as_array().unwrap().len(), 1);
+        assert_eq!(edited["cards"][0]["id"], "SMP-001");
+        assert_eq!(run(&mut s, "bindView", view, 0), json!({}));
+        assert_eq!(run(&mut s, "step", "SMP-002", -1)["qty"], 0);
+        assert_eq!(
+            run(&mut s, "search", "", 0)["cards"]
+                .as_array()
+                .unwrap()
+                .len(),
+            4
+        );
     }
 
     #[test]
@@ -453,6 +686,32 @@ mod mobile_tests {
 
     #[test]
     #[ignore = "requires the 1,300-card release catalog in local/catalog.json"]
+    fn printing_and_wide_editor_do_not_change_catalog_search() {
+        let data = std::fs::read_to_string("../../local/catalog.json").unwrap();
+        let mut s = Session::default();
+        run(&mut s, "init", &data, 0);
+        run(&mut s, "search", "ST01-001", 0);
+        let bad = r#"{"id":"ST06-007","printing":"missing"}"#;
+        assert!(s.request("addPrinting", bad, 0).is_err());
+        assert!(s.library[0].1.entries.is_empty());
+        let choice = r#"{"id":"ST06-007","printing":"ST06-007_p1"}"#;
+        let main = run(&mut s, "addPrinting", choice, 0);
+        assert_eq!(main["cards"][0]["id"], "ST01-001");
+        run(&mut s, "side", "ST06-007", 1);
+        let pane = run(&mut s, "deckPane", "", 0);
+        assert_eq!(pane["cards"][0]["id"], "ST06-007");
+        assert_ne!(pane["cards"][0]["sideArt"], pane["cards"][0]["art"]);
+        let both = run(&mut s, "printing", choice, 2);
+        assert_eq!(both["cards"][0]["id"], "ST01-001");
+        assert_eq!(both["cards"].as_array().unwrap().len(), 1);
+        let card = &run(&mut s, "deckPane", "", 0)["cards"][0];
+        assert_eq!(card["sideArt"], card["art"]);
+        assert_eq!(card["qty"], 1);
+        assert_eq!(card["side"], 1);
+    }
+
+    #[test]
+    #[ignore = "requires the 1,300-card release catalog in local/catalog.json"]
     fn desktop_catalog() {
         let data = std::fs::read_to_string("../../local/catalog.json").unwrap();
         let mut s = Session::default();
@@ -465,5 +724,20 @@ mod mobile_tests {
         assert_eq!(edit["total"], 1);
         assert_eq!(edit["qty"], 1);
         assert!(edit.get("cards").is_none());
+        let view = r#"{"filters":{"deck_colors":true}}"#;
+        let full = s.request("view", view, 0).unwrap();
+        let last = s.request("step", "EB01-001", -1).unwrap();
+        let first = s.request("step", "EB01-001", 1).unwrap();
+        eprintln!(
+            "Catalog {} bytes, first copy {} bytes, last copy {} bytes",
+            full.len(),
+            first.len(),
+            last.len()
+        );
+        assert!(first.len() < full.len() / 100 && last.len() < full.len() / 100);
+        assert_eq!(
+            run(&mut s, "view", view, 0),
+            serde_json::from_str::<Value>(&full).unwrap()
+        );
     }
 }

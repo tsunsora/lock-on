@@ -10,7 +10,7 @@ import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.text.TextUtils;
-import android.view.Gravity;
+import android.view.*;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.*;
@@ -32,69 +32,217 @@ final class ExchangeTools {
         return a.getSharedPreferences("exchange", Context.MODE_PRIVATE);
     }
 
-    static void menu(MainActivity a) {
-        int order = prefs(a).getInt("order", 0);
-        String[] options = {
-            "Import a list or code", "Open a list file", "View, copy or share text",
-            "Deck QR code", "Deck image", "Print registration sheet",
-            "Save registration sheet as HTML", "Sort within card type · " + SORTS[order],
-            "Edit current deck as text"
-        };
-        a.alert("Import & export").setItems(options, (dialog, i) -> {
-            if (i == 0) paste(a, "");
-            if (i == 1) {
-                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                        .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
-                pick(a, intent, OPEN);
-            }
-            if (i == 2) a.query("exchange", "text", order, reply -> text(a, reply.optString("text")));
-            if (i == 3 || i == 4) {
-                boolean qr = i == 3;
-                a.query("exchange", qr ? "qr" : "poster", order, reply -> render(a, reply, qr));
-            }
-            if (i == 5 || i == 6) {
-                a.query("exchange", "sheet", order, reply -> {
-                    String html = reply.optString("html");
-                    if (i == 5) print(a, html);
-                    else saveText(a, html, "html", "text/html");
-                });
-            }
-            if (i == 7) {
-                a.alert("Sort within card type")
-                    .setSingleChoiceItems(SORTS, order, (d, chosen) -> {
-                        prefs(a).edit().putInt("order", chosen).apply();
-                        d.dismiss();
-                        menu(a);
-                    }).setNegativeButton("Cancel", null).show();
-            }
-            if (i == 8) a.query("exchange", "text", order, reply -> edit(a, reply));
-        }).setNegativeButton("Close", null).show();
+    static void importDeck(MainActivity a) {
+        paste(a,"");
     }
-
-    private static void edit(MainActivity a, JSONObject reply) {
-        EditText field = new EditText(a);
-        field.setText(reply.optString("text"));
-        field.setMinLines(5);
-        field.setMaxLines(12);
-        field.setGravity(Gravity.TOP | Gravity.START);
-        field.setPadding(a.dp(20), a.dp(12), a.dp(20), a.dp(12));
-        AlertDialog editor = a.alert("Edit current deck as text")
-            .setView(field).setNegativeButton("Cancel", null).setPositiveButton("Review", null).create();
-        editor.show();
-        editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String change = "{\"source\":" + JSONObject.quote(reply.optString("source"))
-                + ",\"text\":" + JSONObject.quote(field.getText().toString()) + "}";
-            a.query("exchange", change, 6, result -> {
-                if (!editor.isShowing()) return;
-                a.alert("Replace name, tags and card list?")
-                    .setMessage(result.optString("preview"))
-                    .setNegativeButton("Keep editing", null)
-                    .setPositiveButton("Save changes", (d, i) -> {
-                        editor.dismiss();
-                        a.send("replaceList", change, 0);
-                    }).show();
+    static void editCurrent(MainActivity a) {
+        a.openSection("TEXT");
+    }
+    private static void openFile(MainActivity a) {
+        pick(a,new Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),OPEN);
+    }
+    static View page(MainActivity a,String section) {
+        LinearLayout body=EditorPages.column(a);
+        body.setPadding(a.dp(16),a.dp(8),a.dp(16),a.dp(10));
+        if("TEXT".equals(section))editor(a,body);
+        else new Export(a,body);
+        return body;
+    }
+    private static void editor(MainActivity a,LinearLayout body) {
+        EditText field=new EditText(a);
+        field.setEnabled(false);
+        field.setContentDescription("Deck list");
+        field.setTypeface(Typeface.MONOSPACE);
+        field.setTextColor(a.INK);
+        field.setTextSize(14*a.fontScale);
+        field.setGravity(Gravity.TOP|Gravity.START);
+        field.setBackground(a.pill(a.PANEL,12));
+        field.setPadding(a.dp(12),a.dp(12),a.dp(12),a.dp(12));
+        field.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|
+            android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        body.addView(field,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout actions=a.box(false);
+        TextView undo=a.button("Undo edits",null),apply=a.primary("Apply to deck",null);
+        EditorPages.split(actions,undo,0);EditorPages.split(actions,apply,8);
+        EditorPages.add(body,actions,10);
+        enable(undo,false);enable(apply,false);
+        a.query("exchange","text",0,reply->{
+            if(!body.isAttachedToWindow())return;
+            String original=reply.optString("text");
+            field.setText(original);
+            field.setEnabled(a.editable);
+            if(!a.editable){
+                actions.removeAllViews();
+                EditorPages.add(actions,a.text("This deck is read-only.",14,a.SUB,false),0);
+                return;
+            }
+            field.addTextChangedListener(new android.text.TextWatcher(){
+                public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+                public void onTextChanged(CharSequence s,int start,int before,int count){}
+                public void afterTextChanged(android.text.Editable s){
+                    boolean dirty=!TextUtils.equals(s,original);
+                    enable(undo,dirty);enable(apply,dirty);
+                }
+            });
+            undo.setOnClickListener(v->field.setText(original));
+            apply.setOnClickListener(v->{
+                if(!a.ready)return;
+                String edited=field.getText().toString();
+                String change="{\"source\":"+JSONObject.quote(reply.optString("source"))
+                    +",\"text\":"+JSONObject.quote(edited)+"}";
+                a.query("exchange",change,6,result->{
+                    if(!body.isAttachedToWindow()||!TextUtils.equals(edited,field.getText()))return;
+                    a.alert("Replace name, tags and card list?")
+                        .setMessage(result.optString("preview"))
+                        .setNegativeButton("Keep editing",null)
+                        .setPositiveButton("Save changes",(d,i)->a.apply("replaceList",change,0,
+                            ()->a.notice("Deck updated from the list"))).show();
+                });
             });
         });
+    }
+    private static void enable(TextView button,boolean on) {
+        button.setEnabled(on);button.setAlpha(on?1f:.48f);
+    }
+    private static final class Export {
+        final MainActivity a;
+        final LinearLayout body,tools,actions;
+        final FrameLayout pane;
+        int order,tab;
+        volatile int generation;
+        boolean plain;
+        Export(MainActivity a,LinearLayout body){
+            this.a=a;this.body=body;
+            order=prefs(a).getInt("order",0);
+            tools=a.box(false);actions=a.box(false);pane=new FrameLayout(a);
+            EditorPages.add(body,EditorPages.tabs(a,new String[]{"List","Image","QR code"},null,0,i->{
+                tab=i;show();a.arrive(pane,i==0?-10:10);
+            }),0);
+            pane.setBackground(a.pill(a.PANEL,12));pane.setClipToOutline(true);
+            EditorPages.add(body,tools,6);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,0,1);
+            lp.topMargin=a.dp(6);
+            body.addView(pane,lp);
+            EditorPages.add(body,actions,10);
+            body.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+                public void onViewAttachedToWindow(View v){show();}
+                public void onViewDetachedFromWindow(View v){generation++;}
+            });
+        }
+        void show(){
+            int current=++generation;
+            pane.removeAllViews();tools.removeAllViews();actions.removeAllViews();
+            String by=SORTS[order].toLowerCase(java.util.Locale.ROOT);
+            TextView sort=a.button("Sort by "+by,v->a.alert("Sort within card type")
+                .setSingleChoiceItems(SORTS,order,(dialog,choice)->{
+                    prefs(a).edit().putInt("order",choice).apply();
+                    dialog.dismiss();
+                    order=choice;show();
+                }).setNegativeButton("Cancel",null).show());
+            sort.setCompoundDrawablesRelative(null,null,a.inlineIcon("chevd",a.SUB),null);
+            sort.setCompoundDrawablePadding(a.dp(4));
+            sort.setTextSize(13*a.fontScale);sort.setBackground(null);
+            if(tab!=2)tools.addView(sort);
+            else tools.addView(a.text("Main and resources",13,a.SUB,true));
+            tools.addView(new Space(a),new LinearLayout.LayoutParams(0,1,1));
+            if(tab==0){
+                tools.addView(a.iconButton(plain?"list":"text",plain?"Card list":"Plain text",v->{plain=!plain;show();}));
+                tools.addView(a.iconButton("edit","Edit deck list",v->editCurrent(a)));
+            }
+            tools.addView(a.iconButton("print","Registration sheet",v->
+                a.alert("Registration sheet").setItems(new String[]{"Print","Save as HTML"},(d,i)->sheet(a,order,i==0))
+                    .setNegativeButton("Cancel",null).show()));
+            boolean qr=tab==2;
+            if(tab!=0&&a.total==0&&(!qr||!hasResources())){
+                pane.addView(EditorPages.empty(a,"No cards to export",qr?"Add main or resource cards.":"Add cards to the main deck."),-1,-1);
+                return;
+            }
+            TextView status=a.text(tab==0?"Loading list…":qr?"Preparing QR code…":"Preparing image…",14,a.SUB,false);
+            status.setGravity(Gravity.CENTER);pane.addView(status,-1,-1);
+            a.query("exchange",tab==0?"text":qr?"qr":"poster",order,reply->{
+                if(generation!=current)return;
+                if(tab==0)list(reply.optString("text"));
+                else render(a,reply,qr,()->generation==current,(image,preview)->{
+                    pane.removeAllViews();
+                    ImageView art=preview(a,preview,qr);
+                    if(qr)pane.addView(art,-1,-1);
+                    else{
+                        ScrollView scroll=new ScrollView(a);
+                        scroll.addView(art,-1,-2);pane.addView(scroll,-1,-1);
+                    }
+                    View.OnClickListener zoom=v->fullSize(a,preview,qr);
+                    art.setOnClickListener(zoom);
+                    tools.addView(a.iconButton("search","View full size",zoom),tools.getChildCount()-1);
+                    if(qr&&!reply.optString("text").isEmpty())copyButton(reply.optString("text"));
+                    button("Share",false,v->exportPng(a,image,true));
+                    button(qr?"Save QR":"Save PNG",true,v->exportPng(a,image,false));
+                },message->status.setText(message));
+            },message->{
+                if(generation==current)status.setText(message);
+            });
+        }
+        boolean hasResources(){
+            JSONArray entries=a.snapshot.optJSONArray("entries");
+            for(int i=0;i<entries.length();i++)if("RESOURCE".equals(entries.optJSONObject(i).optString("section")))return true;
+            return false;
+        }
+        void list(String text){
+            pane.removeAllViews();
+            ScrollView scroll=new ScrollView(a);
+            TextView field=a.text("",14,a.INK,false);
+            field.setPadding(a.dp(14),a.dp(12),a.dp(14),a.dp(12));
+            field.setTextIsSelectable(true);
+            if(plain){field.setTypeface(Typeface.MONOSPACE);field.setText(text);}
+            else field.setText(formatted(text));
+            scroll.addView(field,-1,-2);pane.addView(scroll,-1,-1);
+            copyButton(text);
+            button("Share",false,v->shareText(a,text));
+            button("Save file",true,v->saveText(a,text,"txt","text/plain"));
+        }
+        CharSequence formatted(String text){
+            android.text.SpannableStringBuilder lines=new android.text.SpannableStringBuilder();
+            for(String line:text.split("\n")){
+                boolean heading=line.startsWith("# ")||line.startsWith("// ");
+                String entry=heading?line.substring(line.indexOf(' ')+1):line;
+                if(heading&&lines.length()>0)lines.append('\n');
+                int start=lines.length();
+                lines.append(entry).append('\n');
+                int end=start+(heading?entry.length():Math.max(0,entry.indexOf(' ')));
+                lines.setSpan(new android.text.style.ForegroundColorSpan(heading?a.SUB:a.MINT),start,end,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                lines.setSpan(new android.text.style.StyleSpan(Typeface.BOLD),start,end,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            return lines;
+        }
+        void copyButton(String text){
+            TextView copy=button("Copy",false,v->{
+                copy(a,text);
+                TextView b=(TextView)v;
+                b.setText("Copied");
+                b.postDelayed(()->b.setText("Copy"),1400);
+            });
+            copy.setContentDescription("Copy deck list");
+        }
+        TextView button(String label,boolean primary,View.OnClickListener action){
+            TextView b=primary?a.primary(label,action):a.button(label,action);
+            b.setTextSize(14*a.fontScale);b.setPadding(a.dp(5),0,a.dp(5),0);
+            EditorPages.split(actions,b,8);
+            return b;
+        }
+    }
+    private static void sheet(MainActivity a,int order,boolean printing){
+        a.query("exchange","sheet",order,reply->{
+            String html=reply.optString("html");
+            if(printing)print(a,html);
+            else saveText(a,html,"html","text/html");
+        });
+    }
+    private static void copy(MainActivity a,String text){
+        ClipboardManager manager=(ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE);
+        manager.setPrimaryClip(ClipData.newPlainText("Deck list",text));
+    }
+    private static void shareText(MainActivity a,String text){
+        share(a,new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,text));
     }
 
     private static void paste(MainActivity a, String input) {
@@ -105,32 +253,35 @@ final class ExchangeTools {
         field.setMaxLines(12);
         field.setGravity(Gravity.TOP | Gravity.START);
         field.setPadding(a.dp(20), a.dp(12), a.dp(20), a.dp(12));
-        a.alert("Import a list or code").setView(field)
-            .setPositiveButton("Review", (d, i) -> preview(a, field.getText().toString()))
-            .setNegativeButton("Cancel", null).show();
-    }
-
-    private static void preview(MainActivity a, String input) {
-        a.query("exchange", input, 5, reply -> {
-            String backup = reply.optString("backup");
-            a.alert("Add as new decks?")
-                .setMessage(reply.optString("summary") + "\n\nExisting decks will stay unchanged.")
-                .setNegativeButton("Cancel", null)
-                .setNeutralButton("Edit list", (d, i) -> paste(a, input))
-                .setPositiveButton("Import", (d, i) -> a.send("paste", backup, 0)).show();
+        AlertDialog dialog=a.alert("Import a deck").setView(field)
+            .setNeutralButton("Open file",(d,i)->openFile(a))
+            .setPositiveButton("Review",null)
+            .setNegativeButton("Cancel",null).show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String text=field.getText().toString();
+            if(text.trim().isEmpty()){field.setError("Paste a list or open a file.");return;}
+            v.setEnabled(false);
+            a.query("exchange",text,5,reply->{
+                v.setEnabled(true);
+                if(!dialog.isShowing()||!TextUtils.equals(text,field.getText()))return;
+                dialog.dismiss();confirmImport(a,text,reply);
+            },error->{
+                v.setEnabled(true);
+                if(dialog.isShowing())field.setError(error);
+            });
         });
     }
 
-    private static void text(MainActivity a, String text) {
-        a.alert("Deck list").setMessage(text)
-            .setNeutralButton("Save", (d, i) -> saveText(a, text, "txt", "text/plain"))
-            .setNegativeButton("Copy", (d, i) -> {
-                ClipboardManager manager = (ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE);
-                manager.setPrimaryClip(ClipData.newPlainText("Deck list", text));
-                Toast.makeText(a, "Deck list copied", Toast.LENGTH_SHORT).show();
-            })
-            .setPositiveButton("Share", (d, i) -> share(a, new Intent(Intent.ACTION_SEND)
-                .setType("text/plain").putExtra(Intent.EXTRA_TEXT, text))).show();
+    private static void preview(MainActivity a, String input) {
+        a.query("exchange",input,5,reply->confirmImport(a,input,reply));
+    }
+    private static void confirmImport(MainActivity a,String input,JSONObject reply){
+        String backup=reply.optString("backup");
+        a.alert("Add as new decks?")
+            .setMessage(reply.optString("summary")+"\n\nExisting decks will stay unchanged.")
+            .setNegativeButton("Cancel",null)
+            .setNeutralButton("Edit list",(d,i)->paste(a,input))
+            .setPositiveButton("Import",(d,i)->a.send("paste",backup,0)).show();
     }
 
     private static void share(MainActivity a, Intent data) {
@@ -218,30 +369,96 @@ final class ExchangeTools {
         } catch (RuntimeException e) { a.show("Printing unavailable", "Save the registration sheet as HTML instead."); }
     }
 
-    private static void render(MainActivity a, JSONObject data, boolean qr) {
-        worker.execute(() -> {
-            try {
-                Bitmap image = qr ? qrBitmap(data.optString("grid"), 1024) : new Poster(a).draw(data);
-                // Long lists can exceed a phone's texture limit. Only reduce the preview.
-                Bitmap previewImage;
-                if (image.getHeight() > 4096) {
-                    previewImage = Bitmap.createScaledBitmap(image, image.getWidth() * 4096 / image.getHeight(), 4096, true);
-                } else previewImage = image;
-                a.runOnUiThread(() -> {
-                    if (a.isDestroyed()) return;
-                    ImageView preview = new ImageView(a);
-                    preview.setImageBitmap(previewImage);
-                    preview.setAdjustViewBounds(true);
-                    preview.setContentDescription(qr ? "Deck QR code" : "Deck image");
-                    ScrollView scroll = new ScrollView(a);
-                    scroll.addView(preview, -1, -2);
-                    a.alert(qr ? "QR · Main and resources" : "Image · Main deck")
-                        .setView(scroll).setNegativeButton("Close", null)
-                        .setNeutralButton("Save", (d, i) -> exportPng(a, image, false))
-                        .setPositiveButton("Share", (d, i) -> exportPng(a, image, true)).show();
-                });
-            } catch (Exception e) { error(a, e); }
+    private static void render(MainActivity a,JSONObject data,boolean qr,java.util.function.BooleanSupplier active,
+            java.util.function.BiConsumer<Bitmap,Bitmap> show,java.util.function.Consumer<String> fail){
+        worker.execute(()->{
+            if(!active.getAsBoolean())return;
+            try{
+                Bitmap image=qr?qrBitmap(data.optString("grid"),1024):new Poster(a).draw(data);
+                // Avoid texture limits on long previews. Always save the original.
+                Bitmap scaled=image.getHeight()>4096?
+                    Bitmap.createScaledBitmap(image,image.getWidth()*4096/image.getHeight(),4096,true):image;
+                a.runOnUiThread(()->{if(active.getAsBoolean())show.accept(image,scaled);});
+            }catch(Exception e){
+                a.runOnUiThread(()->{if(active.getAsBoolean())fail.accept(e.getMessage());});
+            }
         });
+    }
+    private static ImageView preview(MainActivity a,Bitmap image,boolean qr){
+        ImageView view=new ImageView(a);
+        view.setImageBitmap(image);view.setAdjustViewBounds(true);
+        view.setContentDescription(qr?"Deck QR code":"Deck image");
+        return view;
+    }
+    private static void fullSize(MainActivity a,Bitmap image,boolean qr){
+        android.app.Dialog dialog=new android.app.Dialog(a,android.R.style.Theme_Material_NoActionBar);
+        LinearLayout root=EditorPages.column(a);root.setBackgroundColor(a.BG);
+        LinearLayout controls=a.box(false);controls.setPadding(a.dp(16),0,a.dp(8),0);
+        controls.addView(a.heading(qr?"QR code":"Deck image",18),a.flex());
+        Zoom zoom=new Zoom(a,image,qr);
+        controls.addView(a.iconButton("minus","Zoom out",v->zoom.center(.67f)));
+        controls.addView(a.iconButton("plus","Zoom in",v->zoom.center(1.5f)));
+        controls.addView(a.iconButton("x","Close full size",v->dialog.dismiss()));
+        root.addView(controls,-1,-2);root.addView(zoom,new LinearLayout.LayoutParams(-1,0,1));
+        root.setOnApplyWindowInsetsListener((v,insets)->{
+            v.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),
+                insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());
+            return insets.consumeSystemWindowInsets();
+        });
+        dialog.setContentView(root);
+        dialog.show();
+        dialog.getWindow().setLayout(-1,-1);
+    }
+    private static final class Zoom extends View {
+        final Bitmap image;
+        final boolean qr;
+        final Paint paint=new Paint(Paint.FILTER_BITMAP_FLAG);
+        final ScaleGestureDetector pinch;
+        final GestureDetector swipe;
+        float base,scale=1,x,y;
+        Zoom(MainActivity a,Bitmap image,boolean qr){
+            super(a);this.image=image;this.qr=qr;
+            setContentDescription(qr?"Deck QR code":"Deck image");
+            pinch=new ScaleGestureDetector(a,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
+                @Override public boolean onScale(ScaleGestureDetector detector){
+                    zoom(detector.getScaleFactor(),detector.getFocusX(),detector.getFocusY());return true;
+                }
+            });
+            swipe=new GestureDetector(a,new GestureDetector.SimpleOnGestureListener(){
+                @Override public boolean onDown(MotionEvent event){return true;}
+                @Override public boolean onDoubleTap(MotionEvent event){
+                    zoom(scale>1?1/scale:2,event.getX(),event.getY());return true;
+                }
+                @Override public boolean onScroll(MotionEvent start,MotionEvent end,float dx,float dy){
+                    if(!pinch.isInProgress()){x-=dx;y-=dy;place();}
+                    return true;
+                }
+            });
+        }
+        @Override public boolean onTouchEvent(MotionEvent event){
+            pinch.onTouchEvent(event);swipe.onTouchEvent(event);return true;
+        }
+        void center(float factor){zoom(factor,getWidth()/2f,getHeight()/2f);}
+        void zoom(float factor,float px,float py){
+            float next=Math.max(1,Math.min(5,scale*factor));
+            x=px-(px-x)*next/scale;y=py-(py-y)*next/scale;
+            scale=next;place();
+        }
+        @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
+            base=(float)w/image.getWidth();
+            if(qr)base=Math.min(base,(float)h/image.getHeight());
+            scale=1;x=y=0;place();
+        }
+        void place(){
+            float dx=getWidth()-image.getWidth()*base*scale,dy=getHeight()-image.getHeight()*base*scale;
+            x=dx>=0?dx/2:Math.max(dx,Math.min(0,x));
+            y=dy>=0?dy/2:Math.max(dy,Math.min(0,y));
+            invalidate();
+        }
+        @Override protected void onDraw(Canvas c){
+            c.save();c.translate(x,y);c.scale(scale*base,scale*base);
+            c.drawBitmap(image,0,0,paint);c.restore();
+        }
     }
 
     // A dismissed preview never needs a file. Encode the original bitmap once

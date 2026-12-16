@@ -658,10 +658,12 @@ impl State {
         }
     }
     fn remember(&self) {
-        let _ = fs::write(
-            self.profile.join("tabs.json"),
-            serde_json::to_vec(&self.prefs).unwrap(),
-        );
+        let _ = self.save_tabs();
+    }
+    fn save_tabs(&self) -> Result<()> {
+        let data = serde_json::to_vec(&self.prefs).map_err(store::err)?;
+        fs::write(self.profile.join("tabs.json"), data)
+            .map_err(|e| format!("Could not save deck preferences. {e}"))
     }
     fn navigate(&mut self, a: &App, screen: i32) {
         if a.get_screen() == 1
@@ -695,7 +697,7 @@ impl State {
             .retain(|id, _| id == "cards" || self.prefs.tabs.contains(id));
         a.set_card_menu(0);
         a.set_card_list(false);
-        a.set_show_filters(false);
+        a.invoke_restore_filters(false);
         a.set_show_detail(screen == 1);
         self.detail_art(a, Batch::default());
         a.set_detail(Tile::default());
@@ -738,7 +740,7 @@ impl State {
         if matches!(screen, 1 | 2) {
             if let Some(tab) = self.views.get(&self.prefs.last) {
                 a.set_card_list(tab.list);
-                a.set_show_filters(tab.show_filters);
+                a.invoke_restore_filters(tab.show_filters);
                 a.set_deck_scroll(tab.deck_scroll);
                 if screen == 1 {
                     a.set_show_detail(tab.details);
@@ -1058,7 +1060,13 @@ impl State {
             }
             "toggle-view" => {
                 self.prefs.deck_grid = !self.prefs.deck_grid;
-                self.remember();
+                if let Err(e) = self.save_tabs() {
+                    self.prefs.deck_grid = !self.prefs.deck_grid;
+                    return Err(e);
+                }
+                for tab in self.views.values_mut() {
+                    tab.deck_scroll = 0.;
+                }
                 a.set_dialog(0);
                 self.refresh_view(a);
             }
@@ -1456,8 +1464,8 @@ fn wire(a: &App, state: State) -> Rc<RefCell<State>> {
         s.preview_card(a, &id);
         Ok(())
     });
-    wire!(on_pick_stat, |s, a, field, anchor, to| {
-        s.pick_stat(a, field, anchor, to);
+    wire!(on_pick_stat, |s, a, field, anchor, to, dragged| {
+        s.pick_stat(a, field, anchor, to, dragged);
         Ok(())
     });
     wire!(on_turn, |s, a, d| {
@@ -1589,7 +1597,7 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
     }
     let ap = a.get_card_strips().row_data(2).unwrap();
     let two = ap.cells.iter().position(|r| r.label == "2").unwrap() as i32;
-    s.pick_stat(a, 2, two, two + 1);
+    s.pick_stat(a, 2, two, two + 1, true);
     assert!(a.get_filtered() && a.get_matches() > 0);
     assert!(a.get_cards().iter().filter(|v| !v.id.is_empty()).all(|v| {
         s.catalog
@@ -1700,6 +1708,17 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
     a.set_first("Folder renamed".into());
     s.act(a, "renameFolder", 0)?;
     assert_eq!(s.prefs.folder, "Folder renamed");
+    s.deck_choices(a);
+    let folder = a
+        .get_send_folders()
+        .iter()
+        .position(|folder| folder.label == "Folder renamed")
+        .expect("shared folder") as i32;
+    s.act(a, "send-folder", folder)?;
+    let picked = a.get_send_folders().row_data(folder as usize).unwrap();
+    assert!(picked.selected && picked.count == 2);
+    s.act(a, "send-folder", folder)?;
+    assert_eq!(a.get_send_count(), 0);
     s.act(a, "folders", 0)?;
     s.act(a, "removeFolder", 0)?;
     assert_eq!(a.get_dialog(), 35);
@@ -1719,7 +1738,11 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
     assert_eq!(a.get_dialog(), 42);
     s.act(a, "send-all", 0)?;
     assert_eq!(a.get_send_count(), cases as i32);
+    assert!(a.get_send_choices().iter().all(|choice| choice.selected));
+    assert!(a.get_send_folders().iter().all(|folder| folder.selected));
     s.act(a, "send-clear", 0)?;
+    assert!(a.get_send_choices().iter().all(|choice| !choice.selected));
+    assert!(a.get_send_folders().iter().all(|folder| !folder.selected));
     s.act(a, "send-picked", 0)?;
     assert_eq!(a.get_dialog(), 0);
     s.act(a, "send-choice", 0)?;
@@ -2081,7 +2104,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
         (!testing && !small).then_some(&state.db),
     );
     inspect::bind(&a);
-    state.updates.start(&a, testing);
+    state.updates.present(&a);
     a.set_show_launch(!testing);
     state.settings(&a)?;
     a.set_editor_width(state.prefs.editor_width);
@@ -2166,6 +2189,8 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
         sweep::editor_timing(&a, &tick, base.to_owned());
     } else if frame_review {
         sweep::frames(&a, &tick, base.to_owned());
+    } else if review && flag("--settings-review") {
+        sweep::settings_review(&a, state, &tick, base.to_owned(), flag("--check-release"));
     } else if review && flag("--tab-review") {
         sweep::tab_review(&a, &tick, base.to_owned());
     } else if review && flag("--resize-review") {
@@ -2709,7 +2734,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                     }
                     70 => {
                         a.invoke_navigate(1);
-                        a.set_show_filters(false);
+                        a.invoke_restore_filters(false);
                         a.set_card_list(false);
                         a.set_reduce_motion(false);
                         a.invoke_refresh();

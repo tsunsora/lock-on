@@ -425,6 +425,19 @@ impl Store {
     pub fn set(&self, k: &str, v: &str) -> Result<()> {
         self.tx(|c| set(c, k, v))
     }
+    // A settings-only write leaves the cached decks intact. Never advance past
+    // a concurrent sync write: the regular refresh will pick it up.
+    pub fn save_settings(&self, settings: &str, lib: &mut Library) -> Result<bool> {
+        let fresh = self.tx(|c| {
+            let current = generation(c)? == lib.generation;
+            set(c, "settings", settings)?;
+            Ok(current.then_some(generation(c)?))
+        })?;
+        if let Some(next) = fresh {
+            lib.generation = next;
+        }
+        Ok(fresh.is_some())
+    }
     pub fn catalog_generation(&self) -> Result<u64> {
         self.tx(catalog_generation)
     }
@@ -906,6 +919,21 @@ mod tests {
         assert_ne!(after.decks[0].head, before.head);
         assert_eq!(db.push(&archive).unwrap()["alreadyKnown"], 1);
         assert_eq!(db.versions(&before.id, false).unwrap()[0].deck.name, "One");
+    }
+    #[test]
+    fn settings_write_never_masks_an_unrelated_sync_change() {
+        let db = db();
+        let mut lib = db.library().unwrap();
+        assert!(db.save_settings("{}", &mut lib).unwrap());
+        assert_eq!(lib.generation, db.generation().unwrap());
+        let known = lib.generation;
+        db.set("folders", r#"["New"]"#).unwrap();
+        assert!(
+            !db.save_settings(r#"{"settings.start":"CARDS"}"#, &mut lib)
+                .unwrap()
+        );
+        assert_eq!(lib.generation, known);
+        assert_ne!(lib.generation, db.generation().unwrap());
     }
     #[test]
     fn catalog_counter_tracks_only_committed_catalog_changes() {

@@ -25,7 +25,9 @@ pub fn backup(lib: &Library) -> Result<String> {
     transfer::encode(&decks, now())
 }
 pub fn save_backup(path: &Path, lib: &Library) -> Result<()> {
-    let data = backup(lib)?;
+    save_new(path, &backup(lib)?)
+}
+pub fn save_new(path: &Path, data: &str) -> Result<()> {
     let mut file = fs::File::create_new(path).map_err(|e| {
         if e.kind() == std::io::ErrorKind::AlreadyExists {
             "That file already exists. Choose a new backup name.".to_owned()
@@ -118,6 +120,7 @@ mod tests {
         save_backup(&path, &lib).unwrap();
         let text = fs::read_to_string(&path).unwrap();
         assert!(save_backup(&path, &lib).is_err());
+        assert!(save_new(&path, "private archive").is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), text);
         let restored = transfer::decode(&text).unwrap();
         assert_eq!(restored.len(), 5);
