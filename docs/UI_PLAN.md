@@ -1,6 +1,6 @@
 # Checking the Lock On interface
 
-Use the [screen map](UX_MAP.md) and [UX rules](UX_RULES.md) when changing a workflow. The [legacy desktop screens](https://github.com/tsunsora/lock-on/tree/legacy-kotlin/desktopApp) are the reference for the Windows layout.
+Use the [screen map](UX_MAP.md) and [UX rules](UX_RULES.md) when changing a workflow. Check each platform against its [Windows](../README.md#using-lock-on) or [Android](../android/README.md#using-lock-on) controls.
 
 ## Interface sources
 

@@ -1,22 +1,27 @@
-# Moving Lock On decks to Rust
+# Back up, transfer and restore Lock On decks
 
-The [current Windows and Android apps](https://github.com/tsunsora/lock-on/releases/latest) use Rust and the name Lock On. Both keep the profile locations used by Lock On Native 26.12.16. The older Kotlin apps use separate storage. Keep the old apps and backups until you verify your decks.
+Use a [regular backup](#make-a-safe-copy) for active decks or a [private archive](#preserve-history-with-a-private-archive) to keep revision history. Save each device’s files separately and keep the original library until you verify the result.
 
-**Moving from Kotlin 26.12.14?** Start with [Make a safe copy](#make-a-safe-copy). A standard JSON backup carries the current snapshot of each visible deck. Earlier versions, deletions and unresolved alternatives stay on the original device.
+## Update an existing installation
 
-**Already using Rust?** Install the new Android APK over Lock On Native or the published Lab preview. On Windows, close the app and back up your existing folder. If you installed with the MSI, run the new MSI for the same Windows account. If you use the ZIP, extract the new ZIP separately and copy the previous data/native-profile into its data folder before first launch. Keep the old folder and run one copy at a time. Never overwrite an existing profile.
+Download the [current release](https://github.com/tsunsora/lock-on/releases/latest). On Android, install the new APK over the existing app.
+
+On Windows, close the app and back up your existing folder. If you installed with the MSI, run the new MSI for the same Windows account. If you use the ZIP, extract the new ZIP separately and copy the previous `data/native-profile` into its `data` folder before first launch. Keep the old folder and run one copy at a time. Never overwrite an existing profile.
 
 ## Preserve history with a private archive
 
-Use these steps only if you have a private migration archive or your app offers that export. Kotlin 26.12.14 provides regular backups. Keep the original installation for history.
+Finish edits and let any sync complete. Save the archive outside the app.
 
-Finish edits and let any sync complete. On each compatible source device choose **Settings → Data & updates → Private migration archive → Save** (on narrow screens choose **Data**). Save files separately and privately. The unencrypted archive includes deleted decks, prior versions, conflict branches, origin IDs, empty folders, synchronized preferences and the catalog with printing metadata. Artwork bytes, local layout and tab state, update endpoints, peer credentials and cursors stay local. The exporter writes older snapshots using current defaults and puts parents before children.
+- On Windows, choose **Settings → Data & updates → Private migration archive → Save**.
+- On Android, choose **Settings → Backups & migration → Save library with history**.
+
+Keep archives private. They are unencrypted and can include deleted decks, prior versions, conflicting revisions, folders, synced preferences and the catalog. Artwork files, local layout, open tabs and pairing credentials stay on the device.
 
 **Choose one import method per destination.** Importing the regular backup as well as the archive duplicates decks. Both Rust readers accept files up to 32 MiB. Android also limits its combined active library to 32 MiB. Keep larger files intact for a future import.
 
 ### Windows
 
-Extract the Windows ZIP. On 26.12.16, use the executable name `Lock On Native.exe` in the command below. From PowerShell in the extracted folder, use a new destination whose parent exists. For example, with the archive in Downloads, run
+Extract the Windows portable ZIP and open PowerShell in the extracted folder. Choose a new destination whose parent already exists. This example reads the archive from Downloads and creates a separate installation.
 
 ```powershell
 & ".\Lock On.exe" --migrate "$HOME\Downloads\lock-on-archive.json" "$HOME\Lock On Migrated" | Out-Null
@@ -33,11 +38,12 @@ Choose **Settings → Backups & migration → Import private archive**. Android 
 
 ## Make a safe copy
 
-1. Finish editing. On each Kotlin device, open **Settings → Data & updates → Back up all decks → Save**. Use separate dated filenames for PC and phone. Store these files privately because they contain personal notes and match records.
-2. Check each library for **Needs review**. A backup includes only the displayed version of a conflicted deck. Keep the original app available to review every branch. If the devices differ, keep both exports and choose one as the starting library. Importing both can duplicate shared decks.
-3. Record the number of decks, empty folders, selected ruleset and card database version. On Windows, you can also close Kotlin and make a private copy of the complete `%APPDATA%\LockOn` directory for recovery. Keep credentials private. On Android, leave `app.lockon` installed with its storage intact.
-4. Open the Rust builds alongside Kotlin. Use a separate writable folder on Windows. Lock On for Android uses `app.lockon.rustlab`. Save a backup of any existing Rust decks and note how many examples or local decks are already present.
-5. Import the same starting JSON file **once** on each target. Use **Settings → Data & updates → Restore backups as copies → Import** on Windows (**Settings → Import** in 26.12.16) and **Settings → Backups & migration → Import deck backup** on Android. Treat imported decks as independent copies. A second import can add duplicates. Text lists, QR codes and **Send decks** omit some information. Avoid **Take**, **Give** and **Make this device match** during the trial because they can replace a library.
+1. Finish editing and check for decks that need review. A regular backup saves only the displayed version of each active deck. Save a private archive first if you need other versions.
+2. Choose **Back up all decks** under **Settings → Data & updates** on Windows or **Settings → Backups & migration** on Android. Use separate dated filenames for each device. Keep these files private because they contain notes and match records.
+3. Record the source and destination deck counts, folders, selected ruleset and database version. Back up the destination before importing.
+4. Import the starting JSON file **once**. On Windows, use **Settings → Data & updates → Restore backups as copies → Import**. On Android, use **Settings → Backups & migration → Import deck backup**. Each import adds independent copies. Avoid mirroring while checking the result.
+
+If you’re moving from the Kotlin app, export from the original installation first. It uses a separate profile. For recovery, keep the original Android app (`app.lockon`) installed or close the Windows app and keep a private copy of `%APPDATA%\LockOn`.
 
 ## Check the result before switching
 
@@ -45,9 +51,9 @@ Choose **Settings → Backups & migration → Import private archive**. Android 
 - [ ] Export the target library to a **new** file. Match each source snapshot to one exported copy, accounting for duplicate names. Ignore file timestamps, new local deck IDs and JSON field order. Compare the fields below, including data the screen cannot edit.
 - [ ] Check a deck with the same card in the main and side sections, a resource card, alternate artwork, a cover, a folder, non-English notes and several results. Verify match order and unknown turn order. Test an incomplete deck as well as a legal one.
 - [ ] Confirm that the target catalog contains the expected cards and printings. If art or a card is missing, check the exported IDs before editing. A missing image alone does not establish that a printing was lost.
-- [ ] Try edits on a test copy. Reopen and export again. Verify that unrelated fields remain intact. Before relying on a return trip, import that export into an isolated Kotlin test profile.
+- [ ] Try edits on a test copy. Reopen and export again. Verify that unrelated fields remain intact.
 
-If anything is missing, pause edits and keep both exports. Return to the untouched Kotlin library. To recover changes made only in Rust, use Kotlin’s deck import with the new JSON file in a separate test profile first. Kotlin creates a copy when a deck ID already exists. There is no automatic reconciliation of independently edited copies.
+If anything is missing, pause edits and keep both exports. Check the original library before importing again. Independently edited copies do not reconcile automatically.
 
 ## What travels in version 1
 

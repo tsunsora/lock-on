@@ -1,16 +1,16 @@
 # Releasing Lock On
 
-Build Windows and Android from the same reviewed commit on `main`. Keep existing public release tags in place. Use a fresh version for new builds and choose new output paths.
+Build Windows and Android from the same reviewed commit on `main`. Use a new version and fresh output paths for each release. Never reuse a published tag.
 
 ## Version and prerequisites
 
 1. Update the package versions in [Cargo.toml](Cargo.toml) and [android/core/Cargo.toml](android/core/Cargo.toml). Refresh both locks with Cargo and check that no unrelated dependency changes slipped in.
-2. Set the matching version name and increment the version code in the [Android manifest](android/AndroidManifest.xml). Update the [Android About screen](android/src/CatalogTools.java), [release links](README.md#install) and [changelog](CHANGELOG.md). Preserve the Android package ID, signing lineage and Windows [installer upgrade identity](packaging/windows.wxs).
+2. Set the matching version name and increment the version code in the [Android manifest](android/AndroidManifest.xml). Update the [release links](README.md#install) and [changelog](CHANGELOG.md). Check that [About Lock On](android/src/CatalogTools.java) displays the installed version. Preserve the Android package ID, signing lineage and Windows [installer upgrade identity](packaging/windows.wxs).
 3. Use PowerShell 7.3 or later, stable Rust for Windows x64 MSVC, the Windows SDK and C++ build tools. Place WiX 3 in `build/wix311` or supply the directory with `-Wix`. For the APK, follow the [Android setup](android/README.md#build-on-windows).
 
 ## Offline files
 
-A clean checkout contains a small catalog for development. To reproduce the data in 26.12.19, extract the [official portable ZIP](https://github.com/tsunsora/lock-on/releases/download/v26.12.19/LockOn-26.12.19-windows.zip) to a fresh directory. Copy **only** `data/catalog.json` and `data/artwork/` into a new `local/` at the repository root. Keep the artwork filenames intact. The 26.12.19 fixture has 1,300 cards and 2,219 artwork files.
+A clean checkout includes a small sample catalog. For the full offline data, download the Windows portable ZIP from the [latest stable release](https://github.com/tsunsora/lock-on/releases/latest) and extract it to a fresh directory. Copy only `data/catalog.json` and `data/artwork/` into a new `local/` directory at the repository root. Keep the artwork filenames intact. The release catalog has 1,300 cards and 2,219 artwork files.
 
 For a new catalog, use a disposable profile. The Windows executable's `--prepare` option fetches the current gcg-api catalog into the selected data directory. Set `LOCKON_LAB` to a fresh absolute directory first. Run the app with that directory selected and use **Settings → Data & updates → Card database → Download artwork**. Check image coverage, rules and card counts before using those two inputs. Keep profiles and signing materials private.
 
@@ -49,7 +49,7 @@ The script reads `keystore.properties` at the repository root. It needs `storeFi
 
 ## Publish
 
-1. Create a draft GitHub release for the reviewed commit. Attach the Windows MSI, portable ZIP, signed Android APK and the [legacy update manifest](packaging/lock-on-update.json).
-2. The manifest keeps the old Kotlin updater on 26.12.14 with no platform entries. Leave it unchanged. From 26.12.21 the Rust apps read GitHub’s latest stable release directly. Use a tag of the form `v26.12.21` and exact names `LockOn-26.12.21-windows.msi`, `LockOn-26.12.21-windows.zip` and `LockOn-26.12.21-android.apk`, substituting the new version. Each uploaded file needs GitHub’s `sha256:` digest. Publish all three together. If portable paths change, account for the [updater file list](src/update_install.ps1) in the previous version.
+1. Create a draft GitHub release for the reviewed commit. Attach the Windows MSI, portable ZIP, signed Android APK and the [compatibility manifest](packaging/lock-on-update.json).
+2. Keep the manifest unchanged for older clients. Windows and Android read the latest stable release directly. Use `v<version>` as the tag and name the packages `LockOn-<version>-windows.msi`, `LockOn-<version>-windows.zip` and `LockOn-<version>-android.apk`. Each file needs GitHub’s `sha256:` digest. Publish all three together. If portable paths change, check the [updater file list](src/update_install.ps1) in the previous version.
 3. Include installation, backup, signing and data attribution information. Compare the uploaded sizes and SHA-256 hashes with the local files.
 4. Publish the approved release as Latest. Verify the tag, download all four assets and compare hashes again. Check the [Latest compatibility feed](https://github.com/tsunsora/lock-on/releases/latest/download/lock-on-update.json) separately.

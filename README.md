@@ -10,12 +10,6 @@ Build decks, test opening hands, and keep your phone and computer in sync over y
 No account, no cloud server, no ads.
 
 [![Latest release](https://img.shields.io/github/v/release/tsunsora/lock-on?style=for-the-badge&label=Release&labelColor=1d2457&color=3ddbd9)](https://github.com/tsunsora/lock-on/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/tsunsora/lock-on/total?style=for-the-badge&label=Downloads&labelColor=1d2457&color=3b82f6)](https://github.com/tsunsora/lock-on/releases)
-[![Platforms](https://img.shields.io/badge/Windows%20%C2%B7%20Android-4f8cff?style=for-the-badge&label=Platforms&labelColor=1d2457)](#install)
-
-[![Rust](https://img.shields.io/badge/Rust-2024-b7410e?style=flat-square&logo=rust&logoColor=white)](Cargo.toml)
-[![Slint](https://img.shields.io/badge/Windows-Slint-2370c0?style=flat-square)](src/ui.rs)
-[![Android](https://img.shields.io/badge/Android-Rust%20%2B%20Java-16754c?style=flat-square&logo=android&logoColor=white)](android/README.md)
 
 **[Install](#install)** · **[Using Lock On](#using-lock-on)** · **[Build from source](#build-from-source)** · **[Changelog](CHANGELOG.md)** · **[Report an issue](https://github.com/tsunsora/lock-on/issues)**
 
@@ -31,13 +25,16 @@ Choose a download from [GitHub Releases](https://github.com/tsunsora/lock-on/rel
 | Windows x64 | [Portable (.zip)](https://github.com/tsunsora/lock-on/releases/download/v26.12.38/LockOn-26.12.38-windows.zip) | Extract the entire folder somewhere writable, then open **Lock On.exe**. |
 | Android 8 and later | [Signed APK](https://github.com/tsunsora/lock-on/releases/download/v26.12.38/LockOn-26.12.38-android.apk) | Install the APK on an ARM64 or x86-64 device. |
 
-**Upgrading from 26.12.20 or earlier?** Install this update manually once. The current Windows builds are unsigned, so Windows may show a SmartScreen warning.
+Windows builds are unsigned. Windows may show a SmartScreen warning.
 
-Starting in 26.12.21, open **Settings → Data & updates → App updates** to check for a newer stable GitHub release. Daily checks are on by default. On Windows, choose **Download** and **Restart and update**, or enable **Update automatically** to install on exit. The MSI and portable builds keep their own installation type and profile. Android offers an optional download on unmetered networks and requires confirmation to install. The weekly card database check is separate.
+### Updates and backups
 
-**Upgrading from Lock On Native?** Back up your decks first. Use the same Windows account for an MSI upgrade or install the APK over the existing Android app. For portable upgrades, follow the [profile transfer steps](docs/RUST_MIGRATION.md) before first launch.
+Open **Settings → Data & updates → App updates** to check for a stable release. Daily checks are on by default. Card database updates run on a separate weekly schedule.
 
-**Coming from the Kotlin app?** Keep the old app installed until you verify your decks. Save a backup from **Settings → Data & updates → Back up all decks** and follow the [migration guide](docs/RUST_MIGRATION.md#make-a-safe-copy). A regular backup includes current decks. Older versions stay in the original library.
+- **Windows** keeps your installation type and profile. Choose **Download**, then **Restart and update**, or enable **Update automatically** to install on exit.
+- **Android** can download updates on unmetered networks. Confirm installation when Android prompts you.
+
+Before moving to another device or replacing a portable installation, [back up your decks and transfer your profile](docs/RUST_MIGRATION.md). Keep the original until you’ve checked your decks.
 
 ## Using Lock On
 
@@ -51,7 +48,7 @@ Use **Merge** to exchange deck changes. Review conflicts when two devices edit t
 
 ## Build from source
 
-The project uses Rust on both platforms. Windows has a Slint interface. Android uses a Rust library with Java views and Android platform services. The [legacy-kotlin branch](https://github.com/tsunsora/lock-on/tree/legacy-kotlin) preserves the previous implementation. Older release tags, including v26.12.19, predate the source migration. Use `main` for the Rust source.
+Windows and Android share Rust code for deck rules, card data and backups. Windows uses Slint. Android uses Java views and platform services backed by a Rust library.
 
 ### Windows
 
@@ -89,13 +86,3 @@ cargo test --locked --manifest-path android/core/Cargo.toml
 Lock On is an unofficial fan project, unaffiliated with Bandai. Gundam, card text and card images are copyright Bandai. The [card back](assets/gundam-card-back.webp) used on Windows and Android comes from the [official Gundam Card Game play guide](https://www.gundam-gcg.com/en/welcome/playguide.php). Card data comes from [gcg-api](https://gcgapi.com) under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
 
 The app uses [Quicksand](licenses/Quicksand-OFL.txt), [Lucide icons](licenses/Lucide-ISC.txt), [material-colors](licenses/material-colors-MIT.txt) and [WebP](licenses/libwebp-LICENSE.txt).
-
-## 👀 Visitors
-
-<div align="center">
-
-[![Lock On visitor counter](https://count.getloli.com/@tsunsora-lock-on?theme=rule34&padding=8&offset=0&align=top&scale=1&pixelated=1&darkmode=auto)](https://count.getloli.com/)
-
-<sub>Powered by [Moe Counter](https://github.com/journey-ad/Moe-Counter). This counts README image requests, not unique visitors; GitHub image caching can affect the total.</sub>
-
-</div>

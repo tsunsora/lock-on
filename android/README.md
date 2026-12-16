@@ -1,6 +1,6 @@
 # Lock On for Android
 
-[Download the Android APK](https://github.com/tsunsora/lock-on/releases/latest) for Android 8 and later on ARM64 and x86-64. Install it over Lock On Native to keep your existing Rust library. The older Kotlin app uses a separate profile. See the [Windows build and project overview](../README.md).
+[Download the Android APK](https://github.com/tsunsora/lock-on/releases/latest) for Android 8 and later on ARM64 and x86-64. Install updates over the existing app to keep your decks. When changing devices, [back up your library](../docs/RUST_MIGRATION.md#make-a-safe-copy) first. See the [Windows build and project overview](../README.md).
 
 ## Using Lock On
 
@@ -10,12 +10,12 @@
 - Tap the gold count to check legality. Use **Analysis** for deck composition and **Practice** for an opening hand, one optional redraw, shields and subsequent draws. Grid view deals a fan and list view shows the card names in rows. Keep the hand to set six shields. You can reveal and hide them without changing the deck.
 - **Share** supports text lists, import, QR, images and registration sheets. Android supplies the document picker, sharing targets and print services.
 - **Settings** controls appearance, launch behavior, rules, card databases and artwork. Review downloaded or imported catalogs before installing them. The bundled catalog works offline.
-- **Settings → Data & updates → App updates** checks the latest stable GitHub release from 26.12.21 onward. Daily checks are on by default. Downloads are manual unless you enable automatic downloads on unmetered networks. Tap **Install update** and confirm in Android. If Android opens the per-app install permission, allow Lock On as a source, return and tap **Install update** again. Older builds need a manual APK upgrade first.
+- **Settings → Data & updates → App updates** checks for a newer stable GitHub release. Daily checks are on by default. Downloads are manual unless you enable automatic downloads on unmetered networks. Tap **Install update** and confirm in Android. If Android opens the per-app install permission, allow Lock On as a source, return and tap **Install update** again. If the update option is missing, install the latest APK manually.
 - **Sync** connects to a Windows host on the local network. Open Sync on the phone and select it on the computer to receive a pairing invitation. You can also use Find nearby computers, a manual address or a compatible external QR scanner. Compare the six digits on both devices before approving. Lock On pins the host certificate and protects pairing credentials using Android Keystore. Open Sync manually to merge or check incoming requests. Sending a copy omits the folder and match history. The copy still includes notes and tags. Mirroring can replace data on the receiving device. Use disposable profiles for testing.
 
 ## Backups and upgrades
 
-Read the [migration guide](../docs/RUST_MIGRATION.md). From **Settings → Backups & migration**, use a regular JSON backup for active decks or a private archive for history. Import once. Repeated imports add copies. **Save library with history** includes subsequent edits. **Save an original archive** retrieves the unchanged imported file. Private archives contain deleted data and are unencrypted. Keep an independent copy outside the app.
+Read the [backup and transfer guide](../docs/RUST_MIGRATION.md). From **Settings → Backups & migration**, use a regular JSON backup for active decks or a private archive for history. Import once. Repeated imports add copies. **Save library with history** includes subsequent edits. **Save an original archive** retrieves the unchanged imported file. Private archives contain deleted data and are unencrypted. Keep an independent copy outside the app.
 
 The [Rust core](core/src/lib.rs) shares Windows models, rules, list and backup formats, catalog parsing and practice logic. The [Android activity](src/MainActivity.java) uses a serial JNI queue and private atomic storage. Upgrading reads the earlier single deck or v1 library and leaves the old data in place. Import files and combined active deck backups are limited to 32 MiB. The local history file has a 64 MiB limit. Unknown cards or incompatible decks may open read-only.
 
@@ -39,7 +39,7 @@ The script verifies the APK signature and prints the output path. The first buil
 
 ### Full catalog and releases
 
-For the full offline build, supply `local/catalog.json` and the `local/artwork/` cache at the repository root, then omit `-Sample`. Use a fresh test profile when switching catalogs because decks reference specific card IDs. The additional catalog test expects the 1,300-card release catalog and runs with `cargo test --manifest-path android/core/Cargo.toml --locked -- --include-ignored`.
+For the full offline build, [prepare the offline files](../RELEASING.md#offline-files) in `local/catalog.json` and the `local/artwork/` cache at the repository root, then omit `-Sample`. Use a fresh test profile when switching catalogs because decks reference specific card IDs. The additional catalog test expects the 1,300-card release catalog and runs with `cargo test --manifest-path android/core/Cargo.toml --locked -- --include-ignored`.
 
 Official APKs use `app.lockon.rustlab` and the existing signing lineage. See the [release guide](../RELEASING.md) for release builds. Keep signing files and build outputs outside version control.
 
