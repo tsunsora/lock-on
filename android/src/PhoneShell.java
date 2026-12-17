@@ -239,8 +239,8 @@ final class PhoneShell {
             a.arrive(browser.content);
     }
     void changed(String op){
-        if(op.equals("deleteDeck")){show("DECKS",true);return;}
         if(page.equals("DECKS")&&library!=null)library.refresh();
+        else if(op.equals("deleteDeck")){show("DECKS",true);return;}
         if(editor()&&!op.equals("switch"))browser.refreshSection();
         if(page.equals("SETTINGS"))a.tools.refreshPanel();
     }
