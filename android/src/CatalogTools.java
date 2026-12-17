@@ -38,7 +38,7 @@ final class CatalogTools {
     private volatile JSONArray bundledRules;
     private volatile FilterChoices filterChoices;
     private volatile boolean caching;
-    private SettingsPanel settingsPanel,choicesPanel;
+    private SettingsPanel settingsPanel;
     private int restoreOffset=-1,restoreCategory;
     private View settingsPage;
     CatalogTools(MainActivity owner){a=owner;}
@@ -99,9 +99,8 @@ final class CatalogTools {
         else if(hex!=null)put(prefs,"settings.themeColor",hex);
         a.configure(prefs,null,()->{cachePalette();a.recreate();});
     }
-    private void chooseAccent(){
-        SettingsPanel choices=new SettingsPanel(a,"Accent color");
-        choices.choices();
+    private void chooseAccent(View anchor){
+        ChoiceMenu choices=new ChoiceMenu(a,anchor,"Accent color");
         String current=accentLabel();
         for(int i=0;i<ACCENT_NAMES.length;i++){
             boolean custom=i==ACCENT_NAMES.length-1,system=i==ACCENT.length;
@@ -113,21 +112,19 @@ final class CatalogTools {
                 else if(!selected)accent(system?null:hex);
             });
         }
-        showChoices(choices);
+        choices.show();
     }
     private void customAccent(){
-        LinearLayout body=a.box(true);
-        body.setPadding(a.dp(20),0,a.dp(20),a.dp(4));
         EditText field=new EditText(a);field.setSingleLine();field.setHint("#357FE3");
-        field.setTextColor(a.INK);field.setHintTextColor(a.SUB);field.setMinHeight(a.dp(48));
         field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         field.setText(a.pref("settings.themeColor",""));field.setSelectAllOnFocus(true);
-        body.addView(field,a.F,a.W);
-        AlertDialog dialog=a.alert("Custom accent").setView(body)
+        field.setContentDescription("Hex color");
+        MainActivity.InputPanel form=a.new InputPanel(field);
+        AlertDialog dialog=a.alert("Custom accent").setView(form)
             .setNegativeButton("Cancel",null).setPositiveButton("Apply",null).show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String hex=field.getText().toString().trim().replaceFirst("^#","");
-            if(!hex.matches("[a-fA-F0-9]{6}")){field.setError("Enter six hex digits");return;}
+            if(!hex.matches("[a-fA-F0-9]{6}")){form.invalid("Enter six hex digits");return;}
             dialog.dismiss();accent(hex.toUpperCase(Locale.ROOT));
         });
     }
@@ -142,7 +139,6 @@ final class CatalogTools {
         restoreOffset=state.getInt("settingsOffset",-1);
     }
     void closePanel(){
-        if(choicesPanel!=null)choicesPanel.dismiss();
         if(filterSheet!=null)filterSheet.dismiss();
     }
     void refreshPanel(){
@@ -173,18 +169,13 @@ final class CatalogTools {
     void choose(String title,String[] choices,Consumer<Integer> use){
         a.alert(title).setItems(choices,(d,i)->use.accept(i)).setNegativeButton("Cancel",null).show();
     }
-    private void chooseOption(String title,String[] labels,int selected,Consumer<Integer> use){
-        SettingsPanel choices=new SettingsPanel(a,title);
-        choices.choices();
+    private void chooseOption(View anchor,String title,String[] labels,int selected,Consumer<Integer> use){
+        ChoiceMenu choices=new ChoiceMenu(a,anchor,title);
         for(int i=0;i<labels.length;i++){
             int index=i;
             choices.choice(labels[i],i==selected,0,()->{if(index!=selected)use.accept(index);});
         }
-        showChoices(choices);
-    }
-    private void showChoices(SettingsPanel choices){
-        choicesPanel=choices;
-        choices.show(()->{if(choicesPanel==choices)choicesPanel=null;});
+        choices.show();
     }
     private void toggle(SettingsPanel panel,String label,String detail,String key,boolean fallback,boolean restart){
         panel.toggle(label,detail,()->a.enabled(key,fallback),()->change(key,""+!a.enabled(key,fallback),restart));
@@ -200,11 +191,11 @@ final class CatalogTools {
         for(int i=0;i<ACCENT.length;i++)if(ACCENT[i].equalsIgnoreCase(hex))return ACCENT_NAMES[i];
         return "#"+hex;
     }
-    private void chooseRules(){
+    private void chooseRules(View anchor){
         try{
             JSONArray rules=rules(a.syncCatalog());String[] labels=new String[rules.length()];
             for(int j=0;j<labels.length;j++)labels[j]=rules.getJSONObject(j).optString("name")+" · "+rules.getJSONObject(j).optInt("mainDeckSize",50)+" cards";
-            chooseOption("Rules",labels,ruleIndex(rules),j->change("ruleset",rules.optJSONObject(j).optString("id"),false));
+            chooseOption(anchor,"Rules",labels,ruleIndex(rules),j->change("ruleset",rules.optJSONObject(j).optString("id"),false));
         }catch(Exception e){a.notice(e.getMessage());}
     }
     private int ruleIndex(JSONArray rules){
@@ -238,8 +229,8 @@ final class CatalogTools {
             orderLabels[i]=display(names[0])+" · "+display(names[1])+" · "+display(names[2]);
         }
         java.util.function.IntSupplier order=()->index(PhoneShell.ORDERS,local().getString("editorBar",PhoneShell.ORDERS[0]));
-        panel.item("Bar order",()->orderLabels[order.getAsInt()],()->
-            chooseOption("Bar order",orderLabels,order.getAsInt(),i->{
+        panel.item("Bar order","list",()->orderLabels[order.getAsInt()],anchor->
+            chooseOption(anchor,"Bar order",orderLabels,order.getAsInt(),i->{
                 local().edit().putString("editorBar",PhoneShell.ORDERS[i]).apply();
                 a.navigationChanged();refreshPanel();
             }));
@@ -264,49 +255,49 @@ final class CatalogTools {
         SettingsPanel panel=new SettingsPanel(a,restoreCategory);
         settingsPanel=panel;
 
-        panel.group(0,"General","sliders");
+        panel.group(0,"General");
         java.util.function.IntSupplier start=()->index(START,a.pref("settings.start","DECKS"));
-        panel.item("Open on",()->START_LABELS[start.getAsInt()],()->
-            chooseOption("Open on",START_LABELS,start.getAsInt(),i->change("settings.start",START[i],false)));
-        panel.item("Sort cards by",()->SORT[defaultSort()],()->sortMenu(defaultSort(),i->change("settings.cardSort",SORT_ID[i],false)));
-        panel.action("Device name",()->SyncTools.name(a),"Rename",()->SyncTools.rename(a));
-        panel.action("Welcome tour",null,"Show again",a::showTour);
+        panel.item("Open on","navigation",()->START_LABELS[start.getAsInt()],anchor->
+            chooseOption(anchor,"Open on",START_LABELS,start.getAsInt(),i->change("settings.start",START[i],false)));
+        panel.item("Sort cards by","sort",()->SORT[defaultSort()],anchor->sortMenu(anchor,defaultSort(),i->change("settings.cardSort",SORT_ID[i],false)));
+        panel.action("Device name","phone",()->SyncTools.name(a),"Rename",()->SyncTools.rename(a));
+        panel.action("Welcome tour","play",null,"Show again",a::showTour);
 
-        panel.group(0,"Navigation bar","navigation");
+        panel.group(0,"Navigation bar");
         navToggle(panel,"Show Sync","Hiding Sync keeps your paired devices.","syncShown");
-        View sync=panel.action("Sync",null,"Open",()->a.showPage("SYNC"));
+        View sync=panel.action("Sync","sync",null,"Open",()->a.showPage("SYNC"));
         panel.visibleWhen(sync,()->!local().getBoolean("syncShown",true));
         navToggle(panel,"Labels","Show names under navigation icons.","navLabels");
 
-        panel.group(1,"Appearance","palette");
+        panel.group(1,"Appearance");
         panel.segments("Theme",new String[]{"System","Sky","Twilight"},()->index(THEMES,a.pref("settings.theme","DARK")),
             i->change("settings.theme",THEMES[i],true));
-        panel.item("Theme color",this::accentLabel,this::chooseAccent);
+        panel.item("Theme color","palette",this::accentLabel,this::chooseAccent);
         if(!"LIGHT".equals(a.pref("settings.theme","DARK")))
             toggle(panel,"Pure black","Use a black background in dark mode.","settings.pureBlack",false,true);
 
-        panel.group(1,"Display","phone");
+        panel.group(1,"Display");
         panel.segments("Interface size",new String[]{"Small","Default","Large","Larger"},()->index(SIZES,a.pref("settings.size","DEFAULT")),
             i->change("settings.size",SIZES[i],true));
         panel.segments("Animations",new String[]{"System","Reduced","Full"},()->index(MOTION,a.pref("settings.motion","SYSTEM")),
             i->change("settings.motion",MOTION[i],false));
         toggle(panel,"Card artwork",null,"showArtwork",true,false);
 
-        panel.group(2,"Deck editor","decks");
+        panel.group(2,"Deck editor");
         if(!a.phone.wide())editorSettings(panel);
         toggle(panel,"Open decks as card images","Use grid view for new deck tabs.","settings.deckAsCards",true,false);
         toggle(panel,"Deck colors only","Filter available cards when a deck reaches its color limit.","settings.autoDeckColors",true,false);
-        panel.item("Ruleset",this::ruleName,this::chooseRules);
+        panel.item("Ruleset","cards",this::ruleName,this::chooseRules);
 
-        panel.group(3,"App updates","download");
-        panel.action("Lock On",a.updates::summary,"Manage",()->a.updates.show(a));
-        panel.group(3,"Card database","database");
-        panel.action("Card list",()->a.syncCatalog()==null?"":a.syncCatalog().optJSONArray("cards").length()+" cards","Manage",this::database);
+        panel.group(3,"App updates");
+        panel.action("Lock On","download",a.updates::summary,"Manage",()->a.updates.show(a));
+        panel.group(3,"Card database");
+        panel.action("Card list","database",()->a.syncCatalog()==null?"":a.syncCatalog().optJSONArray("cards").length()+" cards","Manage",this::database);
         toggle(panel,"Weekly card list check","Check for a new list at startup.","settings.catalogChecks",false,false);
-        panel.group(3,"Backups","folder");
-        panel.action("Backups & migration",()->"Save or restore your decks and private archives.","Manage",a::backups);
-        panel.action("About Lock On",null,"Details",()->a.show("Lock On "+a.updates.version,"Rust for Android · Local storage\n\nData from gcg-api (gcgapi.com), ODbL 1.0. Card images and text © Bandai. Unaffiliated with Bandai."));
-        panel.group(3,"Reset Lock On","alert");
+        panel.group(3,"Backups");
+        panel.action("Backups & migration","folder",()->"Save or restore your decks and private archives.","Manage",a::backups);
+        panel.action("About Lock On","info",null,"Details",()->a.show("Lock On "+a.updates.version,"Rust for Android · Local storage\n\nData from gcg-api (gcgapi.com), ODbL 1.0. Card images and text © Bandai. Unaffiliated with Bandai."));
+        panel.group(3,"Reset Lock On");
         panel.destructiveAction("Delete all data",this::confirmDeleteData);
         settingsPage=panel.page(restoreOffset);
         restoreOffset=-1;
@@ -330,9 +321,10 @@ final class CatalogTools {
         field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         field.setSaveEnabled(false);
-        field.setMinHeight(a.dp(48));
-        field.setTextColor(a.INK);
-        body.addView(field,a.F,a.W);
+        a.styleInput(field,a.DANGER);
+        LinearLayout.LayoutParams input=new LinearLayout.LayoutParams(a.F,a.W);
+        input.topMargin=a.dp(10);
+        body.addView(field,input);
         AlertDialog dialog=a.alert("Delete all data?",a.DANGER).setView(scroll)
             .setNegativeButton("Cancel",null).setPositiveButton("Delete all data",null).create();
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -365,7 +357,7 @@ final class CatalogTools {
         });
     }
     private int defaultSort(){return index(SORT_ID,a.pref("settings.cardSort","NUMBER"));}
-    private void sortMenu(int selected,Consumer<Integer> use){
+    private void sortMenu(View anchor,int selected,Consumer<Integer> use){
         int[] order={0,6,1,2,4,5,3};
         String[] labels=new String[order.length];
         int at=0;
@@ -373,10 +365,10 @@ final class CatalogTools {
             labels[i]=SORT[order[i]];
             if(order[i]==selected)at=i;
         }
-        chooseOption("Sort cards by",labels,at,i->use.accept(order[i]));
+        chooseOption(anchor,"Sort cards by",labels,at,i->use.accept(order[i]));
     }
-    void chooseSort(){
-        sortMenu(current.optInt("sort",defaultSort()),i->{
+    void chooseSort(View anchor){
+        sortMenu(anchor,current.optInt("sort",defaultSort()),i->{
             JSONObject next=copyFilters();
             apply(put(next,"sort",i));
         });
@@ -793,18 +785,26 @@ final class CatalogTools {
     }
     void database(){
         JSONObject file=a.syncCatalog();
-        choose(file.optString("name")+" · v"+file.optString("version"),new String[]{
+        ChoiceMenu.actions(a,"Card database",file.optString("name")+" · v"+file.optString("version"),new String[]{
             "Import catalog file","Update from HTTPS link","Download gcg-api database",
-            "Restore bundled database","Export catalog",caching?"Stop artwork download":"Download offline artwork"},i->{
+            "Restore bundled database","Export catalog",caching?"Stop artwork download":"Download offline artwork"},
+            new String[]{"folder","wifi","database","undo","export",caching?"x":"download"},i->{
             switch(i){
                 case 0:a.pick(a.CATALOG_IMPORT);break;
                 case 1:
                     EditText input=new EditText(a);input.setHint("https://…");input.setText(local().getString("catalogUrl",""));input.setSingleLine();
-                    a.alert("Catalog URL").setView(input).setNegativeButton("Cancel",null)
-                        .setPositiveButton("Preview",(d,w)->{
-                            String url=input.getText().toString().trim();
-                            if(!url.startsWith("https://"))a.notice("Use an HTTPS URL");else download(url,false);
-                        }).show();break;
+                    input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
+                    input.setContentDescription("Catalog URL");
+                    MainActivity.InputPanel form=a.new InputPanel(input);
+                    AlertDialog urlDialog=a.alert("Catalog URL").setView(form).setNegativeButton("Cancel",null)
+                        .setPositiveButton("Preview",null).show();
+                    urlDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button->{
+                        String url=input.getText().toString().trim();
+                        if(!url.startsWith("https://")||android.text.TextUtils.isEmpty(android.net.Uri.parse(url).getHost())){
+                            form.invalid("Enter an HTTPS address");return;
+                        }
+                        urlDialog.dismiss();download(url,false);
+                    });break;
                 case 2:download("",false);break;
                 case 3:openFile(null,false);break;
                 case 4:a.pick(a.CATALOG_EXPORT);break;

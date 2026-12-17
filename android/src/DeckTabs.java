@@ -40,7 +40,6 @@ final class DeckTabs {
     private final LinearLayout chips;
     private final View marker;
     private boolean reveal;
-    private int arrival;
     String key="";
     private JSONArray ids=new JSONArray();
     private JSONArray names=new JSONArray();
@@ -141,16 +140,12 @@ final class DeckTabs {
     // Bind controls before the single destination page is rendered. Restore the
     // scroll position only after GridView has received the matching dataset.
     Runnable bind(Position p,boolean deck){
-        int fallback=a.inDeck==deck?0:deck?18:-18;
         a.inDeck=deck;a.phone.browser.bind(p);
         if(!android.text.TextUtils.equals(a.search.getText(),p.query))a.search.setText(p.query);
         a.search.setSelection(p.query.length());a.search.removeCallbacks(a.filter);
         a.tools.setFilters(p.filters);
         return ()->{
-            int dx=arrival!=0?arrival:fallback;
-            arrival=0;
             if(p.scroll!=null)a.list.onRestoreInstanceState(p.scroll);
-            if(dx!=0)a.arrive(a.list.getVisibility()==View.VISIBLE?a.list:a.empty,dx);
         };
     }
     void restore(boolean deck){
@@ -245,12 +240,7 @@ final class DeckTabs {
         Set<String> tabs=new LinkedHashSet<>(retained==null?open.keySet():retained);
         retained=null;
         tabs.retainAll(valid);
-        if(!previous.isEmpty()&&!previous.equals(key)){
-            List<String> before=new ArrayList<>(open.keySet());
-            int direction=open.containsKey(key)&&before.indexOf(key)<before.indexOf(previous)?-1:1;
-            a.arrive(a.title,direction*10);
-            arrival=direction*18;
-        }
+        if(a.phone.editor()&&!previous.isEmpty()&&!previous.equals(key))a.arrive(a.title);
         show(tabs);
     }
     void openActive(){

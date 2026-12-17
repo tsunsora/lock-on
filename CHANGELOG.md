@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.12.53 (2026-12-17)
+
+- Android keeps the same background under the bottom tabs and system navigation controls. Tabs highlight in place, and pressing a button leaves its text and icon still.
+- Switching screens uses a short fade with a subtle zoom. A second tap can interrupt the transition. Choose **Reduced** in **Settings → Theme → Animations** to skip the motion.
+- Settings groups related rows. Choice menus open beside the control and mark the current value. Backup and catalog actions have their own icons. Invalid names, colors and catalog links stay editable with an explanation beneath the field.
+
 ## 26.12.52 (2026-12-17)
 
 - Sort now uses up and down arrows on Windows and Android. The deck stack, card, list and grid icons are easier to tell apart at small sizes.

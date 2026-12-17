@@ -233,7 +233,7 @@ final class Practice {
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,0);
             if(i!=0)lp.setMarginStart(a.dp(4));
             strip.addView(stack,lp);
-            if(a.motion())a.arrive(stack,14);
+            if(a.motion())a.arrive(stack);
         }
         if(!placed)return;
         toggle.setOnClickListener(v->{

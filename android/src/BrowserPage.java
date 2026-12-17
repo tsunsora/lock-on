@@ -108,9 +108,10 @@ final class BrowserPage {
                 side=which;category="";
                 if(split==null)a.openDecks.selectSide(side);
                 filtersChanged();
-                if(deckPage()){update(true);a.arrive(a.list,side?10:-10);}
+                if(deckPage()){update(true);a.arrive(a.list);}
                 else{resultCount();a.adapter.notifyDataSetChanged();}
             });
+            SelectionMark.tab(a,targets[i]);
             targets[i].setContentDescription((wideEditor?"Add to ":"")+(which?"Side deck":"Main deck"));
             sideTarget.addView(targets[i],new LinearLayout.LayoutParams(0,dp(48),1));
         }
@@ -133,11 +134,11 @@ final class BrowserPage {
         categoryMenu=chip("All types",v->chooseCategory());
         categoryMenu.setCompoundDrawables(null,null,a.inlineIcon("chevd",a.SUB),null);
         categoryMenu.setCompoundDrawablePadding(dp(4));actions.addView(categoryMenu);
-        catalogSort=chip("",v->a.tools.chooseSort());catalogSort.setBackground(null);
+        catalogSort=chip("",v->a.tools.chooseSort(v));catalogSort.setBackground(null);
         catalogSort.setCompoundDrawables(a.inlineIcon("sort",a.MINT),null,null,null);
         catalogSort.setCompoundDrawablePadding(dp(6));catalogSort.setPadding(dp(12),0,dp(6),0);
         actions.addView(catalogSort);
-        deckSort=a.iconButton("sort","Sort cards",v->a.tools.chooseSort());actions.addView(deckSort,dp(48),dp(48));
+        deckSort=a.iconButton("sort","Sort cards",v->a.tools.chooseSort(v));actions.addView(deckSort,dp(48),dp(48));
         View divider=new View(a);divider.setBackgroundColor((a.SUB&0xffffff)|0x40000000);
         actions.addView(divider,dp(1),dp(20));
         view=a.iconButton("list","List view",v->toggleGrid());
@@ -283,9 +284,7 @@ final class BrowserPage {
         if(t.getTag()!=null&&t.isSelected()==selected)return;
         t.setTag(selected);t.setSelected(selected);
         int color=selected?a.MINT:a.SUB;
-        if(t==targets[0]||t==targets[1])
-            t.setBackground(selected?new InsetDrawable(a.pill(a.BLUE,10),dp(4)):null);
-        else{
+        if(t!=targets[0]&&t!=targets[1]){
             GradientDrawable surface=a.pill(selected?a.BLUE:a.PANEL,14);
             if(selected)surface.setStroke(Math.max(1,dp(1)),a.MINT);
             t.setBackground(surface);
@@ -380,7 +379,7 @@ final class BrowserPage {
         a.grid=!a.grid;
         if(!a.inDeck)a.getPreferences(0).edit().putBoolean("grid",a.grid).apply();
         columns();a.adapter.notifyDataSetChanged();a.list.setSelection(Math.max(first,0));
-        a.arrive(a.list,a.grid?-10:10);
+        a.arrive(a.list);
     }
     void bind(DeckTabs.Position p){
         side=p.side;category=p.category;a.grid=p.grid;columns();
@@ -583,7 +582,7 @@ final class BrowserPage {
             names.add(TYPES[i]+"s  ·  "+totals[i]);keys.add(KINDS[i]);
         }
         a.tools.choose(side?"Side deck":"Main deck",names.toArray(new String[0]),i->{
-            category=keys.get(i);update(true);a.arrive(a.list,8);
+            category=keys.get(i);update(true);a.arrive(a.list);
         });
     }
 }

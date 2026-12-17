@@ -30,7 +30,6 @@ final class CardInspect extends FrameLayout {
         Dialog dialog=new Dialog(a,android.R.style.Theme_Material_NoActionBar);
         Window window=dialog.getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        window.setWindowAnimations(0);
         window.setDimAmount(0);
         window.setStatusBarColor(Color.BLACK);
         window.setNavigationBarColor(Color.BLACK);
@@ -68,11 +67,15 @@ final class CardInspect extends FrameLayout {
             return insets.consumeSystemWindowInsets();
         });
         dialog.setContentView(stage);
-        dialog.show();
+        // Keep the full-screen background fixed while the card comes forward.
+        dialog.create();
+        a.trackPopup(dialog);
+        window.setWindowAnimations(0);
         window.setLayout(a.F,a.F);
+        dialog.show();
         if(a.motion()){
-            stage.setAlpha(0);stage.animate().alpha(1).setDuration(190).setInterpolator(a.ease);
-            cardView.face.setScaleX(.94f);cardView.face.setScaleY(.94f);
+            stage.setAlpha(0);stage.animate().alpha(1).setDuration(140).setInterpolator(a.ease);
+            cardView.face.setScaleX(.965f);cardView.face.setScaleY(.965f);
             cardView.face.animate().scaleX(1).scaleY(1).setDuration(190).setInterpolator(a.ease);
         }
     }

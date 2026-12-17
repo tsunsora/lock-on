@@ -114,7 +114,7 @@ final class ExchangeTools {
             order=prefs(a).getInt("order",0);
             tools=a.box(false);actions=a.box(false);pane=new FrameLayout(a);
             EditorPages.add(body,EditorPages.tabs(a,new String[]{"List","Image","QR code"},null,0,i->{
-                tab=i;show();a.arrive(pane,i==0?-10:10);
+                if(tab!=i){tab=i;show();}
             }),0);
             pane.setBackground(a.pill(a.PANEL,12));pane.setClipToOutline(true);
             EditorPages.add(body,tools,6);
@@ -158,7 +158,10 @@ final class ExchangeTools {
             status.setGravity(Gravity.CENTER);pane.addView(status,-1,-1);
             a.query("exchange",tab==0?"text":qr?"qr":"poster",order,reply->{
                 if(generation!=current)return;
-                if(tab==0)list(reply.optString("text"));
+                if(tab==0){
+                    list(reply.optString("text"));
+                    if(current>1)a.arrive(pane.getChildAt(0));
+                }
                 else render(a,reply,qr,()->generation==current,(image,preview)->{
                     pane.removeAllViews();
                     ImageView art=preview(a,preview,qr);
@@ -167,6 +170,7 @@ final class ExchangeTools {
                         ScrollView scroll=new ScrollView(a);
                         scroll.addView(art,-1,-2);pane.addView(scroll,-1,-1);
                     }
+                    if(current>1)a.arrive(pane.getChildAt(0));
                     art.setOnClickListener(v->fullSize(a,preview,qr));
                     if(qr&&!reply.optString("text").isEmpty())copyButton(reply.optString("text"));
                     button("Share",false,v->exportPng(a,image,true));

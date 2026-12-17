@@ -78,6 +78,10 @@ On the disposable fixture, confirm once and relaunch. Verify an empty library, d
 
 ## Android walkthroughs
 
+With gesture and three-button navigation, compare the background behind the system controls to the bottom dock. Check a clean launch, switch from Twilight to Sky and back without restarting, then sample the pixels on both sides of the system inset. Open and dismiss the keyboard. Alternate rapidly between Decks, Cards, Sync and Settings, then between Deck, Add cards and More. The latest destination should receive taps immediately. Confirm that the selection stays behind its own icon and text remains still on press. Repeat with Reduced motion.
+
+Check Settings at 320 dp with larger text and in landscape. Exercise choice menus near both edges, tap the current selection, cancel by tapping outside, and reopen after a change. Rotate with a popup open and check for a leaked window. Check the catalog, backup and update dialogs, and enter an invalid name, color or URL. The error should appear below the field and clear when the text changes.
+
 Build the [test app](../android/README.md#try-the-bundled-sample) and verify both themes, navigation, keyboard focus, card filters and the edit controls. Test multiple quick edits, close the app and reopen the deck. Check that restoring an older list preserves newer notes. Use separate test data for the full catalog.
 
 In **Settings**, change a switch and cancel a choice. Check that the panel stays open and the selected value and switch state agree with the saved settings. Search Cards, choose Editor as the launch screen and change the theme, accent and interface size. Return to Cards and check the search. A fresh launch should open Editor. Try a custom color, reset it to Default and repeat at 320 dp with Larger text. Check dialog transitions with Full and Reduced motion, then cancel backup, update and deletion prompts.

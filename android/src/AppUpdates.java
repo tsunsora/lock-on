@@ -250,19 +250,22 @@ final class AppUpdates {
             a=owner;
             ScrollView scroll=new ScrollView(a);
             LinearLayout box=a.box(true);
-            box.setPadding(a.dp(18),0,a.dp(18),a.dp(10));
+            box.setPadding(a.dp(24),0,a.dp(24),a.dp(10));
             scroll.addView(box);
             status=a.text("",15,a.INK,false);
-            status.setGravity(Gravity.CENTER);
+            status.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
             status.setPadding(0,0,0,a.dp(12));
             box.addView(status,a.F,a.W);
             bar=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);
+            bar.setProgressTintList(android.content.res.ColorStateList.valueOf(a.MINT));
             box.addView(bar,a.F,a.dp(16));
             action=a.button("",v->{if(ready())install();else download(false);});
             action.setBackground(a.pill(a.MINT,14));action.setTextColor(a.BG);
             box.addView(action,a.F,a.W);
             check=a.button("Check for updates",v->check());
-            box.addView(check,a.F,a.W);
+            check.setBackground(a.pill(a.BLUE,16));
+            LinearLayout.LayoutParams gap=new LinearLayout.LayoutParams(a.F,a.W);
+            gap.setMargins(0,a.dp(6),0,a.dp(8));box.addView(check,gap);
             daily=option(box,"Check daily",automatic());
             download=option(box,"Download on unmetered networks",prefs.getBoolean("download",false));
             daily.setOnCheckedChangeListener((v,on)->{
@@ -278,6 +281,7 @@ final class AppUpdates {
         CheckBox option(LinearLayout group,String name,boolean checked){
             CheckBox toggle=new CheckBox(a);
             toggle.setText(name);toggle.setTextColor(a.INK);toggle.setTextSize(15*a.fontScale);
+            toggle.setButtonTintList(android.content.res.ColorStateList.valueOf(a.MINT));
             toggle.setChecked(checked);toggle.setMinHeight(a.dp(48));
             group.addView(toggle,a.F,a.W);
             return toggle;

@@ -26,7 +26,11 @@ final class EditorPages {
         scroll.addView(pages.body,F,W);
         switch(section) {
             case "ANALYSIS":
-                a.query("analysis","",0,pages::analysis,error->add(pages.body,empty(a,"Analysis unavailable",error),0));
+                a.query("analysis","",0,data->{
+                    if(pages.body.isAttachedToWindow())pages.analysis(data);
+                },error->{
+                    if(pages.body.isAttachedToWindow())add(pages.body,empty(a,"Analysis unavailable",error),0);
+                });
                 break;
             case "MATCHES":
                 return pages.matches(scroll);
@@ -69,7 +73,7 @@ final class EditorPages {
         LinearLayout row=a.box(false);
         int p=a.dp(4);
         row.setPadding(p,p,p,p);
-        row.setBackground(a.pill(BLUE,12));
+        row.setBackground(a.pill(BG,14));
         for(int i=0;i<labels.length;i++) {
             final int which=i;
             TextView b=a.button(labels[i],v->{
@@ -79,7 +83,8 @@ final class EditorPages {
             });
             b.setSingleLine();
             b.setTextSize(14*a.fontScale);
-            b.setMinHeight(a.dp(44));
+            b.setMinHeight(a.dp(48));
+            SelectionMark.tab(a,b);
             b.setPadding(p,0,p,0);
             b.setCompoundDrawablePadding(a.dp(6));
             split(row,b,4);
@@ -91,9 +96,8 @@ final class EditorPages {
         for(int i=0;i<row.getChildCount();i++){
             TextView b=(TextView)row.getChildAt(i);
             boolean active=i==selected;
-            int ink=active?BG:INK;
+            int ink=active?MINT:SUB;
             b.setSelected(active);
-            b.setBackground(a.pill(active?MINT:Color.TRANSPARENT,9));
             b.setTextColor(ink);
             if(symbols!=null)b.setCompoundDrawablesRelative(a.inlineIcon(symbols[i],ink),null,null,null);
         }
@@ -135,7 +139,7 @@ final class EditorPages {
                     boolean show=extra.getVisibility()!=View.VISIBLE;
                     extra.setVisibility(show?View.VISIBLE:View.GONE);
                     summary.setCompoundDrawablesRelative(a.inlineIcon("alert",tint),null,a.inlineIcon(show?"chevu":"chevd",MINT),null);
-                    if(show)a.arrive(extra,8);
+                    if(show)a.arrive(extra);
                 });
             }
             add(body,check,0);
@@ -169,7 +173,7 @@ final class EditorPages {
                 list.setVisibility(show?View.VISIBLE:View.GONE);
                 v.setSelected(show);
                 v.setContentDescription(counts[2]+" links. "+(show?"Hide":"Show")+" details");
-                if(show)a.arrive(list,8);
+                if(show)a.arrive(list);
             });
         }
         JSONObject cost=data.optJSONObject("costs"),level=data.optJSONObject("levels");
@@ -516,7 +520,7 @@ final class EditorPages {
                 for(int k=0;k<changes.length();k++)add(details,a.text(changes.optString(k),14,INK,false),5);
                 add(details,a.primary(conflict?"Review this version":"Restore these cards",button->DeckTools.reviewVersion(a,data,item)),12);
                 add(cell,details,12);
-                a.arrive(details,8);
+                a.arrive(details);
             });
             return cell;
         });

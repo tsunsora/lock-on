@@ -82,15 +82,15 @@ final class SyncTools {
     }
     static void rename(MainActivity a) {
         EditText field=new EditText(a);
-        field.setText(name(a));field.setSingleLine();field.selectAll();
-        LinearLayout form=EditorPages.column(a);
-        form.setPadding(a.dp(20),0,a.dp(20),0);form.addView(field,-1,-2);
+        field.setText(name(a));field.setSelectAllOnFocus(true);
+        field.setContentDescription("Device name");
+        MainActivity.InputPanel form=a.new InputPanel(field);
         AlertDialog dialog=a.alert("Device name").setView(form)
             .setPositiveButton("Save",null).setNegativeButton("Cancel",null).show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String value=field.getText().toString().trim();
             if(value.isEmpty()||value.codePointCount(0,value.length())>60) {
-                field.setError("Enter a name of up to 60 characters.");return;
+                form.invalid("Enter a name of up to 60 characters.");return;
             }
             a.getPreferences(0).edit().putString("deviceName",value).apply();
             SyncTools owner=owners.get(a);
@@ -230,7 +230,7 @@ final class SyncTools {
         Screen() {
             int inset=Math.max(0,(a.phone.pageWidth()-a.dp(760))/2);
             root.setPadding(inset,0,inset,0);
-            LinearLayout header=SettingsPanel.header(a,"Sync",false);
+            LinearLayout header=SettingsPanel.header(a,"Sync");
             TextView help=a.iconButton("info","Troubleshoot",v->a.show("Troubleshoot",
                 "Some guest networks block connections between devices. Check the computer’s private network firewall settings. You can also enter its address from Devices."));
             help.setBackground(a.pill(a.PANEL,14));
@@ -251,7 +251,7 @@ final class SyncTools {
             sending=send;
             redraw();
             scroll.scrollTo(0,0);
-            a.arrive(scroll,sending?8:-8);
+            a.arrive(scroll);
         }
         @Override public void onViewAttachedToWindow(View v) {
             if(current!=null&&current!=this)stopDiscovery();

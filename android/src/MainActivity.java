@@ -70,8 +70,24 @@ public final class MainActivity extends Activity {
         String hex=getPreferences(0).getString("accentHex","");
         boolean system=getPreferences(0).getBoolean("systemColors",false);
         MINT=accentColor(hex,system);
-        getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
-        if(light)getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+    }
+    private void systemBars(){
+        Window window=getWindow();
+        // Install the decor first. Recreating it for a theme change can otherwise
+        // reapply Android's three-button contrast tint after our color choice.
+        View decor=window.getDecorView();
+        boolean edge=Build.VERSION.SDK_INT>=35;
+        if(edge)window.setDecorFitsSystemWindows(false);
+        window.setStatusBarColor(edge?Color.TRANSPARENT:BG);
+        window.setNavigationBarColor(edge?Color.TRANSPARENT:PANEL);
+        if(Build.VERSION.SDK_INT>=28)window.setNavigationBarDividerColor(Color.TRANSPARENT);
+        if(Build.VERSION.SDK_INT>=29)window.setNavigationBarContrastEnforced(false);
+        if(Build.VERSION.SDK_INT>=30){
+            int bars=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            window.getInsetsController().setSystemBarsAppearance(light?bars:0,bars);
+        }else if(light){
+            decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        }
     }
     int accentColor(String hex,boolean system){
         int result=light?0xff245aa0:0xffa3caff;
@@ -148,29 +164,33 @@ public final class MainActivity extends Activity {
         interactive(close,24);
         return close;
     }
-    // Touch feedback transforms the drawing, never the layout or its touch targets.
+    // Press, hover and focus stay within the control. Scaling whole rows used to
+    // move their text and fight the page animation during fast navigation.
     void interactive(View view,int radius){
-        StateListDrawable wash=new StateListDrawable();
-        wash.addState(new int[]{android.R.attr.state_pressed},pill((INK&0xffffff)|0x15000000,radius));
+        StateListDrawable wash=new StateListDrawable(){
+            @Override protected boolean onStateChange(int[] states){
+                boolean animate=motion();
+                setEnterFadeDuration(animate?65:0);
+                setExitFadeDuration(animate?105:0);
+                return super.onStateChange(states);
+            }
+        };
+        wash.addState(new int[]{-android.R.attr.state_enabled},pill(Color.TRANSPARENT,radius));
         GradientDrawable focus=pill(Color.TRANSPARENT,radius);focus.setStroke(dp(2),MINT);
         wash.addState(new int[]{android.R.attr.state_focused},focus);
-        wash.addState(new int[]{android.R.attr.state_hovered},pill((INK&0xffffff)|0x0a000000,radius));
+        wash.addState(new int[]{android.R.attr.state_pressed},pill((INK&0xffffff)|0x16000000,radius));
+        wash.addState(new int[]{android.R.attr.state_hovered},pill((INK&0xffffff)|0x0c000000,radius));
         wash.addState(new int[0],pill(Color.TRANSPARENT,radius));
         view.setForeground(wash);
     }
-    void press(View v,boolean pressed){
-        boolean animate=motion()&&v.isAttachedToWindow();
-        float end=pressed&&animate ? .97f : 1;
-        if(!animate){
-            v.setScaleX(end);v.setScaleY(end);return;
-        }
-        v.animate().scaleX(end).scaleY(end).setDuration(pressed?65:90).setInterpolator(ease);
-    }
-    void arrive(View v,int dx){
-        if(!motion())return;
+    void arrive(View v){
         v.animate().cancel();
-        v.setTranslationX(dp(dx));v.setAlpha(.45f);
-        v.animate().translationX(0).alpha(1).setDuration(140).setInterpolator(ease);
+        v.setTranslationX(0);v.setTranslationY(0);
+        v.setScaleX(1);v.setScaleY(1);v.setAlpha(1);
+        if(!motion())return;
+        // Local changes share the shell's easing, without a second sideways slide.
+        v.setAlpha(.62f);v.setScaleX(.987f);v.setScaleY(.987f);
+        v.animate().setStartDelay(0).alpha(1).scaleX(1).scaleY(1).setDuration(165).setInterpolator(ease);
     }
     void roll(TextView v,int direction){
         if(!motion())return;
@@ -187,11 +207,6 @@ public final class MainActivity extends Activity {
             if(symbol==null){super.onDraw(canvas);return;}
             int size=symbol.getIntrinsicWidth(),l=(getWidth()-size)/2,t=(getHeight()-size)/2;
             symbol.setBounds(l,t,l+size,t+size);symbol.draw(canvas);
-        }
-        @Override public void setPressed(boolean down){
-            boolean changed=isPressed()!=down;
-            super.setPressed(down);
-            if(changed)press(this,down);
         }
     }
     TextView count, label, empty;
@@ -233,28 +248,91 @@ public final class MainActivity extends Activity {
         if(bold)t.setTypeface(Typeface.DEFAULT_BOLD);
         return t;
     }
+    // A configuration change can replace the activity while a dialog is open.
+    // Keep existing dismiss listeners and avoid retaining closed dialogs.
+    private final java.util.Set<Dialog> popups=java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+    void trackPopup(Dialog dialog){popups.add(dialog);}
+    void preparePopup(Dialog dialog){
+        trackPopup(dialog);
+        dialog.getWindow().setWindowAnimations(motion()?getResources().getIdentifier("LockOnPopupMotion","style",getPackageName()):0);
+    }
+    void styleInput(EditText field,int accent){
+        field.setSingleLine();field.setTextSize(16*fontScale);
+        field.setMinHeight(dp(54));field.setPadding(dp(16),dp(12),dp(16),dp(12));
+        field.setTextColor(INK);field.setHintTextColor(SUB);
+        field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        GradientDrawable line=pill(BG,14);
+        line.setStroke(dp(1),accent);field.setBackground(line);
+    }
+    final class InputPanel extends LinearLayout {
+        final EditText field;
+        final TextView error;
+        InputPanel(EditText input){
+            super(MainActivity.this);
+            setOrientation(VERTICAL);setPadding(dp(22),dp(2),dp(22),dp(8));
+            field=input;styleInput(field,MINT);
+            field.setHighlightColor((MINT&0xffffff)|0x55000000);
+            addView(field,F,W);
+            error=text("",14,DANGER,false);
+            error.setPadding(dp(6),dp(8),dp(6),0);
+            error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            error.setVisibility(GONE);
+            addView(error,F,W);
+            field.addTextChangedListener(new TextWatcher(){
+                public void beforeTextChanged(CharSequence value,int start,int count,int after){}
+                public void onTextChanged(CharSequence value,int start,int before,int count){}
+                public void afterTextChanged(Editable value){
+                    if(error.getVisibility()==VISIBLE){
+                        error.setVisibility(GONE);outline(MINT);
+                    }
+                }
+            });
+        }
+        private void outline(int color){
+            ((GradientDrawable)field.getBackground()).setStroke(dp(1),color);
+        }
+        void invalid(String message){
+            outline(DANGER);error.setText(message);error.setVisibility(VISIBLE);
+            field.requestFocus();
+        }
+    }
     // Leave native dialog actions and list semantics intact, including keyboard handling.
     AlertDialog.Builder alert(String title){return alert(title,MINT);}
     AlertDialog.Builder alert(String title,int positiveColor){
-        TextView heading=text(title,19,INK,true);
-        heading.setGravity(Gravity.CENTER);
+        TextView heading=heading(title,22);
+        heading.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
         heading.setMinHeight(dp(56));
         heading.setMaxLines(3);
         heading.setEllipsize(TextUtils.TruncateAt.END);
-        heading.setPadding(dp(18),dp(14),dp(18),dp(10));
+        heading.setPadding(dp(24),dp(22),dp(24),dp(16));
         if(Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
         return new AlertDialog.Builder(this){
             @Override public AlertDialog create(){
                 AlertDialog dialog=super.create();
                 Window window=dialog.getWindow();
-                window.setBackgroundDrawable(new android.graphics.drawable.InsetDrawable(pill(PANEL,22),dp(12)));
-                // The dialog theme otherwise restores its default animation at creation.
-                if(!motion()){dialog.create();window.setWindowAnimations(0);}
+                window.setBackgroundDrawable(new android.graphics.drawable.InsetDrawable(pill(PANEL,28),dp(12)));
+                window.setDimAmount(.44f);
+                dialog.create();
+                preparePopup(dialog);
                 dialog.setOnShowListener(ignored->{
+                    TextView body=dialog.findViewById(android.R.id.message);
+                    if(body!=null){body.setTextColor(SUB);body.setTextSize(15*fontScale);body.setLineSpacing(0,1.12f);}
+                    ListView choices=dialog.getListView();
+                    if(choices!=null){
+                        choices.setDivider(null);
+                        choices.setPadding(dp(8),0,dp(8),dp(4));
+                        choices.setSelector(pill(BLUE,14));
+                    }
                     for(int which:new int[]{AlertDialog.BUTTON_POSITIVE,AlertDialog.BUTTON_NEGATIVE,AlertDialog.BUTTON_NEUTRAL}){
                         Button b=dialog.getButton(which);
                         if(b!=null){
-                            b.setAllCaps(false);
+                            if(b.getParent() instanceof LinearLayout)
+                                ((LinearLayout)b.getParent()).setPadding(dp(12),dp(4),dp(14),dp(12));
+                            b.setAllCaps(false);b.setMinHeight(dp(48));
+                            b.setTextSize(14*fontScale);b.setPadding(dp(16),0,dp(16),0);
+                            b.setBackground(which==AlertDialog.BUTTON_POSITIVE?
+                                pill(positiveColor==DANGER?(DANGER&0xffffff)|0x22000000:BLUE,24):null);
+                            interactive(b,24);
                             b.setTextColor(which==AlertDialog.BUTTON_POSITIVE?positiveColor:MINT);
                             b.setGravity(Gravity.CENTER);
                         }
@@ -290,21 +368,11 @@ public final class MainActivity extends Activity {
     // a second logo over the first rendered screen. Keep the new APIs out of older builds.
     @android.annotation.TargetApi(31)
     private static final class Launch {
-        static void install(MainActivity owner,View content,View navigation){
+        static void install(MainActivity owner){
             owner.getSplashScreen().setOnExitAnimationListener(splash->{
-                boolean move=owner.motion()&&!owner.getPreferences(0).getBoolean("reduced",false);
-                View icon=splash.getIconView();
-                if(move){
-                    if(icon!=null)icon.animate().scaleX(.4f).scaleY(.4f).rotation(90).alpha(0)
-                        .setDuration(230).setInterpolator(owner.ease);
-                    content.setTranslationY(owner.dp(14));
-                    content.animate().translationY(0).setDuration(330).setInterpolator(owner.ease);
-                    navigation.setTranslationY(owner.dp(18));
-                    navigation.animate().translationY(0).setDuration(290).setStartDelay(140).setInterpolator(owner.ease);
-                }
                 splash.setClickable(false);
-                splash.animate().alpha(0).setStartDelay(move?90:0).setDuration(move?190:0)
-                    .setInterpolator(owner.ease).withEndAction(splash::remove);
+                if(!owner.motion()||owner.getPreferences(0).getBoolean("reduced",false)){splash.remove();return;}
+                splash.animate().alpha(0).setDuration(180).setInterpolator(owner.ease).withEndAction(splash::remove);
             });
         }
     }
@@ -313,6 +381,7 @@ public final class MainActivity extends Activity {
         headings=Typeface.createFromAsset(getAssets(),"quicksand-bold.ttf");
         super.onCreate(state);
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));
+        systemBars();
         updates=AppUpdates.get(this);
         grid=getPreferences(0).getBoolean("grid",true);
         fontScale=getPreferences(0).getFloat("scale",1f);
@@ -324,7 +393,7 @@ public final class MainActivity extends Activity {
         phone=new PhoneShell(this,state);
         openDecks.retain((DeckTabs.Saved)getLastNonConfigurationInstance());
         setContentView(phone.root);
-        if(state==null&&Build.VERSION.SDK_INT>=31)Launch.install(this,phone.root,phone.dock);
+        if(state==null&&Build.VERSION.SDK_INT>=31)Launch.install(this);
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,this::onBackPressed);
         send("init","",0);
     }
@@ -378,7 +447,8 @@ public final class MainActivity extends Activity {
     }
     void backups(){
         String[] items={"Import deck backup","Back up all decks","Import private archive","Save library with history","Save an original archive","Current deck details"};
-        alert("Backups & migration").setItems(items,(dialog,i)->{
+        ChoiceMenu.actions(this,"Backups & migration",null,items,
+            new String[]{"download","export","folder","versions","copy","info"},i->{
             switch(i){
                 case 0:pick(IMPORT);break;
                 case 1:pick(EXPORT);break;
@@ -389,7 +459,7 @@ public final class MainActivity extends Activity {
                 case 4:originals();break;
                 default:deckDetails();
             }
-        }).setNegativeButton("Close",null).show();
+        });
     }
     // Keep the page under Settings across palette, text size and orientation changes.
     // Queries and filters stay in memory instead of inflating Android’s saved-state bundle.
@@ -417,10 +487,10 @@ public final class MainActivity extends Activity {
         String[] files=getFilesDir().list((dir,name)->name.startsWith("Private-")&&name.endsWith(".json"));
         if(files==null||files.length==0){show("No archives","Import a private archive first.");return;}
         java.util.Arrays.sort(files,java.util.Collections.reverseOrder());
-        alert("Save a private original").setItems(files,(d,i)->{
+        ChoiceMenu.actions(this,"Save a private original",null,files,null,i->{
             selectedArchive=files[i];
             pick(ORIGINAL);
-        }).setNegativeButton("Cancel",null).show();
+        });
     }
     void retain(String text)throws IOException{
         String time=new java.text.SimpleDateFormat("yyyy-MM-dd-HHmmss",java.util.Locale.ROOT).format(new java.util.Date());
@@ -1011,11 +1081,6 @@ public final class MainActivity extends Activity {
                 info.addView(control,lp);
             }
         }
-        @Override public void setPressed(boolean down){
-            boolean changed=isPressed()!=down;
-            super.setPressed(down);
-            if(changed)press(this,down);
-        }
         void feedback(int delta){
             if(qty==null||!phone.editor())return;
             GradientDrawable rim=pill(Color.TRANSPARENT,17);
@@ -1099,7 +1164,8 @@ public final class MainActivity extends Activity {
     protected void onStop(){SyncTools.background(this);super.onStop();}
     protected void onDestroy(){
         if(tour!=null)tour.close();
-        tools.closePanel();updates.detach(this);search.removeCallbacks(filter);
+        phone.detach();tools.closePanel();updates.detach(this);search.removeCallbacks(filter);
+        for(Dialog dialog:popups)if(dialog.isShowing())dialog.dismiss();
         SyncTools.close(this);images.shutdownNow();super.onDestroy();
     }
 }

@@ -1,6 +1,5 @@
 package app.lockon.rustlab;
 
-import android.app.Dialog;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -17,11 +16,11 @@ import java.util.function.Supplier;
 final class SettingsPanel {
     private final MainActivity a;
     private final LinearLayout root,sections;
-    private final Dialog dialog;
     private final ScrollView scroll;
     private final int width;
     private final ArrayList<Runnable> bindings=new ArrayList<>();
     private final ArrayList<View> groups=new ArrayList<>();
+    private final ArrayList<LinearLayout> clusters=new ArrayList<>();
     private LinearLayout group;
     private int category;
     private static final String[] TABS={"General","Theme","Editor","Data"};
@@ -29,10 +28,10 @@ final class SettingsPanel {
     private static final String[] ICONS={"sliders","palette","decks","database"};
 
     // Sync and Settings share the same title and tab positions when switching pages.
-    static LinearLayout header(MainActivity a,String title,boolean modal){
+    static LinearLayout header(MainActivity a,String title){
         LinearLayout header=a.box(false);
-        header.setPaddingRelative(a.dp(modal?20:16),a.dp(modal?8:12),a.dp(modal?8:16),a.dp(modal?4:12));
-        TextView heading=a.heading(title,modal?20:26);
+        header.setPaddingRelative(a.dp(16),a.dp(12),a.dp(16),a.dp(12));
+        TextView heading=a.heading(title,26);
         heading.setMinHeight(a.dp(48));
         if(Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
         header.addView(heading,a.flex());
@@ -40,17 +39,13 @@ final class SettingsPanel {
     }
 
     SettingsPanel(MainActivity owner,int section){
-        this(owner,null);
-        category=Math.max(0,Math.min(section,TABS.length-1));
-    }
-
-    SettingsPanel(MainActivity owner,String title){
         a=owner;
-        int device=title==null?a.phone.pageWidth():a.getResources().getDisplayMetrics().widthPixels;
-        boolean wide=title==null&&device>=a.dp(840);
-        width=Math.min(a.dp(title==null?760:560),device-a.dp(title==null?(wide?218:0):24));
+        category=Math.max(0,Math.min(section,TABS.length-1));
+        int device=a.phone.pageWidth();
+        boolean wide=device>=a.dp(840);
+        width=Math.min(a.dp(760),device-a.dp(wide?218:0));
         root=a.box(true);root.setGravity(Gravity.TOP);
-        LinearLayout header=header(a,title==null?"Settings":title,title!=null);
+        LinearLayout header=header(a,"Settings");
         root.addView(header,a.F,a.W);
         // Insets and the navigation rail reduce the space available to the
         // settings column. Bound it by the measured pane even on wide phones.
@@ -65,20 +60,9 @@ final class SettingsPanel {
         scroll.setScrollBarSize(a.dp(3));
         scroll.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_OVERLAY);
         sections=a.box(true);
-        int p=a.dp(title==null?16:12);
-        sections.setPadding(p,a.dp(title==null?16:4),p,a.dp(title==null?24:12));
+        int p=a.dp(16);
+        sections.setPadding(p,p,p,a.dp(24));
         scroll.addView(sections,new FrameLayout.LayoutParams(a.F,a.W,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
-        if(title!=null){
-            dialog=new Dialog(a);
-            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-            header.addView(a.closeButton(dialog,false),a.dp(48),a.dp(48));
-            root.addView(scroll,a.F,a.W);
-            dialog.setContentView(root);
-            int side=a.dp(12);
-            dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.InsetDrawable(a.pill(a.PANEL,22),side,0,side,0));
-            return;
-        }
-        dialog=null;
         LinearLayout body=a.box(false);
         body.setGravity(Gravity.TOP);
         root.addView(body,new LinearLayout.LayoutParams(a.F,0,1));
@@ -90,6 +74,7 @@ final class SettingsPanel {
             for(int i=0;i<FULL.length;i++){
                 int id=i;
                 TextView tab=a.button(FULL[i],v->select(id));
+                SelectionMark.tab(a,tab);
                 tab.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
                 tab.setCompoundDrawablePadding(a.dp(10));
                 bindings.add(()->{
@@ -97,7 +82,6 @@ final class SettingsPanel {
                     int ink=chosen?a.MINT:a.INK;
                     tab.setSelected(chosen);tab.setTextColor(ink);
                     tab.setCompoundDrawablesRelative(a.inlineIcon(ICONS[id],ink),null,null,null);
-                    tab.setBackground(chosen?a.pill(a.BLUE,10):null);
                 });
                 rail.addView(tab,a.F,a.W);
             }
@@ -118,7 +102,7 @@ final class SettingsPanel {
         category=section;
         refresh();
         scroll.scrollTo(0,0);
-        if(old!=section)a.arrive(sections,old<section?8:-8);
+        if(old!=section)a.arrive(scroll);
     }
     View page(int offset){
         refresh();
@@ -128,32 +112,48 @@ final class SettingsPanel {
     int category(){return category;}
     int offset(){return scroll.getScrollY();}
 
-    void group(int section,String title,String icon){
+    void group(int section,String title){
         LinearLayout block=a.box(true);
         block.setTag(section);groups.add(block);
         sections.addView(block,a.F,a.W);
         // The selected category already identifies the first group.
         if(!title.equals(FULL[section])){
-            TextView heading=a.heading(title,16);
-            heading.setCompoundDrawablesRelative(a.inlineIcon(icon,a.MINT),null,null,null);
-            heading.setCompoundDrawablePadding(a.dp(8));
+            TextView heading=a.heading(title,15);heading.setTextColor(a.MINT);
             heading.setPadding(0,0,0,a.dp(8));
             if(Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
             block.addView(heading,a.F,a.W);
         }
         group=a.box(true);
-        group.setBackground(a.pill(a.PANEL,14));
-        group.setClipToOutline(true);
-        GradientDrawable divider=a.pill((a.SUB&0xffffff)|0x38000000,0);
-        divider.setSize(1,1);
+        // Thin gaps follow the page background. Visible rows determine corners,
+        // including when the Sync shortcut appears or disappears.
+        GradientDrawable divider=a.pill(android.graphics.Color.TRANSPARENT,0);
+        divider.setSize(1,a.dp(3));
         group.setDividerDrawable(divider);
         group.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
-        group.setDividerPadding(a.dp(16));
+        clusters.add(group);
         block.addView(group,a.F,a.W);
     }
-    void choices(){
-        group=a.box(true);
-        sections.addView(group,a.F,a.W);
+    static GradientDrawable surface(MainActivity a,int color,boolean first,boolean last){
+        float top=a.dp(first?20:5),bottom=a.dp(last?20:5);
+        GradientDrawable shape=a.pill(color,0);
+        shape.setCornerRadii(new float[]{top,top,top,top,bottom,bottom,bottom,bottom});
+        return shape;
+    }
+    private void shape(LinearLayout cluster){
+        int first=-1,last=-1;
+        for(int i=0;i<cluster.getChildCount();i++)if(cluster.getChildAt(i).getVisibility()!=View.GONE){
+            if(first<0)first=i;
+            last=i;
+        }
+        for(int i=first;i>=0&&i<=last;i++){
+            View item=cluster.getChildAt(i);
+            if(item.getVisibility()==View.GONE)continue;
+            int corners=(first==i?1:0)|(last==i?2:0);
+            if(Integer.valueOf(corners).equals(item.getTag()))continue;
+            item.setTag(corners);
+            item.setBackground(surface(a,a.PANEL,first==i,last==i));
+            item.setClipToOutline(true);
+        }
     }
     private void add(View child){group.addView(child,a.F,a.W);}
     private TextView label(String text){
@@ -170,7 +170,7 @@ final class SettingsPanel {
         inset(row);
         row.addView(caption,a.flex());
         row.setFocusable(true);
-        row.setOnClickListener(v->{if(a.ready)action.run();});
+        if(action!=null)row.setOnClickListener(v->{if(a.ready)action.run();});
         row.setContentDescription(label);
         a.interactive(row,10);
         add(row);
@@ -193,45 +193,34 @@ final class SettingsPanel {
             String value=detail.get();
             if(!value.contentEquals(sub.getText())){
                 sub.setText(value);
-                if(dialog==null&&sub.isShown()&&sub.isLaidOut())a.roll(sub,1);
+                if(sub.isShown()&&sub.isLaidOut())a.arrive(sub);
             }
             sub.setVisibility(value.isEmpty()?View.GONE:View.VISIBLE);
             row.setContentDescription(value.isEmpty()?label:label+", "+value);
         });
     }
 
-    void item(String label,Supplier<String> value,Runnable action){
-        TextView name=label(label);
-        TextView choice=a.text("",14,a.MINT,false);
-        choice.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
-        // Short choices sit by their arrow. Long ruleset names use the entire next line.
-        LinearLayout caption=new LinearLayout(a){
-            @Override protected void onMeasure(int w,int h){
-                float needed=name.getPaint().measureText(label)+a.dp(12)
-                    +choice.getPaint().measureText(choice.getText(),0,choice.length());
-                boolean stack=needed>MeasureSpec.getSize(w);
-                if(stack!=(getOrientation()==VERTICAL)){
-                    setOrientation(stack?VERTICAL:HORIZONTAL);
-                    choice.setGravity((stack?Gravity.START:Gravity.END)|Gravity.CENTER_VERTICAL);
-                    choice.setPadding(0,stack?a.dp(4):0,0,0);
-                }
-                super.onMeasure(w,h);
-            }
-        };
-        caption.setGravity(Gravity.CENTER_VERTICAL);
-        caption.addView(name,a.W,a.W);
-        caption.addView(choice,a.F,a.W);
-        LinearLayout row=row(label,caption,action);
-        bindDetail(row,label,choice,value);
+    private void leading(LinearLayout row,String icon){
+        ImageView glyph=new ImageView(a);
+        glyph.setImageDrawable(a.icon(icon,a.MINT));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.dp(22),a.dp(22));
+        lp.setMarginEnd(a.dp(14));
+        row.addView(glyph,0,lp);
+    }
+    void item(String label,String icon,Supplier<String> value,Consumer<View> open){
+        LinearLayout row=description(label,value,null);
+        row.setOnClickListener(v->{if(a.ready)open.accept(v);});
+        leading(row,icon);
         ImageView arrow=new ImageView(a);
-        arrow.setImageDrawable(a.inlineIcon("chevd",a.MINT));
+        arrow.setImageDrawable(a.inlineIcon("chevd",a.SUB));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.dp(20),a.dp(20));
         lp.setMarginStart(a.dp(8));
         row.addView(arrow,lp);
     }
 
-    View action(String label,Supplier<String> detail,String button,Runnable clicked){
+    View action(String label,String icon,Supplier<String> detail,String button,Runnable clicked){
         LinearLayout row=description(label,detail,clicked);
+        leading(row,icon);
         TextView value=a.text(button,14,a.MINT,false);
         value.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         value.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
@@ -292,10 +281,9 @@ final class SettingsPanel {
         add(holder);
     }
 
-    /** The indicator moves independently of the labels, even on rapid reversal. */
+    /** A stationary selection for each cell, including wrapped rows. */
     static final class Segments extends FrameLayout {
         final MainActivity a;
-        final View thumb;
         final TextView[] cells;
         final IntSupplier index;
         final boolean tabs;
@@ -311,9 +299,6 @@ final class SettingsPanel {
             setBackground(a.pill(tabs?a.PANEL:a.BG,14));
             int p=a.dp(4);
             setPadding(p,p,p,p);
-            thumb=new View(a);
-            thumb.setBackground(a.pill(tabs?a.BLUE:a.MINT,10));
-            addView(thumb);
             cells=new TextView[labels.length];
             for(int i=0;i<labels.length;i++){
                 int choice=i;
@@ -327,21 +312,19 @@ final class SettingsPanel {
                     if(!a.ready)return;
                     if(choice!=active)pick.accept(choice);
                 });
-                a.interactive(cell,10);
+                SelectionMark.tab(a,cell);
                 addView(cell);
             }
         }
         void refresh(){
             int next=index.getAsInt();
             if(next==active)return;
-            boolean animate=active>=0&&isShown()&&isLaidOut()&&a.motion();
             active=next;
             for(int i=0;i<cells.length;i++){
                 TextView cell=cells[i];
                 cell.setSelected(active==i);
-                cell.setTextColor(i==active?(tabs?a.MINT:a.BG):(tabs?a.SUB:a.INK));
+                cell.setTextColor(i==active?a.MINT:(tabs?a.SUB:a.INK));
             }
-            position(animate);
         }
         // Measure the actual labels at the current font scale. On a narrow screen
         // reflow whole choices into a grid before a word can break across lines.
@@ -357,25 +340,16 @@ final class SettingsPanel {
                 cell.measure(exact,MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED));
                 cellHeight=Math.max(cellHeight,cell.getMeasuredHeight());
             }
-            thumb.measure(exact,MeasureSpec.makeMeasureSpec(cellHeight,MeasureSpec.EXACTLY));
             int height=cellHeight*(cells.length/columns)+getPaddingTop()+getPaddingBottom();
             setMeasuredDimension(width,resolveSize(height,h));
         }
         @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
-            thumb.layout(0,0,cellWidth,cellHeight);
             int left=(r-l-columns*cellWidth)/2;
             for(int i=0;i<cells.length;i++){
                 int col=getLayoutDirection()==LAYOUT_DIRECTION_RTL?columns-1-i%columns:i%columns;
                 int x=left+cellWidth*col, y=getPaddingTop()+cellHeight*(i/columns);
                 cells[i].layout(x,y,x+cellWidth,y+cellHeight);
             }
-            if(changed)position(false);
-        }
-        private void position(boolean animate){
-            if(active<0||cells[active].getWidth()==0)return;
-            int x=cells[active].getLeft(),y=cells[active].getTop();
-            if(animate)thumb.animate().translationX(x).translationY(y).setDuration(140).setInterpolator(a.ease);
-            else {thumb.animate().cancel();thumb.setTranslationX(x);thumb.setTranslationY(y);}
         }
     }
 
@@ -418,23 +392,6 @@ final class SettingsPanel {
         add(holder);
     }
 
-    void choice(String label,boolean selected,int swatch,Runnable action){
-        LinearLayout row=row(label,label(label),()->{dialog.dismiss();action.run();});
-        row.setSelected(selected);
-        if(swatch!=0){
-            View sample=new View(a);
-            sample.setBackground(a.pill(swatch,12));
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.dp(22),a.dp(22));
-            lp.setMarginEnd(a.dp(12));
-            row.addView(sample,0,lp);
-        }
-        if(selected){
-            row.setBackground(a.pill(a.BLUE,12));
-            ImageView check=new ImageView(a);
-            check.setImageDrawable(a.icon("check",a.MINT));
-            row.addView(check,a.dp(20),a.dp(20));
-        }
-    }
     void destructiveAction(String label,Runnable action){
         TextView button=a.button(label,v->{if(a.ready)action.run();});
         button.setTextColor(a.DANGER);
@@ -444,11 +401,11 @@ final class SettingsPanel {
         button.setMinHeight(a.dp(54));
         inset(button);
         button.setBackground(a.pill((a.DANGER&0xffffff)|0x16000000,16));
-        add(button);
+        group.addView(button,a.F,a.W);
+        clusters.remove(group);
     }
 
     void refresh(){
-        if(dialog!=null)dialog.getWindow().setWindowAnimations(a.motion()?android.R.style.Animation_Dialog:0);
         boolean first=true;
         for(View tile:groups){
             boolean visible=(Integer)tile.getTag()==category;
@@ -461,12 +418,6 @@ final class SettingsPanel {
             }
         }
         for(Runnable binding:bindings)binding.run();
-    }
-    void dismiss(){if(dialog!=null)dialog.dismiss();}
-    void show(Runnable onDismiss){
-        refresh();
-        dialog.setOnDismissListener(d->onDismiss.run());
-        dialog.show();
-        dialog.getWindow().setLayout(width==a.dp(560)?a.dp(584):a.F,a.W);
+        for(LinearLayout cluster:clusters)shape(cluster);
     }
 }

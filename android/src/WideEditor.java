@@ -77,6 +77,7 @@ final class WideEditor {
         tabs=a.box(false);tabs.setPadding(a.dp(8),0,a.dp(8),0);
         for(int i=0;i<sections.length;i++){
             String id=sections[i];TextView button=a.iconButton(icons[i],titles[i],v->a.openSection(id));
+            SelectionMark.tab(a,button);
             button.setTooltipText(titles[i]);tabs.addView(button,new LinearLayout.LayoutParams(0,a.dp(48),1));
         }
         right.addView(tabs,F,W);
@@ -87,6 +88,7 @@ final class WideEditor {
         for(int i=0;i<2;i++){
             boolean choice=i==1;
             targets[i]=a.button("",v->{side=choice;showCards();list.setSelection(0);});
+            SelectionMark.tab(a,targets[i]);
             row.addView(targets[i],new LinearLayout.LayoutParams(0,a.dp(48),1));
         }
         style=a.iconButton("list","Deck list view",v->{
@@ -134,12 +136,13 @@ final class WideEditor {
         }
     }
     void show(String target){
+        String previous=section;
         section=target.equals("ADD")?"DECK":target;
         for(int i=0;i<sections.length;i++){
             boolean on=section.equals(sections[i]);
             MainActivity.PressButton button=(MainActivity.PressButton)tabs.getChildAt(i);
             if(button.getTag()!=null&&button.isSelected()==on)continue;
-            button.setTag(on);button.setSelected(on);button.setBackground(on?a.pill(BLUE,12):null);
+            button.setTag(on);button.setSelected(on);
             button.symbol(a.icon(icons[i],on?MINT:SUB));
         }
         page.removeAllViews();
@@ -148,6 +151,7 @@ final class WideEditor {
             if(target.equals("ADD"))a.search.requestFocus();
         }else page.addView(section.equals("EXPORT")||section.equals("TEXT")?
             ExchangeTools.page(a,section):EditorPages.page(a,section),F,F);
+        if(!previous.isEmpty()&&!previous.equals(section))a.arrive(page);
     }
     void changed(String target){
         if(section.equals("DECK")||section.equals("TEXT"))return;
@@ -174,7 +178,6 @@ final class WideEditor {
             targets[i].setText(i==1?"Side  "+other:"Main  "+count);
             targets[i].setSelected(selected);
             targets[i].setContentDescription(i==1?"Show side deck, "+other+" cards":"Show main deck, "+count+" cards");
-            targets[i].setBackground(selected?a.pill(BLUE,10):null);
             targets[i].setTextColor(selected?MINT:SUB);
         }
         empty.setText(side?"Your side deck is empty":"Add cards from the catalog");

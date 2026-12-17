@@ -415,12 +415,10 @@ final class DeckTools {
                 use.setBackground(a.pill(a.BLUE,14));
                 EditorPages.add(body,use,8);
             }
-            dialog.show();
+            dialog.create();
+            a.preparePopup(dialog);
             dialog.getWindow().setLayout(width,a.W);
-            if(a.motion()&&art.getVisibility()==View.VISIBLE){
-                art.setScaleX(.94f);art.setScaleY(.94f);art.setAlpha(0f);
-                art.animate().scaleX(1).scaleY(1).alpha(1).setDuration(190).setInterpolator(a.ease);
-            }
+            dialog.show();
         });
     }
 }

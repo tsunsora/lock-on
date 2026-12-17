@@ -257,7 +257,7 @@ final class DeckLibrary {
         list.setVerticalSpacing(dp(gallery?12:8));adapter.notifyDataSetChanged();
         if(changed){
             list.setSelection(Math.max(0,first));
-            a.arrive(list,gallery?-8:8);
+            a.arrive(list);
         }
     }
     private void updateTabs(){
@@ -302,7 +302,7 @@ final class DeckLibrary {
             default:displayed.sort((x,y)->Long.compare(y.optLong("updated"),x.optLong("updated")));
         }
         adapter.notifyDataSetChanged();
-        if(top){list.setSelection(0);if(!search.hasFocus())a.arrive(list,8);}
+        if(top){list.setSelection(0);if(!search.hasFocus())a.arrive(list);}
         list.setVisibility(displayed.isEmpty()?GONE:VISIBLE);
         emptySearch.setVisibility(displayed.isEmpty()&&!rows.isEmpty()?VISIBLE:GONE);
         emptyMessage.setText(!query.isEmpty()?"No matching decks. Try a deck name, card name or number.":

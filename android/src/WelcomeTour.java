@@ -149,7 +149,7 @@ final class WelcomeTour {
     }
     private void go(int step){
         if(step<0||step>=TITLES.length||step==current)return;
-        int direction=current<0?0:step>current?18:-18;
+        boolean transitioning=current>=0&&step!=current;
         current=step;
         boolean last=current==TITLES.length-1;
         skip.setVisibility(last?View.GONE:View.VISIBLE);
@@ -163,7 +163,7 @@ final class WelcomeTour {
             View mark=touch.getChildAt(0);
             mark.setBackground(a.pill(active?a.MINT:(a.SUB&0xffffff)|0x66000000,4));
             ViewGroup.LayoutParams lp=mark.getLayoutParams();lp.width=dp(active?24:8);mark.setLayoutParams(lp);
-            if(active&&direction!=0&&a.motion()){
+            if(active&&transitioning&&a.motion()){
                 mark.setScaleX(.45f);mark.animate().scaleX(1).setDuration(170).setInterpolator(a.ease);
             }else{mark.animate().cancel();mark.setScaleX(1);}
         }
@@ -202,9 +202,9 @@ final class WelcomeTour {
             case 5:appearance();break;
         }
         scroll.scrollTo(0,0);
-        if(direction!=0){
-            a.arrive(page,direction);
-            if(visual!=page)a.arrive(scene,direction);
+        if(transitioning){
+            a.arrive(page);
+            if(visual!=page)a.arrive(scene);
         }
     }
 
