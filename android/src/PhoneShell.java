@@ -12,7 +12,7 @@ final class PhoneShell {
     private static final String[] HOME={"DECKS","CARDS","SYNC","SETTINGS"};
     static final String[] PAGES={"DECK","ADD","ANALYSIS","TEST","MATCHES","VERSIONS","EXPORT","TEXT"};
     static final String[] NAMES={"Deck","Add cards","Analysis","Test","Matches","Versions","Export","Edit as text"};
-    private static final String[] ICONS={"list","plus","chart","play","trophy","versions","export","text"};
+    private static final String[] ICONS={"decks","plus","chart","play","trophy","versions","export","text"};
     static final String[] ORDERS={"DECK_ADD_MORE","DECK_MORE_ADD","ADD_DECK_MORE","ADD_MORE_DECK","MORE_DECK_ADD","MORE_ADD_DECK"};
     private final ArrayList<String> slots=new ArrayList<>(), overflow=new ArrayList<>(), pages=new ArrayList<>();
     private FrameLayout menu;
@@ -32,7 +32,15 @@ final class PhoneShell {
     private DeckLibrary library;
     private String page="", section="DECK", previous="DECKS";
     private String savedPage, savedSection;
+    private static final int RAIL_WIDTH=76;
+    int pageWidth(){
+        return a.getResources().getDisplayMetrics().widthPixels-(rail?a.dp(RAIL_WIDTH):0);
+    }
     boolean wide(){return split;}
+    String testDestination(){
+        if(wide()||slots.contains("TEST"))return "Test";
+        return overflow.contains("TEST")?"More → Test":"";
+    }
     boolean editor(){return page.equals("EDITOR");}
     boolean catalog(){return page.equals("CARDS");}
     String page(){return page;}
@@ -70,13 +78,8 @@ final class PhoneShell {
         browser=new BrowserPage(a,rail&&!split,split);
         dock=new Dock();
         editorLayout();
-        if(rail){
-            LinearLayout.LayoutParams nav=new LinearLayout.LayoutParams(a.dp(70),a.F);
-            nav.setMargins(a.dp(8),a.dp(8),0,a.dp(8));root.addView(dock,0,nav);
-        }else{
-            LinearLayout.LayoutParams nav=new LinearLayout.LayoutParams(a.F,a.W);
-            nav.setMargins(a.dp(12),a.dp(4),a.dp(12),a.dp(6));root.addView(dock,nav);
-        }
+        if(rail)root.addView(dock,0,new LinearLayout.LayoutParams(a.dp(RAIL_WIDTH),a.F));
+        else root.addView(dock,a.F,a.W);
         // Some adjustResize windows consume the IME insets at the decor.
         // Also observe the actual visible frame, including legacy Android 8–10.
         Rect viewport=new Rect();
@@ -114,7 +117,6 @@ final class PhoneShell {
         String initial=launchPage();
         if(initial.equals("EDITOR"))showEditor(savedSection==null?"DECK":savedSection,false);
         else show(initial,false);
-        if(a.freshProfile&&!a.getPreferences(0).getBoolean("tourSeen",false))a.showTour();
     }
     boolean syncShown(){return a.getPreferences(0).getBoolean("syncShown",true);}
     private void closeInput(){
@@ -225,7 +227,7 @@ final class PhoneShell {
             for(int i=0;i<slots.size();i++){
                 int index=Arrays.asList(PAGES).indexOf(slots.get(i));
                 names[i]=index<0?"More":NAMES[index];
-                icons[i]=index<0?"more":ICONS[index];
+                icons[i]=index<0?"tools":ICONS[index];
             }
             dock.update(slots.toArray(new String[0]),names,icons,menu!=null||!slots.contains(section)?"MORE":section,labels);
         }else if(syncShown()){
@@ -256,7 +258,8 @@ final class PhoneShell {
         header.addView(a.heading("Deck tools",20),a.flex());
         header.addView(a.iconButton("x","Close deck tools",v->hideMenu()));
         grid.addView(header,a.F,a.W);
-        int columns=overflow.size()==4?2:Math.min(3,overflow.size());
+        boolean large=a.getResources().getConfiguration().fontScale*a.fontScale>1.18f;
+        int columns=Math.min(overflow.size(),large||overflow.size()==4?2:3);
         for(int start=0;start<overflow.size();start+=columns){
             LinearLayout row=a.box(false);
             for(int k=start;k<Math.min(start+columns,overflow.size());k++){
@@ -266,9 +269,9 @@ final class PhoneShell {
                 tile.setSelected(section.equals(key));
                 int ink=tile.isSelected()?a.MINT:a.INK;
                 tile.setTextSize(13*a.fontScale);tile.setTextColor(ink);
-                tile.setBackground(a.pill(tile.isSelected()?a.BLUE:a.BG,16));
+                tile.setBackground(a.pill(tile.isSelected()?a.BLUE:a.BG,12));
                 tile.setMinHeight(a.dp(76));tile.setPadding(a.dp(4),a.dp(8),a.dp(4),a.dp(8));
-                tile.setCompoundDrawablesWithIntrinsicBounds(null,a.icon(ICONS[i],a.MINT),null,null);
+                tile.setCompoundDrawablesWithIntrinsicBounds(null,a.icon(ICONS[i],tile.isSelected()?a.MINT:a.SUB),null,null);
                 tile.setCompoundDrawablePadding(a.dp(6));
                 LinearLayout.LayoutParams cell=a.flex();
                 cell.setMargins(a.dp(4),a.dp(4),a.dp(4),a.dp(4));row.addView(tile,cell);
@@ -276,11 +279,13 @@ final class PhoneShell {
             grid.addView(row,a.F,a.W);
         }
         TextView manage=a.button("Manage deck",v->{hideMenu();DeckTools.menu(a);});
-        manage.setCompoundDrawablesRelative(a.inlineIcon("decks",a.SUB),null,a.inlineIcon("chev",a.SUB),null);
+        manage.setCompoundDrawablesRelative(a.inlineIcon("settings",a.SUB),null,a.inlineIcon("chev",a.SUB),null);
         manage.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
         manage.setCompoundDrawablePadding(a.dp(10));manage.setPadding(a.dp(12),0,a.dp(12),0);
         manage.setTextColor(a.INK);
-        grid.addView(manage,a.F,a.W);
+        LinearLayout.LayoutParams manageParams=new LinearLayout.LayoutParams(a.F,a.W);
+        manageParams.topMargin=a.dp(6);
+        grid.addView(manage,manageParams);
         ScrollView wrapper=new ScrollView(a);
         wrapper.addView(grid,a.F,a.W);
         FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(Math.min(a.dp(440),host.getWidth()-a.dp(24)),a.W,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
@@ -343,11 +348,11 @@ final class PhoneShell {
         private boolean pending;
         Dock(){
             super(a);
-            android.graphics.drawable.GradientDrawable surface=a.pill(a.PANEL,23);
-            surface.setStroke(Math.max(1,a.dp(1)),(a.INK&0xffffff)|0x12000000);
-            setBackground(surface);
-            setPadding(a.dp(5),a.dp(5),a.dp(5),a.dp(5));
-            marker=new View(a);marker.setBackground(a.pill(a.BLUE,18));
+            setBackgroundColor(a.PANEL);
+            int inset=a.dp(rail?6:4);
+            setPadding(inset,inset,inset,inset);
+            marker=new View(a);
+            marker.setBackground(a.pill(a.BLUE,18));
             addView(marker,0,0);
             row=a.box(rail);addView(row,a.F,rail?a.F:a.W);
         }
@@ -361,26 +366,30 @@ final class PhoneShell {
                 row.removeAllViews();
                 for(int i=0;i<ids.length;i++){
                     String id=ids[i];
-                    TextView item=a.button(labels?names[i]:"",v->{if(editor())showEditor(id,true);else show(id,true);});
+                    boolean compact=rail||a.getResources().getConfiguration().screenWidthDp<380
+                        ||a.getResources().getConfiguration().fontScale>1.1f;
+                    String shortName=compact&&ids.length==5&&id.equals("ADD")?"Add":names[i];
+                    TextView item=a.button(labels?shortName:"",v->{if(editor())showEditor(id,true);else show(id,true);});
                     item.setContentDescription(names[i]);
+                    if(!labels)item.setTooltipText(names[i]);
                     item.setBackground(null);item.setMinWidth(0);
                     item.setTextSize(12);item.setMaxLines(1);
                     item.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-                    item.setPadding(0,labels?a.dp(7):0,0,labels?a.dp(6):0);item.setIncludeFontPadding(false);
+                    item.setPadding(0,labels?a.dp(6):0,0,labels?a.dp(4):0);item.setIncludeFontPadding(false);
                     if(rail&&labels)item.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
-                        int pad=Math.max(0,(b-t-a.dp(26)-item.getLineHeight())/2);
+                        int pad=Math.max(0,(b-t-a.dp(30)-item.getLineHeight())/2);
                         if(v.getPaddingTop()!=pad)v.setPadding(0,pad,0,pad);
                     });
                     item.setGravity(Gravity.CENTER);
                     if(labels){
                         android.graphics.drawable.Drawable glyph=a.icon(icons[i],a.SUB);
-                        glyph.setBounds(0,0,a.dp(22),a.dp(22));
+                        glyph.setBounds(0,0,a.dp(24),a.dp(24));
                         item.setCompoundDrawables(null,glyph,null,null);
-                        item.setCompoundDrawablePadding(a.dp(4));
+                        item.setCompoundDrawablePadding(a.dp(6));
                         item.setAutoSizeTextTypeUniformWithConfiguration(10,12,1,android.util.TypedValue.COMPLEX_UNIT_SP);
                     }else ((MainActivity.PressButton)item).symbol(a.icon(icons[i],a.SUB));
                     item.setTag(icons[i]);
-                    row.addView(item,rail?new LinearLayout.LayoutParams(a.F,0,1):new LinearLayout.LayoutParams(0,a.dp(labels?54:46),1));
+                    row.addView(item,rail?new LinearLayout.LayoutParams(a.F,0,1):new LinearLayout.LayoutParams(0,a.dp(labels?56:48),1));
                 }
             }
             for(int i=0;i<ids.length;i++){
@@ -399,17 +408,23 @@ final class PhoneShell {
             if(selected<0||row.getWidth()==0)return;
             View slot=row.getChildAt(selected);
             float x=slot.getLeft()+(slot.getWidth()-marker.getWidth())/2f;
-            float y=slot.getTop()+(slot.getHeight()-marker.getHeight())/2f;
+            // Keep the highlight on the icon. The label stays clear of it,
+            // even with five pinned items, larger fonts or a side rail.
+            float center=labels?slot.getPaddingTop()+a.dp(12):slot.getHeight()/2f;
+            float y=slot.getTop()+center-marker.getHeight()/2f;
             marker.animate().cancel();
             if(animate&&a.motion())marker.animate().translationX(x).translationY(y).setDuration(190).setInterpolator(a.ease);
             else {marker.setTranslationX(x);marker.setTranslationY(y);}
         }
         @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
             super.onLayout(changed,l,t,r,b);
-            int n=Math.max(1,row.getChildCount());
-            int width=row.getWidth()/(rail?1:n),height=row.getHeight()/(rail?n:1);
+            if(selected<0)return;
+            View slot=row.getChildAt(selected);
+            int width=Math.min(a.dp(60),slot.getWidth()-a.dp(4));
+            int height=Math.min(a.dp(labels?32:36),slot.getHeight());
+            if(width<=0||height<=0)return;
             marker.layout(row.getLeft(),row.getTop(),row.getLeft()+width,row.getTop()+height);
-            if(changed||pending){pending=false;position(false);}
+            if(changed||pending||rail){pending=false;position(false);}
         }
     }
 }

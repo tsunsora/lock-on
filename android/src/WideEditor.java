@@ -22,7 +22,7 @@ final class WideEditor {
     private final List<JSONObject> shown=new ArrayList<>();
     private final String[] sections={"DECK","ANALYSIS","TEST","MATCHES","VERSIONS","EXPORT","TEXT"};
     private final String[] titles={"Deck","Analysis","Test","Matches","Versions","Export","Edit as text"};
-    private final String[] icons={"decks","chart","play","trophy","versions","export","edit"};
+    private final String[] icons={"decks","chart","play","trophy","versions","export","text"};
     private final TextView[] targets=new TextView[2];
     private float fraction;
     private String section="";
@@ -52,7 +52,7 @@ final class WideEditor {
         right.setBackground(a.pill((INK&0xffffff)|0x07000000,16));
         root.addView(right,new LinearLayout.LayoutParams(0,F,1));
         FrameLayout divider=new FrameLayout(a);
-        View grip=new View(a);grip.setBackground(a.pill(BLUE,4));
+        View grip=new View(a);grip.setBackground(a.pill((SUB&0xffffff)|0x99000000,4));
         divider.addView(grip,new FrameLayout.LayoutParams(a.dp(4),a.dp(64),Gravity.CENTER));
         root.addView(divider,0,new LinearLayout.LayoutParams(a.dp(20),F));
         divider.setContentDescription("Adjust panel width. Tap to reset.");
@@ -77,7 +77,7 @@ final class WideEditor {
         tabs=a.box(false);tabs.setPadding(a.dp(8),0,a.dp(8),0);
         for(int i=0;i<sections.length;i++){
             String id=sections[i];TextView button=a.iconButton(icons[i],titles[i],v->a.openSection(id));
-            button.setTooltipText(titles[i]);tabs.addView(button,new LinearLayout.LayoutParams(0,a.dp(46),1));
+            button.setTooltipText(titles[i]);tabs.addView(button,new LinearLayout.LayoutParams(0,a.dp(48),1));
         }
         right.addView(tabs,F,W);
         page=new FrameLayout(a);right.addView(page,new LinearLayout.LayoutParams(F,0,1));
@@ -87,9 +87,12 @@ final class WideEditor {
         for(int i=0;i<2;i++){
             boolean choice=i==1;
             targets[i]=a.button("",v->{side=choice;showCards();list.setSelection(0);});
-            row.addView(targets[i],new LinearLayout.LayoutParams(0,a.dp(40),1));
+            row.addView(targets[i],new LinearLayout.LayoutParams(0,a.dp(48),1));
         }
-        style=a.iconButton("list","Toggle card layout",v->{grid=!grid;columns();adapter.notifyDataSetChanged();});
+        style=a.iconButton("list","Deck list view",v->{
+            int first=Math.max(0,list.getFirstVisiblePosition());
+            grid=!grid;columns();adapter.notifyDataSetChanged();list.setSelection(first);
+        });
         row.addView(style);deck.addView(row,F,W);
         list.setSelector(new ColorDrawable(Color.TRANSPARENT));
         list.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_OVERLAY);list.setScrollBarSize(a.dp(3));
@@ -126,6 +129,8 @@ final class WideEditor {
         if(list.getNumColumns()!=count)list.setNumColumns(count);
         if(gridIcon==null||gridIcon!=grid){
             gridIcon=grid;style.symbol(a.icon(grid?"list":"grid",INK));
+            style.setContentDescription(grid?"Deck list view":"Deck grid view");
+            style.setTooltipText(style.getContentDescription());
         }
     }
     void show(String target){
@@ -166,7 +171,9 @@ final class WideEditor {
         }
         for(int i=0;i<2;i++){
             boolean selected=side==(i==1);
-            targets[i].setText(i==1?"Side  "+other:"Deck  "+count);
+            targets[i].setText(i==1?"Side  "+other:"Main  "+count);
+            targets[i].setSelected(selected);
+            targets[i].setContentDescription(i==1?"Show side deck, "+other+" cards":"Show main deck, "+count+" cards");
             targets[i].setBackground(selected?a.pill(BLUE,10):null);
             targets[i].setTextColor(selected?MINT:SUB);
         }

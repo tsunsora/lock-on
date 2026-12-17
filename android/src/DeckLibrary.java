@@ -22,9 +22,9 @@ final class DeckLibrary {
     private static final String[] SORTS={"Last edited","Name","Win rate","Deck size","Folder","Games"};
     private static final String[] STATES={"All","Legal","Drafts","Conflicts"};
     private final MainActivity a;
-    private final LinearLayout root, header, filters, tabs;
-    private final TextView heading, create, sort, clear, undo;
-    private final MainActivity.PressButton switcher;
+    private final LinearLayout root, filters, tabs;
+    private final TextView heading, create, clear, undo;
+    private final MainActivity.PressButton sort, switcher;
     private final EditText search;
     private final FrameLayout content;
     private final GridView list;
@@ -53,13 +53,15 @@ final class DeckLibrary {
         if(order<0||order>=SORTS.length)order=0;
         root=a.box(true);
         root.setGravity(Gravity.TOP);
-        root.setPadding(0,dp(12),0,0);
-        header=a.box(false);
-        header.setPadding(dp(16),0,dp(16),dp(12));
+        boolean shortWindow=a.getResources().getConfiguration().screenHeightDp<480;
+        root.setPadding(0,dp(shortWindow?4:12),0,0);
+        LinearLayout header=a.box(false);
+        header.setPadding(dp(16),0,dp(16),dp(shortWindow?6:12));
         heading=a.heading("My decks",26);
         heading.setSingleLine();heading.setEllipsize(TextUtils.TruncateAt.END);
         heading.setCompoundDrawablePadding(dp(6));
         heading.setMinHeight(dp(48));
+        if(android.os.Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
         heading.setOnClickListener(v->folderMenu());
         a.interactive(heading,10);
         // Keep the disclosure arrow beside the folder name, even on a tablet.
@@ -68,7 +70,7 @@ final class DeckLibrary {
         header.addView(titleSlot,a.flex());
         create=a.primary("New deck",v->newDeck());
         create.setSingleLine();create.setMinHeight(dp(48));create.setPadding(dp(14),0,dp(14),0);
-        create.setBackground(a.pill(a.MINT,16));
+        create.setBackground(a.pill(a.MINT,14));
         if(!compact()){
             create.setCompoundDrawablesRelative(a.inlineIcon("plus",create.getCurrentTextColor()),null,null,null);
             create.setCompoundDrawablePadding(dp(6));
@@ -77,22 +79,30 @@ final class DeckLibrary {
         root.addView(header,F,W);
 
         filters=a.box(false);filters.setPadding(dp(16),0,dp(16),0);
-        LinearLayout bar=a.box(false);bar.setBackground(a.pill(a.PANEL,16));
+        LinearLayout bar=a.box(false);
+        GradientDrawable field=a.pill(a.PANEL,14);bar.setBackground(field);
         search=new EditText(a);search.setSingleLine();search.setBackground(null);
         search.setTextColor(a.INK);search.setHintTextColor(a.SUB);search.setTextSize(15*a.fontScale);
-        search.setPadding(dp(12),0,dp(4),0);search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        search.setPadding(dp(12),0,dp(8),0);
+        search.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        search.setOnFocusChangeListener((v,focused)->field.setStroke(focused?dp(2):0,a.MINT));
         a.searchHint(search,"Search decks or cards","Search");
         search.setOnEditorActionListener((v,id,key)->{hideKeyboard();return true;});
         bar.addView(search,new LinearLayout.LayoutParams(0,F,1));
         clear=a.iconButton("x","Clear search",v->search.setText(""));
-        clear.setBackground(null);clear.setVisibility(GONE);
-        bar.addView(clear,dp(44),F);
-        sort=a.iconButton("sort","Sort by "+SORTS[order],v->sortMenu());
-        bar.addView(sort,dp(48),F);
+        clear.setVisibility(GONE);
+        bar.addView(clear,dp(48),F);
         filters.addView(bar,new LinearLayout.LayoutParams(0,dp(48),1));
+        LinearLayout tools=a.box(false);tools.setBackground(a.pill(a.PANEL,14));
+        sort=a.iconButton("sort","Sort by "+SORTS[order],v->sortMenu());
+        updateSort();
+        tools.addView(sort,dp(48),F);
+        View divider=new View(a);divider.setBackgroundColor((a.SUB&0xffffff)|0x40000000);
+        tools.addView(divider,dp(1),dp(20));
         switcher=a.iconButton("list","List view",v->layout(!gallery));
-        switcher.setBackground(a.pill(a.PANEL,16));
-        filters.addView(switcher,margin(dp(48),dp(48),8,0));
+        tools.addView(switcher,dp(48),F);
+        filters.addView(tools,margin(W,dp(48),8,0));
         root.addView(filters,F,W);
 
         tabs=a.box(false);tabs.setPadding(dp(16),dp(8),dp(16),0);
@@ -103,7 +113,7 @@ final class DeckLibrary {
             tab.setAutoSizeTextTypeUniformWithConfiguration(10,Math.max(12,(int)(14*a.fontScale)),1,android.util.TypedValue.COMPLEX_UNIT_SP);
             tab.setOnClickListener(v->{if(status!=index){status=index;filter(true);}});
             tab.setFocusable(true);a.interactive(tab,14);
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(44),1);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);
             if(i>0)lp.leftMargin=dp(4);
             tabs.addView(tab,lp);
         }
@@ -115,7 +125,7 @@ final class DeckLibrary {
         root.addView(dropArea,F,dp(52));
 
         content=new FrameLayout(a);
-        list=new GridView(a);list.setPadding(dp(16),dp(12),dp(16),dp(16));
+        list=new GridView(a);list.setPadding(dp(16),dp(shortWindow?8:12),dp(16),dp(16));
         list.setVerticalScrollBarEnabled(true);list.setHorizontalSpacing(dp(12));
         list.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_OVERLAY);list.setScrollBarSize(dp(3));
         list.setVerticalScrollbarPosition(View.SCROLLBAR_POSITION_RIGHT);
@@ -242,6 +252,7 @@ final class DeckLibrary {
         if(changed)a.getPreferences(0).edit().putBoolean("libraryGallery",value).apply();
         switcher.symbol(a.icon(gallery?"list":"grid",a.INK));
         switcher.setContentDescription(gallery?"List view":"Gallery view");
+        switcher.setTooltipText(switcher.getContentDescription());
         columns(list.getWidth()>0?list.getWidth():a.getResources().getDisplayMetrics().widthPixels);
         list.setVerticalSpacing(dp(gallery?12:8));adapter.notifyDataSetChanged();
         if(changed){
@@ -277,7 +288,9 @@ final class DeckLibrary {
             counts[0]++;counts[mode]++;if(conflict)counts[3]++;
             if(status==0||status==mode||status==3&&conflict)displayed.add(item);
         }
-        heading.setText(folder==null?"My decks":(folder.isEmpty()?"No folder":folder)+" · "+folders.getOrDefault(folder,0));
+        String name=folder==null?"My decks":folder.isEmpty()?"No folder":folder;
+        boolean count=!showTabs&&status==0&&(folder!=null||!query.isEmpty());
+        heading.setText(count?name+" · "+counts[0]:name);
         heading.setContentDescription(heading.isEnabled()?heading.getText()+", folders and import":null);
         updateTabs();
         switch(order){
@@ -314,7 +327,10 @@ final class DeckLibrary {
         popup.setInputMethodMode(ListPopupWindow.INPUT_METHOD_NOT_NEEDED);
         popup.setWidth(Math.min(dp(270),root.getWidth()-dp(32)));
         popup.setVerticalOffset(dp(4));
-        popup.setDropDownGravity(anchor.getX()>root.getWidth()/2f?Gravity.END:Gravity.START);
+        int[] position=new int[2];anchor.getLocationInWindow(position);
+        int center=position[0]+anchor.getWidth()/2;
+        root.getLocationInWindow(position);
+        popup.setDropDownGravity(center>position[0]+root.getWidth()/2?Gravity.END:Gravity.START);
         GradientDrawable bg=a.pill(a.PANEL,14);bg.setStroke(1,(a.SUB&0xffffff)|0x44000000);
         popup.setBackgroundDrawable(bg);
         popup.setAdapter(new BaseAdapter(){
@@ -327,7 +343,8 @@ final class DeckLibrary {
                 TextView row=old instanceof TextView?(TextView)old:a.text("",15,color,false);
                 row.setText(c.label);row.setTextColor(color);row.setMinHeight(dp(48));
                 row.setMaxLines(2);row.setEllipsize(TextUtils.TruncateAt.END);
-                row.setPadding(dp(14),dp(8),dp(14),dp(8));
+                // Reserve the checkmark column even for the unselected sort choices.
+                row.setPaddingRelative(dp(c.icon.isEmpty()?46:14),dp(8),dp(14),dp(8));
                 row.setCompoundDrawablePadding(dp(12));
                 row.setCompoundDrawablesRelative(c.icon.isEmpty()?null:a.inlineIcon(c.icon,color),null,null,null);
                 return row;
@@ -338,6 +355,11 @@ final class DeckLibrary {
         openPopup=popup;popup.show();
         popup.getListView().setDivider(null);popup.getListView().setPadding(dp(4),dp(4),dp(4),dp(4));
     }
+    private void updateSort(){
+        sort.symbol(a.icon("sort",order==0?a.INK:a.MINT));
+        sort.setContentDescription("Sort by "+SORTS[order]);
+        sort.setTooltipText(sort.getContentDescription());
+    }
     private void sortMenu(){
         List<Choice> choices=new ArrayList<>();
         for(int i=0;i<SORTS.length;i++){
@@ -345,7 +367,7 @@ final class DeckLibrary {
             choices.add(new Choice(SORTS[i],order==i?"check":"",()->{
                 order=selected;
                 a.getPreferences(0).edit().putInt("librarySort",order).apply();
-                sort.setContentDescription("Sort by "+SORTS[order]);filter(true);
+                updateSort();filter(true);
             }));
         }
         if(tabs.getVisibility()!=VISIBLE){
@@ -528,21 +550,28 @@ final class DeckLibrary {
 
     private View firstDeck(JSONArray picks){
         ScrollView scroll=new ScrollView(a);scroll.setFillViewport(true);
-        LinearLayout body=a.box(true);body.setGravity(Gravity.CENTER);
-        body.setPadding(dp(16),dp(8),dp(16),dp(20));scroll.addView(body,F,W);
+        LinearLayout body=a.box(true);body.setGravity(Gravity.CENTER_HORIZONTAL);
+        body.setPadding(dp(16),dp(8),dp(16),dp(24));scroll.addView(body,F,W);
         int width=a.getResources().getConfiguration().screenWidthDp>512?dp(480):F;
-        if(picks!=null&&picks.length()>0&&a.enabled("showArtwork",true)){
+        // Keep actions near the thumb. The introduction yields space first on a short screen.
+        LinearLayout intro=a.box(true);intro.setGravity(Gravity.CENTER);
+        body.addView(intro,new LinearLayout.LayoutParams(width,W,1));
+        int height=a.getResources().getConfiguration().screenHeightDp;
+        if(height>=480&&picks!=null&&picks.length()>0&&a.enabled("showArtwork",true)){
             Cover cover=new Cover(true);
-            cover.setBackground(a.pill(a.BLUE,18));cover.setClipToOutline(true);
-            body.addView(cover,width,dp(a.getResources().getConfiguration().screenHeightDp<640?108:154));
+            cover.setBackground(a.pill(a.BLUE,14));cover.setClipToOutline(true);
+            intro.addView(cover,F,dp(height<640?108:154));
             a.load(cover,picks.optString(0),true);
         }
         TextView heading=a.heading("Build your first deck",22);heading.setGravity(Gravity.CENTER);
-        body.addView(heading,margin(width,W,0,26));
+        intro.addView(heading,margin(F,W,0,intro.getChildCount()>0?20:0));
         TextView create=a.primary("New deck",v->newDeck());
         create.setCompoundDrawablesRelative(a.inlineIcon("plus",create.getCurrentTextColor()),null,null,null);
         TextView paste=a.button("Import deck",v->ExchangeTools.importDeck(a));
-        paste.setCompoundDrawablesRelative(a.inlineIcon("paste",a.MINT),null,null,null);
+        paste.setCompoundDrawablesRelative(a.inlineIcon("download",a.MINT),null,null,null);
+        for(TextView action:new TextView[]{create,paste}){
+            action.setMinHeight(dp(48));action.setPadding(dp(16),0,dp(16),0);
+        }
         body.addView(create,margin(width,W,0,16));
         body.addView(paste,margin(width,W,0,8));
         if(!a.phone.syncShown()){
@@ -553,14 +582,25 @@ final class DeckLibrary {
         return scroll;
     }
 
+    private static final int STRIP=0, COVER=1, INITIAL=2;
     private final class Adapter extends BaseAdapter {
         public int getCount(){return displayed.size();}
         public JSONObject getItem(int i){return displayed.get(i);}
         public long getItemId(int i){return i;}
-        public int getViewTypeCount(){return 2;}
-        public int getItemViewType(int i){return gallery?1:0;}
+        public int getViewTypeCount(){return 3;}
+        public int getItemViewType(int i){
+            if(!gallery)return STRIP;
+            if(!a.enabled("showArtwork",true))return INITIAL;
+            // GridView positions the next row from the last cell's height. Only
+            // collapse a row to initials when none of its decks has a cover.
+            int columns=Math.max(1,list.getNumColumns());
+            int first=i-i%columns, end=Math.min(first+columns,getCount());
+            for(int j=first;j<end;j++)if(!value(getItem(j),"art").isEmpty())return COVER;
+            return INITIAL;
+        }
         public View getView(int i,View old,ViewGroup parent){
-            DeckRow row=old instanceof DeckRow&&((DeckRow)old).big==gallery?(DeckRow)old:new DeckRow(gallery);
+            int type=getItemViewType(i);
+            DeckRow row=old instanceof DeckRow&&((DeckRow)old).type==type?(DeckRow)old:new DeckRow(type);
             row.bind(getItem(i));return row;
         }
     }
@@ -569,17 +609,6 @@ final class DeckLibrary {
         long mins=Math.max(0,System.currentTimeMillis()-updated)/60000;
         return mins==0?"Now":mins<60?mins+"m":mins<1440?(mins/60)+"h":(mins/1440)+"d";
     }
-    private static int tint(String name){
-        switch(name){
-            case "BLUE":return 0xff619af7;
-            case "GREEN":return 0xff57c492;
-            case "RED":return 0xfff16b64;
-            case "WHITE":return 0xffe2e7ee;
-            case "PURPLE":return 0xffbb93e5;
-            default:return 0xffb5c2d2;
-        }
-    }
-
     /** A deck uses one illustration. Keep borders and rules out of the panorama. */
     private final class Cover extends ImageView {
         private final Paint paint=new Paint(Paint.FILTER_BITMAP_FLAG), fade=new Paint();
@@ -592,7 +621,7 @@ final class DeckLibrary {
         }
         @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
             super.onSizeChanged(w,h,oldW,oldH);
-            if(wide&&h>0)fade.setShader(new LinearGradient(0,h*.56f,0,h,
+            if(wide&&h>0)fade.setShader(new LinearGradient(0,h*.68f,0,h,
                 a.PANEL&0x00ffffff,a.PANEL,Shader.TileMode.CLAMP));
         }
         @Override protected void onDraw(Canvas canvas){
@@ -611,31 +640,44 @@ final class DeckLibrary {
     }
 
     private final class DeckRow extends FrameLayout {
-        final boolean big;
+        final int type,metaInset;
         final TextView title,summary,time,score,more,initial;
         final Cover art;
         final LinearLayout colors;
         JSONObject item;
-        DeckRow(boolean expanded){
+        DeckRow(int type){
             super(a);
-            big=expanded;
-            setBackground(a.pill(a.PANEL,18));setClipToOutline(true);
+            this.type=type;
+            boolean banner=type==COVER;
+            setBackground(a.pill(a.PANEL,14));setClipToOutline(true);
             setOnClickListener(v->open(item));
-            setOnLongClickListener(v->drag(this));a.interactive(this,18);
-            int coverWidth=big?F:dp(compact()?64:80),coverHeight=big?dp(116):F;
-            initial=a.heading("",26);initial.setGravity(Gravity.CENTER);
+            setOnLongClickListener(v->drag(this));a.interactive(this,14);
+            int coverWidth=banner?F:dp(type==INITIAL?48:compact()?64:72);
+            int coverHeight=banner?dp(compact()?92:104):type==INITIAL?dp(48):F;
+            initial=a.heading("",type==INITIAL?22:26);initial.setGravity(Gravity.CENTER);
             initial.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-            initial.setBackgroundColor(a.BLUE);addView(initial,coverWidth,coverHeight);
-            art=new Cover(big);addView(art,coverWidth,coverHeight);
+            initial.setTextColor(a.MINT);
+            FrameLayout.LayoutParams mark=new FrameLayout.LayoutParams(coverWidth,coverHeight,Gravity.CENTER_VERTICAL);
+            if(type==INITIAL){
+                initial.setBackground(a.pill(a.BLUE,12));
+                mark.leftMargin=dp(12);
+                art=null;
+            }else{
+                initial.setBackgroundColor(a.BLUE);
+                mark.gravity=Gravity.TOP;
+                art=new Cover(banner);
+            }
+            addView(initial,mark);
+            if(art!=null)addView(art,coverWidth,coverHeight);
             LinearLayout info=a.box(false);
-            info.setPadding(dp(big?16:12),dp(big?0:12),dp(4),dp(12));
+            info.setPadding(dp(banner?16:12),dp(banner?4:12),dp(4),dp(12));
             FrameLayout.LayoutParams offset=new FrameLayout.LayoutParams(F,W);
-            if(big)offset.topMargin=coverHeight;else offset.leftMargin=coverWidth;
+            if(banner)offset.topMargin=coverHeight;else offset.leftMargin=mark.leftMargin+coverWidth;
             addView(info,offset);
             LinearLayout body=a.box(true);
             info.addView(body,a.flex());
             LinearLayout line=a.box(false);
-            title=a.heading("",big?19:17);
+            title=a.heading("",type==STRIP?17:19);
             title.setSingleLine();title.setEllipsize(TextUtils.TruncateAt.END);
             line.addView(title,a.flex());
             colors=a.box(false);line.addView(colors,margin(W,W,6,0));
@@ -644,55 +686,39 @@ final class DeckLibrary {
             summary=a.text("",13,a.SUB,false);
             summary.setSingleLine();summary.setEllipsize(TextUtils.TruncateAt.END);
             score=a.text("",12,a.SUB,false);score.setSingleLine();
-            score.setEllipsize(TextUtils.TruncateAt.END);score.setGravity(Gravity.CENTER);
+            score.setEllipsize(TextUtils.TruncateAt.END);
             time=a.text("",12,a.SUB,false);time.setSingleLine();
-            meta.addView(summary,W,W);meta.addView(score,a.flex());
-            meta.addView(time,margin(W,W,4,0));body.addView(meta,margin(F,W,0,5));
+            summary.setFontFeatureSettings("tnum");score.setFontFeatureSettings("tnum");time.setFontFeatureSettings("tnum");
+            LinearLayout.LayoutParams gap=a.flex();gap.leftMargin=dp(12);
+            meta.addView(summary,W,W);meta.addView(score,gap);
+            meta.addView(time,margin(W,W,8,0));body.addView(meta,margin(F,W,0,4));
             more=a.iconButton("more","Deck actions",v->actions(item,v));
-            info.addView(more,dp(44),dp(48));
+            info.addView(more,dp(48),dp(48));
+            metaInset=offset.leftMargin+info.getPaddingLeft()+info.getPaddingRight()+dp(48+12+8);
         }
         void bind(JSONObject data){
             item=data;
             String name=item.optString("name");
             title.setText(name);more.setContentDescription("Actions for "+name);
             initial.setText(name.isEmpty()?"":name.substring(0,name.offsetByCodePoints(0,1)).toUpperCase(Locale.ROOT));
-            a.load(art,value(item,"art"),big);
+            if(art!=null)a.load(art,value(item,"art"),type==COVER);
             boolean conflict=item.optBoolean("conflict"),legal=item.optBoolean("legal");
             String state=conflict?"Review":legal?"Legal":"Draft";
             summary.setText(state+"  ·  "+item.optInt("main")+"/"+item.optInt("limit",50));
             summary.setTextColor(conflict?a.GOLD:legal?a.MINT:a.SUB);
             time.setText(age(item.optLong("updated")));
-            JSONArray pips=item.optJSONArray("colors");
-            int count=pips==null?0:pips.length();
-            while(colors.getChildCount()<count)
-                colors.addView(new View(a),margin(dp(11),dp(11),colors.getChildCount()==0?0:4,0));
-            for(int i=0;i<colors.getChildCount();i++){
-                View pip=colors.getChildAt(i);pip.setVisibility(i<count?VISIBLE:GONE);
-                if(i>=count)continue;
-                String color=pips.optString(i).toUpperCase(Locale.ROOT);
-                if(!color.equals(pip.getContentDescription())){
-                    pip.setContentDescription(color);
-                    GradientDrawable dot=a.pill(tint(color),6);
-                    dot.setStroke(1,(a.INK&0xffffff)|0x33000000);pip.setBackground(dot);
-                }
-            }
+            CardColor.bind(a,colors,item.optJSONArray("colors"));
             String record=item.optInt("games")>0?item.optString("score"):"";
-            // Keep the win rate readable even in a narrow tablet column.
-            String stat=record;
+            // Reserve room for the edit time, then show a full record or only
+            // the win rate. Keep the complete record available to TalkBack.
+            String stat="";
             if(!record.isEmpty()){
-                stat=record.substring(record.lastIndexOf('·')+1).trim();
-                if(big){
-                    String full=record.replace("    ·    "," · ").replace("  "," ");
-                    float needed=summary.getPaint().measureText(summary.getText().toString())
-                        +score.getPaint().measureText(full)+time.getPaint().measureText(time.getText().toString());
-                    if(needed+dp(84)<=list.getColumnWidth())stat=full;
-                }
-            }
-            if(!stat.isEmpty()){
-                float needed=summary.getPaint().measureText(summary.getText().toString())
-                    +score.getPaint().measureText(stat)+time.getPaint().measureText(time.getText().toString());
-                int chrome=dp(big?84:compact()?144:160);
-                if(needed+chrome>list.getColumnWidth())stat="";
+                float room=list.getColumnWidth()-metaInset-summary.getPaint().measureText(summary.getText().toString())
+                    -time.getPaint().measureText(time.getText().toString());
+                String full=record.replace("  0L","").replace("  0D","").replace("    ·    "," · ").replace("  "," ");
+                String rate=record.substring(record.lastIndexOf('·')+1).trim();
+                if(score.getPaint().measureText(full)<=room)stat=full;
+                else if(score.getPaint().measureText(rate)<=room)stat=rate;
             }
             score.setText(stat);
             score.setContentDescription(record);

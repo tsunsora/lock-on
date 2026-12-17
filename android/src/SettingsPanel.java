@@ -28,6 +28,17 @@ final class SettingsPanel {
     private static final String[] FULL={"General","Appearance","Deck editor","Data & updates"};
     private static final String[] ICONS={"sliders","palette","decks","database"};
 
+    // Sync and Settings share the same title and tab positions when switching pages.
+    static LinearLayout header(MainActivity a,String title,boolean modal){
+        LinearLayout header=a.box(false);
+        header.setPaddingRelative(a.dp(modal?20:16),a.dp(modal?8:12),a.dp(modal?8:16),a.dp(modal?4:12));
+        TextView heading=a.heading(title,modal?20:26);
+        heading.setMinHeight(a.dp(48));
+        if(Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
+        header.addView(heading,a.flex());
+        return header;
+    }
+
     SettingsPanel(MainActivity owner,int section){
         this(owner,null);
         category=Math.max(0,Math.min(section,TABS.length-1));
@@ -35,24 +46,27 @@ final class SettingsPanel {
 
     SettingsPanel(MainActivity owner,String title){
         a=owner;
-        int device=a.getResources().getDisplayMetrics().widthPixels;
+        int device=title==null?a.phone.pageWidth():a.getResources().getDisplayMetrics().widthPixels;
         boolean wide=title==null&&device>=a.dp(840);
         width=Math.min(a.dp(title==null?760:560),device-a.dp(title==null?(wide?218:0):24));
         root=a.box(true);root.setGravity(Gravity.TOP);
-        LinearLayout header=a.box(false);
-        header.setPadding(a.dp(title==null?16:20),a.dp(8),a.dp(8),a.dp(4));
-        TextView heading=a.heading(title==null?"Settings":title,title==null?26:20);
-        heading.setMinHeight(a.dp(44));
-        if(Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
-        header.addView(heading,a.flex());
+        LinearLayout header=header(a,title==null?"Settings":title,title!=null);
         root.addView(header,a.F,a.W);
-        scroll=new ScrollView(a);
+        // Insets and the navigation rail reduce the space available to the
+        // settings column. Bound it by the measured pane even on wide phones.
+        scroll=new ScrollView(a){
+            @Override protected void onMeasure(int w,int h){
+                int available=MeasureSpec.getSize(w);
+                if(available>a.dp(760))w=MeasureSpec.makeMeasureSpec(a.dp(760),MeasureSpec.EXACTLY);
+                super.onMeasure(w,h);
+            }
+        };
         scroll.setVerticalScrollBarEnabled(true);
         scroll.setScrollBarSize(a.dp(3));
         scroll.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_OVERLAY);
         sections=a.box(true);
         int p=a.dp(title==null?16:12);
-        sections.setPadding(p,a.dp(title==null?10:4),p,a.dp(title==null?28:14));
+        sections.setPadding(p,a.dp(title==null?16:4),p,a.dp(title==null?24:12));
         scroll.addView(sections,new FrameLayout.LayoutParams(a.F,a.W,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
         if(title!=null){
             dialog=new Dialog(a);
@@ -91,14 +105,12 @@ final class SettingsPanel {
             railScroll.addView(rail,a.F,a.W);
             body.addView(railScroll,a.dp(218),a.F);
         }else{
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.F,a.W);
-            lp.setMargins(a.dp(16),a.dp(4),a.dp(16),a.dp(4));
             Segments navigation=new Segments(a,"Settings",TABS,()->category,this::select,true);
             bindings.add(navigation::refresh);
-            page.addView(navigation,lp);
+            page.addView(navigation);
         }
         body.addView(page,new LinearLayout.LayoutParams(0,a.F,1));
-        page.addView(scroll,new LinearLayout.LayoutParams(width==a.dp(760)?width:a.F,0,1));
+        page.addView(scroll,new LinearLayout.LayoutParams(a.F,0,1));
     }
 
     private void select(int section){
@@ -125,15 +137,15 @@ final class SettingsPanel {
             TextView heading=a.heading(title,16);
             heading.setCompoundDrawablesRelative(a.inlineIcon(icon,a.MINT),null,null,null);
             heading.setCompoundDrawablePadding(a.dp(8));
-            heading.setPadding(a.dp(2),0,0,a.dp(9));
+            heading.setPadding(0,0,0,a.dp(8));
             if(Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
             block.addView(heading,a.F,a.W);
         }
         group=a.box(true);
-        group.setBackground(a.pill(a.PANEL,18));
+        group.setBackground(a.pill(a.PANEL,14));
         group.setClipToOutline(true);
-        GradientDrawable divider=a.pill((a.SUB&0xffffff)|0x28000000,0);
-        divider.setSize(1,Math.max(1,a.dp(1)));
+        GradientDrawable divider=a.pill((a.SUB&0xffffff)|0x38000000,0);
+        divider.setSize(1,1);
         group.setDividerDrawable(divider);
         group.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
         group.setDividerPadding(a.dp(16));
@@ -150,29 +162,12 @@ final class SettingsPanel {
         return view;
     }
     private void inset(View child){
-        child.setPadding(a.dp(16),a.dp(13),a.dp(16),a.dp(13));
+        child.setPadding(a.dp(16),a.dp(12),a.dp(16),a.dp(12));
     }
-    private LinearLayout row(String label,Supplier<String> detail,Runnable action){
+    private LinearLayout row(String label,View caption,Runnable action){
         LinearLayout row=a.box(false);
-        row.setMinimumHeight(a.dp(54));
+        row.setMinimumHeight(a.dp(56));
         inset(row);
-        LinearLayout caption=a.box(true);
-        TextView name=label(label);
-        caption.addView(name,a.F,a.W);
-        if(detail!=null){
-            TextView sub=a.text("",13,a.SUB,false);
-            sub.setPadding(0,a.dp(3),0,0);
-            caption.addView(sub,a.F,a.W);
-            bindings.add(()->{
-                String value=detail.get();
-                if(!value.contentEquals(sub.getText())){
-                    sub.setText(value);
-                    if(dialog==null&&sub.isShown()&&sub.isLaidOut())a.roll(sub,1);
-                }
-                sub.setVisibility(value.isEmpty()?View.GONE:View.VISIBLE);
-                row.setContentDescription(value.isEmpty()?label:label+", "+value);
-            });
-        }
         row.addView(caption,a.flex());
         row.setFocusable(true);
         row.setOnClickListener(v->{if(a.ready)action.run();});
@@ -181,16 +176,62 @@ final class SettingsPanel {
         add(row);
         return row;
     }
+    private LinearLayout description(String label,Supplier<String> detail,Runnable action){
+        LinearLayout caption=a.box(true);
+        caption.addView(label(label),a.F,a.W);
+        LinearLayout row=row(label,caption,action);
+        if(detail!=null){
+            TextView sub=a.text("",13,a.SUB,false);
+            sub.setPadding(0,a.dp(4),0,0);
+            caption.addView(sub,a.F,a.W);
+            bindDetail(row,label,sub,detail);
+        }
+        return row;
+    }
+    private void bindDetail(View row,String label,TextView sub,Supplier<String> detail){
+        bindings.add(()->{
+            String value=detail.get();
+            if(!value.contentEquals(sub.getText())){
+                sub.setText(value);
+                if(dialog==null&&sub.isShown()&&sub.isLaidOut())a.roll(sub,1);
+            }
+            sub.setVisibility(value.isEmpty()?View.GONE:View.VISIBLE);
+            row.setContentDescription(value.isEmpty()?label:label+", "+value);
+        });
+    }
 
     void item(String label,Supplier<String> value,Runnable action){
-        LinearLayout row=row(label,value,action);
+        TextView name=label(label);
+        TextView choice=a.text("",14,a.MINT,false);
+        choice.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        // Short choices sit by their arrow. Long ruleset names use the entire next line.
+        LinearLayout caption=new LinearLayout(a){
+            @Override protected void onMeasure(int w,int h){
+                float needed=name.getPaint().measureText(label)+a.dp(12)
+                    +choice.getPaint().measureText(choice.getText(),0,choice.length());
+                boolean stack=needed>MeasureSpec.getSize(w);
+                if(stack!=(getOrientation()==VERTICAL)){
+                    setOrientation(stack?VERTICAL:HORIZONTAL);
+                    choice.setGravity((stack?Gravity.START:Gravity.END)|Gravity.CENTER_VERTICAL);
+                    choice.setPadding(0,stack?a.dp(4):0,0,0);
+                }
+                super.onMeasure(w,h);
+            }
+        };
+        caption.setGravity(Gravity.CENTER_VERTICAL);
+        caption.addView(name,a.W,a.W);
+        caption.addView(choice,a.F,a.W);
+        LinearLayout row=row(label,caption,action);
+        bindDetail(row,label,choice,value);
         ImageView arrow=new ImageView(a);
-        arrow.setImageDrawable(a.inlineIcon("chevd",a.SUB));
-        row.addView(arrow,a.dp(22),a.dp(22));
+        arrow.setImageDrawable(a.inlineIcon("chevd",a.MINT));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.dp(20),a.dp(20));
+        lp.setMarginStart(a.dp(8));
+        row.addView(arrow,lp);
     }
 
     View action(String label,Supplier<String> detail,String button,Runnable clicked){
-        LinearLayout row=row(label,detail,clicked);
+        LinearLayout row=description(label,detail,clicked);
         TextView value=a.text(button,14,a.MINT,false);
         value.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         value.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
@@ -208,7 +249,7 @@ final class SettingsPanel {
         bindings.add(()->row.setVisibility(visible.getAsBoolean()?View.VISIBLE:View.GONE));
     }
     void toggle(String label,String detail,BooleanSupplier value,Runnable action){
-        LinearLayout row=row(label,detail==null?null:()->detail,action);
+        LinearLayout row=description(label,detail==null?null:()->detail,action);
         Switch mark=new Switch(a);
         mark.setFocusable(false);mark.setClickable(false);
         mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -241,7 +282,7 @@ final class SettingsPanel {
         Segments options=new Segments(a,label,labels,index,pick,false);
         bindings.add(options::refresh);
         if(stacked){
-            title.setPadding(0,0,0,a.dp(10));
+            title.setPadding(0,0,0,a.dp(8));
             holder.addView(title,a.F,a.W);
             holder.addView(options,a.F,a.W);
         }else{
@@ -255,64 +296,86 @@ final class SettingsPanel {
     static final class Segments extends FrameLayout {
         final MainActivity a;
         final View thumb;
-        final LinearLayout strip;
+        final TextView[] cells;
         final IntSupplier index;
         final boolean tabs;
-        int active=-1;
+        private int active=-1,columns,cellWidth,cellHeight,minWidth;
         Segments(MainActivity owner,String label,String[] labels,IntSupplier index,Consumer<Integer> pick,boolean tabs){
             super(owner);
             a=owner;this.index=index;this.tabs=tabs;
-            setBackground(a.pill(tabs?a.PANEL:a.BG,16));
-            thumb=new View(a);
-            thumb.setBackground(a.pill(tabs?a.BLUE:a.MINT,12));
-            addView(thumb,new FrameLayout.LayoutParams(0,0));
-            strip=a.box(false);
+            if(tabs){
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.F,a.W);
+                lp.setMargins(a.dp(16),0,a.dp(16),0);
+                setLayoutParams(lp);
+            }
+            setBackground(a.pill(tabs?a.PANEL:a.BG,14));
             int p=a.dp(4);
-            strip.setPadding(p,p,p,p);
-            int limit=labels.length;
-            for(int i=0;i<limit;i++){
+            setPadding(p,p,p,p);
+            thumb=new View(a);
+            thumb.setBackground(a.pill(tabs?a.BLUE:a.MINT,10));
+            addView(thumb);
+            cells=new TextView[labels.length];
+            for(int i=0;i<labels.length;i++){
                 int choice=i;
-                TextView cell=a.text(labels[i],tabs&&limit<4?14:13,a.INK,true);
-                cell.setGravity(Gravity.CENTER);cell.setMinHeight(a.dp(44));
-                cell.setPadding(a.dp(2),a.dp(4),a.dp(2),a.dp(4));
+                TextView cell=cells[i]=a.text(labels[i],tabs?14:13,a.INK,false);
+                cell.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+                cell.setGravity(Gravity.CENTER);cell.setMinHeight(a.dp(48));
+                cell.setPadding(p,p,p,p);
+                minWidth=Math.max(minWidth,(int)Math.ceil(cell.getPaint().measureText(labels[i]))+2*p);
                 cell.setContentDescription(label+", "+labels[i]);
                 cell.setOnClickListener(v->{
                     if(!a.ready)return;
                     if(choice!=active)pick.accept(choice);
                 });
-                a.interactive(cell,12);
-                strip.addView(cell,new LinearLayout.LayoutParams(0,a.F,1));
+                a.interactive(cell,10);
+                addView(cell);
             }
-            addView(strip,a.F,a.W);
         }
         void refresh(){
-            int limit=strip.getChildCount();
             int next=index.getAsInt();
             if(next==active)return;
             boolean animate=active>=0&&isShown()&&isLaidOut()&&a.motion();
             active=next;
-            for(int i=0;i<limit;i++){
-                TextView cell=(TextView)strip.getChildAt(i);
+            for(int i=0;i<cells.length;i++){
+                TextView cell=cells[i];
                 cell.setSelected(active==i);
                 cell.setTextColor(i==active?(tabs?a.MINT:a.BG):(tabs?a.SUB:a.INK));
             }
             position(animate);
         }
-        void position(boolean animate){
-            View cell=strip.getChildAt(active);
-            if(cell==null||cell.getWidth()==0)return;
-            int x=cell.getLeft(),y=cell.getTop();
-            thumb.layout(0,y,cell.getWidth(),cell.getBottom());
-            if(animate)thumb.animate().translationX(x).setDuration(140).setInterpolator(a.ease);
-            else {thumb.animate().cancel();thumb.setTranslationX(x);}
+        // Measure the actual labels at the current font scale. On a narrow screen
+        // reflow whole choices into a grid before a word can break across lines.
+        @Override protected void onMeasure(int w,int h){
+            int width=MeasureSpec.getSize(w);
+            int room=Math.max(0,width-getPaddingLeft()-getPaddingRight());
+            int fit=room/Math.max(minWidth,a.dp(48));
+            columns=fit>=cells.length?cells.length:cells.length==4&&fit>=2?2:1;
+            cellWidth=room/columns;
+            int exact=MeasureSpec.makeMeasureSpec(cellWidth,MeasureSpec.EXACTLY);
+            cellHeight=0;
+            for(TextView cell:cells){
+                cell.measure(exact,MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED));
+                cellHeight=Math.max(cellHeight,cell.getMeasuredHeight());
+            }
+            thumb.measure(exact,MeasureSpec.makeMeasureSpec(cellHeight,MeasureSpec.EXACTLY));
+            int height=cellHeight*(cells.length/columns)+getPaddingTop()+getPaddingBottom();
+            setMeasuredDimension(width,resolveSize(height,h));
         }
         @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
-            super.onLayout(changed,l,t,r,b);
-            if(changed)position(false);
-            else {
-                View cell=strip.getChildAt(active);
-                if(cell!=null)thumb.layout(0,cell.getTop(),cell.getWidth(),cell.getBottom());
+            thumb.layout(0,0,cellWidth,cellHeight);
+            int left=(r-l-columns*cellWidth)/2;
+            for(int i=0;i<cells.length;i++){
+                int col=getLayoutDirection()==LAYOUT_DIRECTION_RTL?columns-1-i%columns:i%columns;
+                int x=left+cellWidth*col, y=getPaddingTop()+cellHeight*(i/columns);
+                cells[i].layout(x,y,x+cellWidth,y+cellHeight);
             }
+            if(changed)position(false);
+        }
+        private void position(boolean animate){
+            if(active<0||cells[active].getWidth()==0)return;
+            int x=cells[active].getLeft(),y=cells[active].getTop();
+            if(animate)thumb.animate().translationX(x).translationY(y).setDuration(140).setInterpolator(a.ease);
+            else {thumb.animate().cancel();thumb.setTranslationX(x);thumb.setTranslationY(y);}
         }
     }
 
@@ -356,7 +419,7 @@ final class SettingsPanel {
     }
 
     void choice(String label,boolean selected,int swatch,Runnable action){
-        LinearLayout row=row(label,null,()->{dialog.dismiss();action.run();});
+        LinearLayout row=row(label,label(label),()->{dialog.dismiss();action.run();});
         row.setSelected(selected);
         if(swatch!=0){
             View sample=new View(a);
@@ -392,7 +455,7 @@ final class SettingsPanel {
             tile.setVisibility(visible?View.VISIBLE:View.GONE);
             if(visible){
                 LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)tile.getLayoutParams();
-                int gap=first?0:a.dp(22);
+                int gap=first?0:a.dp(24);
                 if(lp.topMargin!=gap){lp.topMargin=gap;tile.setLayoutParams(lp);}
                 first=false;
             }

@@ -5,6 +5,8 @@ import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.SharedPreferences;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.net.Uri;
 import android.text.Editable;
 import android.text.InputType;
@@ -270,7 +272,7 @@ final class CatalogTools {
         panel.action("Device name",()->SyncTools.name(a),"Rename",()->SyncTools.rename(a));
         panel.action("Welcome tour",null,"Show again",a::showTour);
 
-        panel.group(0,"Navigation bar","sync");
+        panel.group(0,"Navigation bar","navigation");
         navToggle(panel,"Show Sync","Hiding Sync keeps your paired devices.","syncShown");
         View sync=panel.action("Sync",null,"Open",()->a.showPage("SYNC"));
         panel.visibleWhen(sync,()->!local().getBoolean("syncShown",true));
@@ -477,31 +479,49 @@ final class CatalogTools {
             sheet.setPadding(a.dp(16),a.dp(8),a.dp(16),a.dp(16));
             TextView heading=a.heading("Filters",22);
             heading.setPadding(0,a.dp(10),0,a.dp(4));sheet.addView(heading,a.F,a.W);
-            body.setPadding(0,0,a.dp(4),a.dp(8));
+            body.setPadding(0,0,a.dp(4),a.dp(4));
             // The catalog bar already exposes every type and the five standard colors.
             // Imported catalogs can still offer colors without a quick swatch.
             for(String color:choices().labels[0])if(!BrowserPage.hasSwatch(color)){
                 pickers(0);break;
             }
-            TextView guide=a.text("Tap a value or drag across a range",13,a.SUB,false);
-            guide.setPadding(0,a.dp(4),0,a.dp(6));body.addView(guide,a.F,a.W);
+            android.content.res.Configuration config=a.getResources().getConfiguration();
+            float scale=config.fontScale*a.fontScale;
+            boolean large=scale>1.25f&&config.screenWidthDp<400;
+            // Use the full width for the ten values on the Level and Cost rows.
+            boolean stack=config.screenWidthDp<380||large;
+            boolean compact=stack&&config.screenHeightDp<=680;
+            TextView guide=a.text("Tap a value or drag to select a range",13,a.SUB,false);
+            guide.setPadding(0,a.dp(4),0,a.dp(compact?8:12));body.addView(guide,a.F,a.W);
             List<List<Integer>> stats=choices().stats;
             for(int k=0;k<stats.size();k++){
                 if(stats.get(k).isEmpty())continue;
                 String label=LABELS[k+4];
-                LinearLayout line=a.box(false);
-                TextView caption=a.text(label,13,a.SUB,true);
-                line.addView(caption,a.dp(46),a.W);
-                line.addView(new NumberStrip(k+4,stats.get(k)),a.flex());
+                LinearLayout line=a.box(stack);
+                TextView caption=a.text(label,14,a.INK,true);
+                caption.setPadding(0,0,a.dp(6),stack?a.dp(compact?2:4):0);
+                int labelWidth=Math.max(a.dp(48),(int)Math.ceil(caption.getPaint().measureText("Level"))+a.dp(8));
+                LinearLayout legend=a.box(!stack);
+                TextView range=a.text("",12,a.MINT,true);
+                range.setSingleLine();
+                range.setAutoSizeTextTypeUniformWithConfiguration(9,12,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+                legend.addView(caption,a.W,a.W);legend.addView(range,stack?a.W:a.F,a.W);
+                line.addView(legend,stack?a.F:labelWidth,a.W);
+                NumberStrip numbers=new NumberStrip(k+4,stats.get(k),range);
+                if(stack)line.addView(numbers,a.F,a.W);
+                else line.addView(numbers,a.flex());
                 LinearLayout.LayoutParams strip=new LinearLayout.LayoutParams(a.F,a.W);
-                strip.bottomMargin=a.dp(5);body.addView(line,strip);
+                strip.bottomMargin=a.dp(compact?4:8);body.addView(line,strip);
             }
-            pickers(2,3);
+            if(large){pickers(2);pickers(3);}
+            else pickers(2,3);
             trait.setHint("Trait contains…");
             trait.setContentDescription("Trait");
             trait.setTextSize(15*a.fontScale);
             trait.setTextColor(a.INK);trait.setHintTextColor(a.SUB);
-            trait.setBackground(a.pill(a.BG,14));trait.setPadding(a.dp(12),a.dp(8),a.dp(8),a.dp(8));
+            trait.setCompoundDrawablesRelative(a.inlineIcon("search",a.SUB),null,null,null);
+            trait.setCompoundDrawablePadding(a.dp(8));
+            trait.setBackground(a.pill(a.BG,12));trait.setPadding(a.dp(12),a.dp(8),a.dp(8),a.dp(8));
             trait.setSingleLine();trait.setMinHeight(a.dp(48));trait.setText(options.optString("traits"));
             trait.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
             trait.addTextChangedListener(new TextWatcher(){
@@ -521,7 +541,7 @@ final class CatalogTools {
             // Give excess height to the scrollable middle, keeping both actions above the IME.
             sheet.addView(scroll,new LinearLayout.LayoutParams(a.F,a.W,1));
             LinearLayout footer=a.box(false);
-            footer.setPadding(0,a.dp(4),0,0);
+            footer.setPadding(0,a.dp(8),0,0);
             TextView clear=a.button("Reset",v->reset());
             clear.setBackground(a.pill(a.BG,15));clear.setTextColor(a.INK);
             footer.addView(clear,a.dp(86),a.W);
@@ -536,7 +556,7 @@ final class CatalogTools {
             Window window=drawer.getWindow();
             window.setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
             window.setBackgroundDrawable(new android.graphics.drawable.InsetDrawable(a.pill(a.PANEL,24),a.dp(8)));
-            window.setLayout(Math.min(a.dp(496),a.getResources().getDisplayMetrics().widthPixels),a.W);
+            window.setLayout(a.getResources().getConfiguration().screenWidthDp<=496?a.F:a.dp(496),a.W);
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                 |WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
             window.setWindowAnimations(a.motion()?android.R.style.Animation_InputMethod:0);
@@ -578,7 +598,7 @@ final class CatalogTools {
                 });
             }
             LinearLayout.LayoutParams space=new LinearLayout.LayoutParams(a.F,a.W);
-            space.setMargins(0,a.dp(6),0,a.dp(8));
+            space.setMargins(0,a.dp(4),0,a.dp(8));
             body.addView(line,space);
         }
         boolean hasValues(String key){
@@ -613,21 +633,27 @@ final class CatalogTools {
         private final class NumberStrip extends LinearLayout {
             final String key;
             final List<Integer> values;
+            final Paint highlight=new Paint(Paint.ANTI_ALIAS_FLAG);
             final int slop=ViewConfiguration.get(a).getScaledTouchSlop();
             int anchor,end;
             float downX,downY;
-            NumberStrip(int field,List<Integer> numbers){
+            final TextView readout;
+            JSONArray beforeDrag;
+            NumberStrip(int field,List<Integer> numbers,TextView readout){
                 super(a);
+                this.readout=readout;
                 key=KEYS[field];values=numbers;
-                setBackground(a.pill(a.BG,13));
-                setPadding(a.dp(2),0,a.dp(2),0);
+                setBackground(a.pill(a.BG,12));
+                highlight.setColor(a.MINT);
+                setPadding(a.dp(4),0,a.dp(4),0);
                 setGravity(Gravity.CENTER_VERTICAL);
                 setBaselineAligned(false);
                 for(int number:values){
                     TextView chip=a.text(Integer.toString(number),13,a.INK,true);
                     chip.setGravity(Gravity.CENTER);
                     chip.setMaxLines(1);
-                    chip.setMinimumHeight(a.dp(40));
+                    chip.setMinimumHeight(a.dp(48));
+                    chip.setFontFeatureSettings("tnum");
                     chip.setAutoSizeTextTypeUniformWithConfiguration(9,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
                     chip.setContentDescription(LABELS[field]+" "+number);
                     chip.setOnClickListener(v->{
@@ -638,8 +664,7 @@ final class CatalogTools {
                         put(options,key,list);paint();commit();
                     });
                     a.interactive(chip,7);
-                    LinearLayout.LayoutParams lp=a.flex();lp.setMargins(a.dp(1),a.dp(3),a.dp(1),a.dp(3));
-                    addView(chip,lp);
+                    addView(chip,a.flex());
                 }
                 refresh.add(this::paint);
             }
@@ -649,18 +674,45 @@ final class CatalogTools {
             }
             void paint(){
                 JSONArray list=options.optJSONArray(key);
+                int first=-1,last=-1,count=0;
                 for(int i=0;i<values.size();i++){
                     TextView cell=(TextView)getChildAt(i);
                     boolean selected=find(list,values.get(i))>=0;
-                    if(cell.getBackground()!=null&&cell.isSelected()==selected)continue;
+                    if(selected){if(first<0)first=i;last=i;count++;}
+                    if(cell.isSelected()==selected)continue;
                     cell.setSelected(selected);
                     cell.setTextColor(selected?a.BG:a.INK);
-                    android.graphics.drawable.GradientDrawable bg=a.pill(selected?a.MINT:android.graphics.Color.TRANSPARENT,10);
-                    cell.setBackground(bg);
+                }
+                // Keep the readout outside the touch area. Distinguish a pair
+                // of discrete choices from a continuous run of numbers.
+                String summary="";
+                if(count==1)summary=String.valueOf(values.get(first));
+                else if(count>1){
+                    int low=values.get(first),high=values.get(last);
+                    if(high-low+1==count)summary=low+"–"+high;
+                    else if(count==2)summary=low+", "+high;
+                    else summary="×"+count;
+                }
+                readout.setText(summary);readout.setVisibility(count==0?GONE:VISIBLE);
+                invalidate();
+            }
+            // Draw a single band for adjacent values. Each number keeps its
+            // own accessible tap target, including in multi-range selections.
+            @Override protected void onDraw(Canvas canvas){
+                super.onDraw(canvas);
+                for(int i=0;i<getChildCount();i++){
+                    View first=getChildAt(i);
+                    if(!first.isSelected())continue;
+                    while(i+1<getChildCount()&&getChildAt(i+1).isSelected())i++;
+                    View last=getChildAt(i);
+                    int left=Math.min(first.getLeft(),last.getLeft());
+                    int right=Math.max(first.getRight(),last.getRight());
+                    canvas.drawRoundRect(left,a.dp(4),right,getHeight()-a.dp(4),a.dp(8),a.dp(8),highlight);
                 }
             }
             int at(float x){
-                int index=(int)(x*values.size()/Math.max(1,getWidth()));
+                int width=getWidth()-getPaddingLeft()-getPaddingRight();
+                int index=(int)((x-getPaddingLeft())*values.size()/Math.max(1,width));
                 index=Math.max(0,Math.min(values.size()-1,index));
                 return getLayoutDirection()==View.LAYOUT_DIRECTION_RTL?values.size()-1-index:index;
             }
@@ -675,6 +727,7 @@ final class CatalogTools {
             @Override public boolean onInterceptTouchEvent(MotionEvent e){
                 if(e.getActionMasked()==MotionEvent.ACTION_DOWN){
                     downX=e.getX();downY=e.getY();anchor=at(downX);end=-1;
+                    beforeDrag=options.optJSONArray(key);
                 }else if(e.getActionMasked()==MotionEvent.ACTION_MOVE){
                     float x=Math.abs(e.getX()-downX);
                     if(x>slop&&x>Math.abs(e.getY()-downY)){
@@ -692,7 +745,13 @@ final class CatalogTools {
                     range(e.getX());
                 if(e.getActionMasked()==MotionEvent.ACTION_CANCEL||e.getActionMasked()==MotionEvent.ACTION_UP){
                     requestDisallowInterceptTouchEvent(false);
-                    if(end>=0)commit();
+                    if(end>=0){
+                        if(e.getActionMasked()==MotionEvent.ACTION_CANCEL){
+                            if(beforeDrag==null)options.remove(key);else put(options,key,beforeDrag);
+                            paint();
+                        }
+                        commit();
+                    }
                 }
                 return true;
             }

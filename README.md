@@ -19,11 +19,11 @@ No account, no cloud server, no ads.
 
 Choose a download from [GitHub Releases](https://github.com/tsunsora/lock-on/releases/latest). The Windows and Android releases include a card database and artwork for offline use.
 
-| Platform | Download for 26.12.51 | How to run it |
+| Platform | Download for 26.12.52 | How to run it |
 | --- | --- | --- |
-| Windows x64 | [Installer (.msi)](https://github.com/tsunsora/lock-on/releases/download/v26.12.51/LockOn-26.12.51-windows.msi) | Run the MSI from your Windows account. On first install, choose a folder and an optional desktop shortcut. |
-| Windows x64 | [Portable (.zip)](https://github.com/tsunsora/lock-on/releases/download/v26.12.51/LockOn-26.12.51-windows.zip) | Extract the entire folder somewhere writable, then open **Lock On.exe**. |
-| Android 8 and later | [Signed APK](https://github.com/tsunsora/lock-on/releases/download/v26.12.51/LockOn-26.12.51-android.apk) | Install the APK on an ARM64 or x86-64 device. |
+| Windows x64 | [Installer (.msi)](https://github.com/tsunsora/lock-on/releases/download/v26.12.52/LockOn-26.12.52-windows.msi) | Run the MSI from your Windows account. On first install, choose a folder and an optional desktop shortcut. |
+| Windows x64 | [Portable (.zip)](https://github.com/tsunsora/lock-on/releases/download/v26.12.52/LockOn-26.12.52-windows.zip) | Extract the entire folder somewhere writable, then open **Lock On.exe**. |
+| Android 8 and later | [Signed APK](https://github.com/tsunsora/lock-on/releases/download/v26.12.52/LockOn-26.12.52-android.apk) | Install the APK on an ARM64 or x86-64 device. |
 
 Windows builds are unsigned. Windows may show a SmartScreen warning.
 

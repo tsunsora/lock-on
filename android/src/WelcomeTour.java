@@ -3,6 +3,7 @@ package app.lockon.rustlab;
 import android.app.Dialog;
 import android.content.res.Configuration;
 import android.graphics.*;
+import android.os.Bundle;
 import android.graphics.drawable.*;
 import android.view.*;
 import android.widget.*;
@@ -21,10 +22,10 @@ final class WelcomeTour {
     private final MainActivity a;
     private final Dialog dialog;
     private final ScrollView scroll;
-    private final LinearLayout page,steps;
+    private final LinearLayout page,steps,visual;
     private final TextView title,body,skip,back,next;
     private final String[] art={"","",""};
-    private final int width,height,picture;
+    private final int width,height,picture,artWidth;
     private int current=-1, copies=1, theme;
     private float startX,startY;
     private boolean swipe;
@@ -33,19 +34,31 @@ final class WelcomeTour {
     private LinearLayout options;
     private FrameLayout scene;
 
-    static void show(MainActivity a){
-        if(a.isFinishing()||a.isDestroyed()||!a.ready)return;
-        new WelcomeTour(a);
+    Bundle save(){
+        Bundle state=new Bundle();
+        state.putInt("step",current);
+        state.putInt("copies",copies);
+        state.putInt("theme",theme);
+        return state;
     }
+    void close(){dialog.dismiss();}
     private int dp(int n){return a.dp(n);}
 
-    private WelcomeTour(MainActivity activity){
+    WelcomeTour(MainActivity activity,Bundle state,Runnable onDismiss){
         a=activity;
         Configuration config=a.getResources().getConfiguration();
-        width=Math.max(232,Math.min(560,config.screenWidthDp-32));
-        height=Math.min(516,config.screenHeightDp-48);
-        picture=height<440?152:height<496?180:204;
+        boolean split=config.screenHeightDp<480&&config.screenWidthDp>=600;
+        int panelWidth=Math.max(232,Math.min(split?672:560,config.screenWidthDp-32));
+        // Edge-to-edge Android reports the full display, including the gesture bar.
+        height=Math.min(516,config.screenHeightDp-(split?72:48));
+        artWidth=split?288:panelWidth;
+        width=split?panelWidth-artWidth:panelWidth;
+        picture=split?Math.min(204,Math.max(144,height-60)):height<440?152:height<496?180:204;
         theme=Math.max(0,Arrays.asList(THEMES).indexOf(a.pref("settings.theme","DARK")));
+        if(state!=null){
+            theme=state.getInt("theme",theme);
+            copies=state.getInt("copies",1);
+        }
         showcase();
         dialog=new Dialog(a){
             @Override public boolean dispatchTouchEvent(MotionEvent e){
@@ -70,18 +83,30 @@ final class WelcomeTour {
         };
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setCanceledOnTouchOutside(false);
+        dialog.setOnDismissListener(d->onDismiss.run());
         dialog.setOnKeyListener((d,key,event)->{
             if(key!=KeyEvent.KEYCODE_DPAD_LEFT&&key!=KeyEvent.KEYCODE_DPAD_RIGHT)return false;
             if(event.getAction()==KeyEvent.ACTION_UP)go(current+(key==KeyEvent.KEYCODE_DPAD_RIGHT?1:-1));
             return true;
         });
-        LinearLayout panel=a.box(true);panel.setGravity(Gravity.TOP);
+        LinearLayout panel=a.box(!split);panel.setGravity(Gravity.TOP);
         GradientDrawable surface=a.pill(a.PANEL,22);surface.setStroke(1,(a.SUB&0xffffff)|0x40000000);
         panel.setBackground(surface);panel.setClipToOutline(true);
-        scroll=new ScrollView(a);scroll.setVerticalScrollBarEnabled(false);
-        panel.addView(scroll,new LinearLayout.LayoutParams(F,0,1));
-        page=a.box(true);page.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);
-        scroll.addView(page,F,W);
+        // In landscape, keep the illustration and step selector in view while the
+        // instructions scroll independently. The practice controls stay reachable.
+        LinearLayout content=panel,progress=panel;
+        if(split){
+            progress=a.box(true);panel.addView(progress,dp(artWidth),F);
+            content=a.box(true);panel.addView(content,new LinearLayout.LayoutParams(0,F,1));
+        }
+        scroll=new ScrollView(a);scroll.setVerticalScrollBarEnabled(true);
+        content.addView(scroll,new LinearLayout.LayoutParams(F,0,1));
+        page=a.box(true);page.setGravity(Gravity.CENTER_HORIZONTAL|(split?Gravity.CENTER_VERTICAL:Gravity.TOP));
+        scroll.setFillViewport(split);scroll.addView(page,F,W);
+        if(split){
+            visual=a.box(true);visual.setBackgroundColor(a.BLUE);
+            progress.addView(visual,new LinearLayout.LayoutParams(F,0,1));
+        }else visual=page;
         title=a.heading("",width<340?23:26);title.setGravity(Gravity.CENTER);
         title.setPadding(dp(16),dp(16),dp(16),dp(8));
         title.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -89,7 +114,7 @@ final class WelcomeTour {
         body.setPadding(dp(20),0,dp(20),dp(10));body.setLineSpacing(0,1.12f);
 
         steps=a.box(false);steps.setGravity(Gravity.CENTER);
-        panel.addView(steps,Math.min(dp(288),dp(width)),dp(48));
+        progress.addView(steps,Math.min(dp(288),dp(artWidth)),dp(48));
         ((LinearLayout.LayoutParams)steps.getLayoutParams()).gravity=Gravity.CENTER_HORIZONTAL;
         for(int i=0;i<TITLES.length;i++){
             int index=i;
@@ -107,14 +132,14 @@ final class WelcomeTour {
         footer.addView(skip,W,W);
         footer.addView(new Space(a),a.flex());
         footer.addView(back,dp(48),dp(48));
-        footer.addView(next,W,W);panel.addView(footer,F,W);
+        footer.addView(next,W,W);content.addView(footer,F,W);
         dialog.setContentView(panel);
         Window window=dialog.getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));window.setDimAmount(.58f);
         if(!a.motion())window.setWindowAnimations(0);
-        go(0);
+        go(state==null?0:state.getInt("step"));
         dialog.show();
-        window.setLayout(dp(width),dp(height));
+        window.setLayout(dp(panelWidth),dp(height));
     }
 
     private void finish(){
@@ -142,7 +167,9 @@ final class WelcomeTour {
                 mark.setScaleX(.45f);mark.animate().scaleX(1).setDuration(170).setInterpolator(a.ease);
             }else{mark.animate().cancel();mark.setScaleX(1);}
         }
-        page.removeAllViews();scene=new FrameLayout(a);
+        page.removeAllViews();
+        if(visual!=page)visual.removeAllViews();
+        scene=new FrameLayout(a);
         scene.setBackgroundColor(a.BLUE);
         for(int i=0;i<3;i++){
             View ring=new View(a);GradientDrawable circle=a.pill(Color.TRANSPARENT,256);
@@ -150,7 +177,7 @@ final class WelcomeTour {
             circle.setStroke(dp(1),(a.MINT&0xffffff)|((42-i*10)<<24));
             ring.setBackground(circle);center(scene,ring,picture+12+i*76,picture+12+i*76,0,0);
         }
-        page.addView(scene,F,dp(picture));title.setText(TITLES[current]);
+        visual.addView(scene,F,visual==page?dp(picture):F);title.setText(TITLES[current]);
         page.addView(title,F,W);page.addView(body,F,W);
         switch(step){
             case 0:
@@ -175,7 +202,10 @@ final class WelcomeTour {
             case 5:appearance();break;
         }
         scroll.scrollTo(0,0);
-        if(direction!=0)a.arrive(page,direction);
+        if(direction!=0){
+            a.arrive(page,direction);
+            if(visual!=page)a.arrive(scene,direction);
+        }
     }
 
     // Resolve just three local printing keys. No network access or saved deck is needed.
@@ -224,7 +254,7 @@ final class WelcomeTour {
         a.load(image,art[index],false);
     }
     private void database(){
-        int w=Math.min((width-54)/3,(picture-42)*63/88);
+        int w=Math.min((artWidth-54)/3,(picture-42)*63/88);
         for(int i=0;i<3;i++){
             int x=(i-1)*(w+10);
             for(int n=2;n>0;n--){
@@ -246,8 +276,8 @@ final class WelcomeTour {
         page.addView(credit,F,W);
     }
     private void sampleDeck(){
-        int w=Math.min((width-176),(picture-38)*63/88);
-        card(scene,1,w,-78,0,-5);
+        int w=Math.min((artWidth-186),(picture-38)*63/88);
+        card(scene,1,w,-76,0,-5);
         LinearLayout controls=a.box(true);controls.setGravity(Gravity.CENTER);
         controls.setPadding(dp(8),dp(10),dp(8),dp(10));controls.setBackground(a.pill(a.PANEL,14));
         demoCount=a.heading("",18);demoCount.setGravity(Gravity.CENTER);
@@ -263,7 +293,7 @@ final class WelcomeTour {
         add=a.iconButton("plus","Add practice copy",v->{if(copies<4){copies++;demo();}});
         remove.setBackground(null);add.setBackground(null);
         adjust.addView(remove,dp(48),dp(48));adjust.addView(quantity,a.flex());adjust.addView(add,dp(48),dp(48));
-        controls.addView(adjust,F,W);center(scene,controls,146,124,w/2+7,0);
+        controls.addView(adjust,F,W);center(scene,controls,146,124,w/2+5,0);
         demo();
     }
     private void demo(){
@@ -275,11 +305,14 @@ final class WelcomeTour {
         demoCount.setTextColor(color);gauge.setBackground(a.pill(color,3));gauge.setPivotX(0);
         if(a.motion()&&gauge.isAttachedToWindow())gauge.animate().scaleX(count/50f).setDuration(150);
         else gauge.setScaleX(count/50f);
-        body.setText(copies==4?"The gold bar marks 50 cards. Try Analysis to check your deck, Test for an opening hand or More for versions and exports.":
-            "Tap + to reach 50 in this sample deck. Your decks stay unchanged. In the editor, use Add cards to find new cards.");
+        String test=a.phone.testDestination();
+        if(copies<4)body.setText("Tap + to reach 50 in this practice deck. Your saved decks stay unchanged.");
+        else body.setText("The gold bar marks 50 cards. "+(test.isEmpty()?
+            "Tap a card in your deck to inspect it or choose its artwork.":
+            "In your own deck, open "+test+" to try an opening hand."));
     }
     private void search(){
-        int w=Math.min(264,width-48);
+        int w=Math.min(264,artWidth-48);
         TextView field=a.text("Search cards",15,a.SUB,false);
         field.setCompoundDrawablesRelative(a.inlineIcon("search",a.SUB),null,a.inlineIcon("sliders",a.MINT),null);
         field.setPadding(dp(12),0,dp(12),0);field.setCompoundDrawablePadding(dp(8));
@@ -287,10 +320,10 @@ final class WelcomeTour {
         center(scene,field,w,44,0,picture/2-36);
         int thumb=Math.min((w-14)/3,(picture-78)*63/88);
         for(int i=0;i<3;i++)card(scene,i,thumb,(i-1)*(thumb+8),-28,0);
-        body.setText("Search at the bottom of Cards. Tap a color or choose a type, then open Filters for level, cost and more. Tap any card to inspect it.");
+        body.setText("Search by name or number in Cards. Narrow the results by color or type, or open Filters to select a level or cost.");
     }
     private void devices(){
-        int space=Math.min(84,(width-100)/2);
+        int space=Math.min(84,(artWidth-100)/2);
         for(int i=0;i<3;i++){
             ImageView device=new ImageView(a);int size=i==1?44:76;
             device.setImageDrawable(a.icon(i==0?"phone":i==1?"wifi":"desktop",a.MINT));
@@ -298,10 +331,11 @@ final class WelcomeTour {
             if(i!=1){device.setBackground(a.pill(a.PANEL,18));device.setElevation(dp(3));}
             center(scene,device,size,size,(i-1)*space,0);
         }
-        body.setText("Connect your phone and PC to the same Wi-Fi, then pair them in Sync. Share decks directly without an account.");
+        body.setText("Connect your phone and PC to the same Wi-Fi. Pair them in Sync to share decks without an account.");
     }
     private void appearance(){
-        body.setText("System follows your phone’s theme. Change the theme, interface size and animations in Settings under Appearance.");
+        String section=a.phone.wide()?"Appearance":"Theme";
+        body.setText("System follows your phone’s theme. Adjust colors, text size and motion in Settings → "+section+".");
         options=a.box(false);options.setPadding(dp(4),dp(4),dp(4),dp(4));options.setBackground(a.pill(a.BLUE,14));
         String[] labels={"System","Sky","Twilight"};
         for(int i=0;i<labels.length;i++){
@@ -312,7 +346,7 @@ final class WelcomeTour {
             options.addView(option,new LinearLayout.LayoutParams(0,dp(48),1));
         }
         page.addView(options,dp(Math.min(338,width-32)),W);
-        int w=Math.min(248,width-48);
+        int w=Math.min(248,artWidth-48);
         LinearLayout sample=a.box(true);sample.setPadding(dp(14),dp(8),dp(14),dp(10));
         TextView name=a.heading("My decks",17);sample.addView(name,F,W);
         FrameLayout covers=new FrameLayout(a);sample.addView(covers,F,dp(86));

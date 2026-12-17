@@ -1,5 +1,15 @@
 # Changelog
 
+## 26.12.52 (2026-12-17)
+
+- Sort now uses up and down arrows on Windows and Android. The deck stack, card, list and grid icons are easier to tell apart at small sizes.
+- Android groups Sort and View beside search in the deck library. Decks without covers take less room, and the selection highlight moves behind the active navigation icon.
+- The editor fits three cards across a 320 dp phone at standard text size. Larger text gets wider editing controls. Search keeps the Main or Side destination and result count visible while typing.
+- Color filters show black initials and mark selections with a check. The deck name and colors stay together. Dragging across filter values shows the selected range beside the label.
+- Analysis, Base and Edit as text have clearer icons. Screen readers identify which card or deck a repeated action affects.
+- Settings choices wrap as a group on small screens. Sync brings pairing actions closer to the bottom and shows discovery status beside the Wi-Fi icon.
+- The Welcome Tour keeps your place, practice count and theme preview when you rotate the phone. In landscape, instructions sit beside the demo.
+
 ## 26.12.51 (2026-12-16)
 
 - Android shows one cover per deck in the gallery. Switch to the compact list to see more decks at once. Your previous layout choice is preserved.

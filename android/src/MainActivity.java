@@ -37,7 +37,9 @@ public final class MainActivity extends Activity {
     GridView list;
     DeckTabs openDecks;
     PhoneShell phone;
-    boolean freshProfile;
+    private boolean freshProfile;
+    private WelcomeTour tour;
+    private Bundle savedTour;
     private DeckTabs.Position initialView;
     private boolean initialDeck;
     FrameLayout dropZone;
@@ -179,6 +181,7 @@ public final class MainActivity extends Activity {
     final class PressButton extends TextView {
         private Drawable symbol;
         PressButton(){super(MainActivity.this);}
+        @Override public CharSequence getAccessibilityClassName(){return Button.class.getName();}
         void symbol(Drawable icon){symbol=icon;invalidate();}
         @Override protected void onDraw(Canvas canvas){
             if(symbol==null){super.onDraw(canvas);return;}
@@ -316,6 +319,7 @@ public final class MainActivity extends Activity {
         if(state!=null){
             selectedArchive=state.getString("selectedArchive");
             tools.restorePanel(state);
+            savedTour=state.getBundle("tour");
         }
         phone=new PhoneShell(this,state);
         openDecks.retain((DeckTabs.Saved)getLastNonConfigurationInstance());
@@ -343,8 +347,10 @@ public final class MainActivity extends Activity {
     void browserDefaultsChanged(){openDecks.defaultsChanged();}
     void filtersChanged(){if(phone!=null)phone.browser.filtersChanged();}
     void showTour(){
+        if(isFinishing()||isDestroyed()||!ready||tour!=null)return;
+        tour=new WelcomeTour(this,savedTour,()->tour=null);
+        savedTour=null;
         getPreferences(0).edit().putBoolean("tourSeen",true).apply();
-        WelcomeTour.show(this);
     }
     TextView heading(String value,int size){
         TextView title=text(value,size,INK,true);
@@ -357,7 +363,7 @@ public final class MainActivity extends Activity {
     PressButton iconButton(String icon,String label,View.OnClickListener action){
         PressButton b=button("",action);
         b.symbol(icon(icon,INK));b.setBackground(null);b.setContentDescription(label);
-        b.setMinWidth(dp(44));b.setMinHeight(dp(44));b.setPadding(0,0,0,0);
+        b.setMinWidth(dp(48));b.setMinHeight(dp(48));b.setPadding(0,0,0,0);
         return b;
     }
     public boolean onKeyShortcut(int key,KeyEvent e){
@@ -393,6 +399,8 @@ public final class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle state){
         state.putString("selectedArchive",selectedArchive);
         phone.save(state);tools.savePanel(state);
+        // A configuration change can happen again before the catalog has loaded.
+        if(tour!=null||savedTour!=null)state.putBundle("tour",tour!=null?tour.save():savedTour);
         super.onSaveInstanceState(state);
     }
     void pick(int code){
@@ -709,7 +717,10 @@ public final class MainActivity extends Activity {
                             initialView=null;
                         }
                         render(page,searchOnly||focus);
-                        if(init)phone.start();
+                        if(init){
+                            phone.start();
+                            if(savedTour!=null||(freshProfile&&!getPreferences(0).getBoolean("tourSeen",false)))showTour();
+                        }
                         else if(switching&&success==null)phone.showEditor("DECK",false);
                         else if(!switching&&focus){phone.showEditor("DECK",false);if(!phone.wide())openDecks.restore(true);}
                         else if(change&&!switching)phone.changed(op);
@@ -972,26 +983,31 @@ public final class MainActivity extends Activity {
             if(step!=null)return;
             details();
             qty=text("",16,INK,true);step=box(false);
+            qty.setFontFeatureSettings("tnum");
             minus=stepButton(false,v->change(-1));plus=stepButton(true,v->change(1));
             add=button("Add",v->change(1));
-            qty.setGravity(Gravity.CENTER);qty.setMaxLines(1);qty.setTextColor(MINT);
+            qty.setGravity(Gravity.CENTER);qty.setMaxLines(1);
+            qty.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             qty.setAutoSizeTextTypeUniformWithConfiguration(10,16,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-            step.setBackground(pill(tile?PANEL:BG,14));
+            step.setBackground(pill(tile?PANEL:BG,10));
             // Tapping the count or a disabled + should never open the artwork.
             step.setClickable(true);step.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             minus.setBackground(null);plus.setBackground(null);
             ((PressButton)plus).symbol(icon("plus",MINT));
-            int buttonSize=tile?37:48;
-            step.addView(minus,dp(buttonSize),dp(44));
-            step.addView(qty,new LinearLayout.LayoutParams(0,dp(44),1));
-            step.addView(plus,dp(buttonSize),dp(44));
-            add.setBackground(pill(BLUE,14));
+            // Split the available width evenly on either side of the count.
+            // List rows cap the stepper so the buttons stay near their value.
+            step.addView(minus,new LinearLayout.LayoutParams(0,F,1));
+            qty.setMinWidth(dp(16));
+            qty.setMaxWidth(dp(32));
+            step.addView(qty,W,F);
+            step.addView(plus,new LinearLayout.LayoutParams(0,F,1));
+            add.setBackground(pill(BLUE,10));
             add.setAutoSizeTextTypeUniformWithConfiguration(10,15,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             add.setPadding(dp(4),0,dp(4),0);
             add.setMinHeight(0);add.setMaxLines(1);
             for(View control:new View[]{step,add}){
-                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(F,dp(44));
-                if(tile)lp.topMargin=dp(6);
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(tile?F:dp(126),dp(48));
+                if(tile)lp.topMargin=dp(4);
                 info.addView(control,lp);
             }
         }
@@ -1036,7 +1052,6 @@ public final class MainActivity extends Activity {
             boolean buttons=phone.editor()&&editable&&card.optBoolean("playable");
             if(buttons){
                 controls();
-                minus.setContentDescription("Remove "+title);
                 quantity();
             }else if(step!=null){
                 step.setVisibility(GONE);add.setVisibility(GONE);
@@ -1058,8 +1073,15 @@ public final class MainActivity extends Activity {
             String action=!canAdd?"Limit":outside?"Off-color":"Add";
             if(!action.contentEquals(add.getText()))add.setText(action);
             add.setTextColor(outside?GOLD:MINT);
-            add.setContentDescription("Add "+card.optString("name")+(outside?", off-color":side?" to side":" to deck"));
-            plus.setContentDescription((canAdd?"Add ":"Max copies of ")+card.optString("name"));
+            String deck=side?"side deck":"main deck",name=card.optString("name");
+            String count=q+" in "+deck;
+            String limit="Copy limit reached for "+name+", "+count;
+            if(q==0){
+                add.setContentDescription(canAdd?"Add "+name+" to "+deck+(outside?", off-color":""):limit);
+            }else{
+                minus.setContentDescription("Remove one "+name+", "+count);
+                plus.setContentDescription(canAdd?"Add one "+name+", "+count:limit);
+            }
         }
     }
     final BaseAdapter adapter=new BaseAdapter(){
@@ -1075,5 +1097,9 @@ public final class MainActivity extends Activity {
     protected void onResume(){super.onResume();SyncTools.resume(this);updates.resume(this);}
     protected void onPause(){updates.pause(this);super.onPause();}
     protected void onStop(){SyncTools.background(this);super.onStop();}
-    protected void onDestroy(){tools.closePanel();updates.detach(this);search.removeCallbacks(filter);SyncTools.close(this);images.shutdownNow();super.onDestroy();}
+    protected void onDestroy(){
+        if(tour!=null)tour.close();
+        tools.closePanel();updates.detach(this);search.removeCallbacks(filter);
+        SyncTools.close(this);images.shutdownNow();super.onDestroy();
+    }
 }

@@ -1050,15 +1050,15 @@ component Stepper inherits Rectangle {
     in property <Tile> item;
     callback adjust(int);
     height: 40px; border-radius: 8px; background: Palette.button;
-    if root.item.count == 0: Action {height:parent.height; width:parent.width; label:root.item.tag == "" ? "Add" : root.item.tag; selected:true; glyph:@image-url("../assets/plus.svg");
+    if root.item.count == 0: Action {height:parent.height; width:parent.width; label:root.item.tag == "" ? "Add" : root.item.tag; accessible-label:self.label + " " + root.item.title; selected:true; glyph:@image-url("../assets/plus.svg");
         available:root.item.limit > 0; fire=>{root.adjust(1);} }
     if root.item.count > 0: Rectangle {
-        Action {x:0px; label:"Remove one"; icon-only:true; plain:true; glyph:@image-url("../assets/minus.svg"); height:parent.height; width:parent.width / 3; fire=>{root.adjust(-1);}}
+        Action {x:0px; label:"Remove one"; accessible-label:self.label + " " + root.item.title; icon-only:true; plain:true; glyph:@image-url("../assets/minus.svg"); height:parent.height; width:parent.width / 3; fire=>{root.adjust(-1);}}
         RollingCount {
             width:parent.width / 3; count:root.item.count;
             changing:root.item.id == EditFeedback.card && root.item.in-side == EditFeedback.side;
         }
-        Action {x:parent.width - self.width; label:"Add one"; icon-only:true; plain:true; glyph:@image-url("../assets/plus.svg"); height:parent.height; width:parent.width / 3; available:root.item.count < root.item.limit; fire=>{root.adjust(1);}}
+        Action {x:parent.width - self.width; label:"Add one"; accessible-label:self.label + " " + root.item.title; icon-only:true; plain:true; glyph:@image-url("../assets/plus.svg"); height:parent.height; width:parent.width / 3; available:root.item.count < root.item.limit; fire=>{root.adjust(1);}}
     }
 }
 
@@ -2463,7 +2463,7 @@ export component App inherits Window {
                     }else if(e.kind==PointerEventKind.cancel){root.moving=-1;}
                     else if(e.kind==PointerEventKind.down && e.button==PointerEventButton.right){root.context-at(self.absolute-position.x+self.mouse-x+195px,self.absolute-position.y+self.mouse-y);root.act("deck-actions",i);}}
                 }
-                Action {x:parent.width - 42px;y:parent.ty + 3px;width:36px;height:36px;icon-only:true;plain:true;label:"Deck menu"; glyph:@image-url("../assets/more.svg"); fire=>{root.context-at(self.absolute-position.x+36px,self.absolute-position.y+38px);root.act("deck-actions",i);}}
+                Action {x:parent.width - 42px;y:parent.ty + 3px;width:36px;height:36px;icon-only:true;plain:true;label:"Deck menu"; accessible-label:self.label + " for " + deck.title; glyph:@image-url("../assets/more.svg"); fire=>{root.context-at(self.absolute-position.x+36px,self.absolute-position.y+38px);root.act("deck-actions",i);}}
             }
         }
         if root.moving>=0: Rectangle { x:root.move-x + 10px; y:root.move-y; width:180px; height:42px; border-radius:8px; background:Palette.selected;

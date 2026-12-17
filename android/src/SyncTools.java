@@ -19,6 +19,8 @@ import org.json.*;
 final class SyncTools {
     private static final int SCAN = 5601;
     private static final String SERVICE = "_lockon._tcp.";
+    private static final String SEARCHING = "Looking for nearby computers…";
+    private static final String UNAVAILABLE = "Discovery unavailable. Enter the computer address.";
     private static final Map<MainActivity,SyncTools> owners = new IdentityHashMap<>();
     private final MainActivity a;
     private final SyncKeys keys;
@@ -220,32 +222,27 @@ final class SyncTools {
         final List<NsdServiceInfo> devices=new ArrayList<>();
         final LinkedHashSet<String> chosen=new LinkedHashSet<>();
         JSONArray rows;
-        String status="Looking for nearby computers…";
+        String status=SEARCHING;
         boolean loading,loadFailed;
 
         final SettingsPanel.Segments tabs;
 
         Screen() {
-            int inset=Math.max(0,(a.getResources().getDisplayMetrics().widthPixels-a.dp(760))/2);
+            int inset=Math.max(0,(a.phone.pageWidth()-a.dp(760))/2);
             root.setPadding(inset,0,inset,0);
-            LinearLayout header=a.box(false);
-            header.setPadding(a.dp(16),a.dp(8),a.dp(12),a.dp(4));
-            TextView title=a.heading("Sync",26);
-            title.setMinHeight(a.dp(44));
-            if(Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);
-            header.addView(title,a.flex());
-            header.addView(a.iconButton("info","Troubleshoot",v->a.show("Troubleshoot",
-                "Some guest networks block connections between devices. Check the computer’s private network firewall settings. You can also enter its address from Devices.")),
-                a.dp(44),a.dp(44));
+            LinearLayout header=SettingsPanel.header(a,"Sync",false);
+            TextView help=a.iconButton("info","Troubleshoot",v->a.show("Troubleshoot",
+                "Some guest networks block connections between devices. Check the computer’s private network firewall settings. You can also enter its address from Devices."));
+            help.setBackground(a.pill(a.PANEL,14));
+            header.addView(help,a.dp(48),a.dp(48));
             root.addView(header,a.F,a.W);
             tabs=new SettingsPanel.Segments(a,"Sync",new String[]{"Devices","Send decks"},
                 ()->sending?1:0,index->selectTab(index==1),true);
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.F,a.W);
-            lp.setMargins(a.dp(16),a.dp(4),a.dp(16),a.dp(4));
-            root.addView(tabs,lp);
+            root.addView(tabs);
+            scroll.setFillViewport(true);
             scroll.setScrollBarSize(a.dp(3));
             scroll.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_OVERLAY);
-            content.setPadding(a.dp(16),a.dp(10),a.dp(16),a.dp(28));
+            content.setPadding(a.dp(16),a.dp(16),a.dp(16),a.dp(24));
             scroll.addView(content,a.F,a.W);
             root.addView(scroll,new LinearLayout.LayoutParams(a.F,0,1));
             root.addOnAttachStateChangeListener(this);
@@ -271,29 +268,29 @@ final class SyncTools {
         void start() {
             if(closed||!foreground||current!=this||device==null||device.isEmpty()||discovery!=null)return;
             devices.clear();
-            status=nsd==null?"Discovery unavailable. Enter the computer address.":"Looking for nearby computers…";
+            status=nsd==null?UNAVAILABLE:SEARCHING;
             redraw();
             if(nsd!=null)discover(this);
         }
-        ImageView badge(String symbol,int surface){
+        ImageView badge(String symbol){
             ImageView icon=new ImageView(a);
             icon.setImageDrawable(a.icon(symbol,a.MINT));
-            icon.setBackground(a.pill(surface,24));
-            int p=a.dp(9);
+            icon.setBackground(a.pill(a.BLUE,12));
+            int p=a.dp(8);
             icon.setPadding(p,p,p,p);
             return icon;
         }
         LinearLayout deviceRow(String symbol,String name,String detail,String action,Runnable tap){
             boolean local=symbol.equals("phone");
             LinearLayout row=a.box(false),copy=EditorPages.column(a);
-            row.setPadding(a.dp(14),a.dp(13),a.dp(16),a.dp(13));
-            row.setMinimumHeight(a.dp(68));
-            row.setBackground(a.pill(a.PANEL,16));
-            row.addView(badge(symbol,a.BLUE),a.dp(40),a.dp(40));
-            copy.setPadding(a.dp(12),0,a.dp(8),0);
+            row.setPadding(a.dp(16),a.dp(12),a.dp(16),a.dp(12));
+            row.setMinimumHeight(a.dp(72));
+            row.setBackground(a.pill(a.PANEL,14));
+            row.addView(badge(symbol),a.dp(40),a.dp(40));
+            copy.setPaddingRelative(a.dp(12),0,a.dp(8),0);
             if(local)EditorPages.add(copy,a.text(detail,13,a.SUB,false),0);
-            EditorPages.add(copy,a.text(name,15,a.INK,true),3);
-            if(!local&&!detail.isEmpty())EditorPages.add(copy,a.text(detail,13,a.SUB,false),3);
+            EditorPages.add(copy,a.text(name,15,a.INK,true),4);
+            if(!local&&!detail.isEmpty())EditorPages.add(copy,a.text(detail,13,a.SUB,false),4);
             row.addView(copy,a.flex());
             TextView link=a.text(action,14,a.MINT,true);
             link.setMaxWidth((a.getResources().getDisplayMetrics().widthPixels-a.dp(100))/2);
@@ -301,13 +298,13 @@ final class SyncTools {
             row.addView(link);
             row.setContentDescription(name+", "+detail+", "+(local?"Rename":action.isEmpty()?"Manage":action));
             row.setFocusable(true);
-            row.setOnClickListener(v->tap.run());a.interactive(row,16);
+            row.setOnClickListener(v->tap.run());a.interactive(row,14);
             return row;
         }
         void section(LinearLayout parent,String text){
-            TextView title=a.heading(text,17);
+            TextView title=a.heading(text,18);
             if(Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);
-            EditorPages.add(parent,title,20);
+            EditorPages.add(parent,title,24);
         }
         void redraw() {
             if(current!=this)return;
@@ -335,10 +332,14 @@ final class SyncTools {
                         }),8);
                 }
             }
-            EditorPages.add(content,nearby,20);
+            // Keep pairing within thumb reach. The whole page still scrolls when
+            // discovery fills the list or enlarged type needs the extra space.
+            LinearLayout.LayoutParams space=new LinearLayout.LayoutParams(a.F,a.W,sending?0:1);
+            space.topMargin=a.dp(24);
+            content.addView(nearby,space);
             updateNearby();
             if(!sending){
-                EditorPages.add(content,a.primary("Scan QR code",v->scan()),16);
+                EditorPages.add(content,a.primary("Scan QR code",v->scan()),24);
                 EditorPages.add(content,a.button("Enter address or pairing link",v->manual("")),8);
             }
         }
@@ -370,14 +371,14 @@ final class SyncTools {
             section(content,title);
             String message=empty?"Create or import a deck in Decks to send it to your computer.":
                 "Copies include cards, notes and tags. Folders and match logs stay on this device.";
-            EditorPages.add(content,a.text(message,14,a.SUB,false),6);
+            EditorPages.add(content,a.text(message,14,a.SUB,false),8);
             if(empty)return;
             if(rows==null){
                 EditorPages.add(content,a.text("Loading decks…",14,a.SUB,false),12);
             }else{
                 TextView choose=chosen.isEmpty()?a.primary("Choose decks",v->chooseDecks(null)):
                     a.button("Change selection",v->chooseDecks(null));
-                EditorPages.add(content,choose,12);
+                EditorPages.add(content,choose,16);
             }
         }
         void chooseDecks(JSONObject peer){
@@ -470,7 +471,7 @@ final class SyncTools {
         }
         CheckBox check(String text,boolean group){
             CheckBox b=new CheckBox(a);b.setText(text);b.setTextSize((group?15:14)*a.fontScale);
-            b.setTextColor(group?a.MINT:a.INK);b.setMinHeight(a.dp(46));
+            b.setTextColor(group?a.MINT:a.INK);b.setMinHeight(a.dp(48));
             b.setButtonTintList(android.content.res.ColorStateList.valueOf(a.MINT));
             return b;
         }
@@ -493,31 +494,23 @@ final class SyncTools {
                 if(known==null||!known.optString("host").equals(info.getHost().getHostAddress())
                         ||known.optInt("port")!=info.getPort()||!known.optString("pin").equals(attr(info,"fp")))visible.add(info);
             }
+            boolean first=visible.isEmpty()&&paired.isEmpty();
+            nearby.setGravity(first&&!sending?Gravity.CENTER_VERTICAL:Gravity.TOP);
             if(visible.isEmpty()){
-                boolean first=paired.isEmpty();
                 if(first){
-                    LinearLayout illustration=a.box(false);
-                    illustration.setGravity(Gravity.CENTER);
-                    illustration.setPadding(0,a.dp(6),0,a.dp(6));
-                    illustration.addView(badge("phone",a.BLUE),a.dp(46),a.dp(46));
-                    ImageView wifi=new ImageView(a);
-                    wifi.setImageDrawable(a.icon("wifi",a.SUB));
-                    illustration.addView(wifi,a.dp(52),a.dp(20));
-                    illustration.addView(badge("desktop",a.BLUE),a.dp(46),a.dp(46));
-                    EditorPages.add(nearby,illustration,0);
-                    TextView title=a.heading("Connect a computer",18);
-                    title.setGravity(Gravity.CENTER);
-                    EditorPages.add(nearby,title,10);
-                    TextView hint=a.text(sending?"Pair your computer in Devices, then send your selected decks.":
-                        "Open Lock On on your computer and connect both devices to the same Wi-Fi.",14,a.SUB,false);
-                    hint.setGravity(Gravity.CENTER);
-                    hint.setPadding(a.dp(10),0,a.dp(10),0);
-                    EditorPages.add(nearby,hint,6);
+                    section(nearby,sending?"No paired computers":"Connect a computer");
+                    String hint=sending?"Pair your computer in Devices to send decks.":
+                        "Open Lock On on your computer. Connect both devices to the same Wi-Fi network.";
+                    EditorPages.add(nearby,a.text(hint,14,a.SUB,false),8);
                 }
-                TextView state=a.text(status,14,first?a.MINT:a.SUB,false);
-                state.setGravity(Gravity.CENTER);
+                boolean searching=SEARCHING.equals(status);
+                int tint=searching?a.SUB:a.DANGER;
+                String message=!searching&&sending?"Discovery unavailable. Enter the address in Devices.":status;
+                TextView state=a.text(message,14,tint,false);
+                state.setCompoundDrawablesRelative(a.inlineIcon(searching?"wifi":"alert",tint),null,null,null);
+                state.setCompoundDrawablePadding(a.dp(8));
                 state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-                EditorPages.add(nearby,state,14);
+                EditorPages.add(nearby,state,16);
                 return;
             }
             section(nearby,paired.isEmpty()?"Available to pair":"Nearby");
@@ -529,7 +522,7 @@ final class SyncTools {
                         SyncTransport client=new SyncTransport(info.getHost().getHostAddress(),info.getPort(),attr(info,"fp"));
                         connect(client,"",attr(info,"id"));
                     } catch(Exception e){error(e);}
-                }),6);
+                }),8);
             }
         }
     }
@@ -844,7 +837,7 @@ final class SyncTools {
             public void onDiscoveryStarted(String type) { }
             public void onDiscoveryStopped(String type) { }
             public void onStartDiscoveryFailed(String type,int code) {
-                a.runOnUiThread(()->{if(discovery==this){page.status="Discovery unavailable. Enter the computer address.";page.updateNearby();}});
+                a.runOnUiThread(()->{if(discovery==this){page.status=UNAVAILABLE;page.updateNearby();}});
             }
             public void onStopDiscoveryFailed(String type,int code) {}
             public void onServiceFound(NsdServiceInfo info) {
@@ -862,7 +855,7 @@ final class SyncTools {
             }
         };
         try { nsd.discoverServices(SERVICE,NsdManager.PROTOCOL_DNS_SD,discovery); }
-        catch (RuntimeException ex) { stopDiscovery(); page.status="Discovery unavailable. Enter the computer address.";page.updateNearby(); }
+        catch (RuntimeException ex) { stopDiscovery(); page.status=UNAVAILABLE;page.updateNearby(); }
     }
     // Only show invitations for a live, foreground Sync screen. Discovery metadata
     // is a hint. Check the pinned endpoint and device ID before asking the user.
