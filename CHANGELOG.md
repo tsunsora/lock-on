@@ -1,5 +1,9 @@
 # Changelog
 
+## 26.12.55 (2026-12-17)
+
+- Windows headings and deck names have cleaner lower edges. Color badges and filters use centered bold letters.
+
 ## 26.12.54 (2026-12-17)
 
 - Android lists stop at the edge without stretching or glowing. A slim scrollbar appears beside the content and fades after you stop scrolling.

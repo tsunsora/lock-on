@@ -2,7 +2,7 @@ slint::slint! {
 #[edition = "1.19"]
 import { TextEdit, Palette as Widgets } from "std-widgets.slint";
 
-import "../assets/quicksand-bold.ttf";
+import "../assets/lock-on-ui-bold.ttf";
 export global Palette {
     in-out property <color> on-accent;
     in-out property <color> ink;
@@ -53,7 +53,7 @@ component RailTitle inherits Label {
 }
 
 component Heading inherits Label {
-    font-family: "Quicksand"; font-size: 18px; font-weight: 700;
+    font-family: "Lock On UI"; font-size: 18px; font-weight: 700;
 }
 global Layout {
     out property <length> scroll-target: 14px;
@@ -406,20 +406,12 @@ component Toast inherits Rectangle {
     }
 }
 
-// Use the same centered cap height at every scale. The checkbox supplies
-// the full color name to accessibility tools, independently of this mark.
-component ColorInitial inherits Rectangle {
-    in property <string> letter;
-    Path {
-        width: parent.width; height: parent.height;
-        viewbox-width: 24; viewbox-height: 24;
-        stroke: black; stroke-width: 1.8px; stroke-line-cap: round; stroke-line-join: round;
-        commands: root.letter == "B" ? "M9 7.5 H12.7 C16 7.5 16 12 12.7 12 H9 M12.7 12 C16.6 12 16.6 16.5 12.7 16.5 H9 V7.5" :
-                  root.letter == "G" ? "M15.5 8.9 A4.6 4.6 0 1 0 16 15.2 V12.4 H12.7" :
-                  root.letter == "R" ? "M9 16.5 V7.5 H12.4 C16.3 7.5 16.3 12.8 12.4 12.8 H9 M12.2 12.8 L15.3 16.5" :
-                  root.letter == "W" ? "M6 7.5 L9.2 16.5 L12 8.7 L14.8 16.5 L18 7.5" :
-                  root.letter == "P" ? "M9 16.5 V7.5 H12.4 C16.5 7.5 16.5 13.1 12.4 13.1 H9" : "";
-    }
+// Render the initials with the platform font's hinting at the current DPI.
+// The filter checkbox supplies the full color name to accessibility tools.
+component ColorInitial inherits Text {
+    width: 100%; height: 100%;
+    color: black; font-size: 13px; font-weight: 700;
+    horizontal-alignment: center; vertical-alignment: center;
 }
 
 component Dots inherits Rectangle {
@@ -428,7 +420,7 @@ component Dots inherits Rectangle {
     for dot[i] in dots: Rectangle {
         x:i*25px; width:22px; height:22px; border-radius:11px; background:dot.tint;
         border-color:Palette.line; border-width:1px;
-        ColorInitial { letter:dot.letter; }
+        ColorInitial { text:dot.letter; }
     }
 }
 component ViewChoice inherits Rectangle {
@@ -458,9 +450,9 @@ component SettingsGroup inherits Rectangle {
         Rectangle {
             height: 24px;
             Glyph { x: 0px; source: root.icon; size: 20px; colorize: Palette.accent; }
-            Label {
+            Heading {
                 x: 30px; width: parent.width - 30px; text: root.heading;
-                font-family: "Quicksand"; font-size: 17px; font-weight: 700;
+                font-size: 17px;
             }
         }
         VerticalLayout {
@@ -872,9 +864,9 @@ component BrowserDetails inherits Rectangle {
     callback select-print(int);
     border-radius: 14px; border-width: 1px; border-color: Palette.line;
     background: Palette.light ? #ffffff : Palette.panel;
-    title := Label {
+    title := Heading {
         x: 20px; y: 12px; width: parent.width - 123px; height: max(40px, min(60px, self.preferred-height));
-        font-family: "Quicksand"; font-weight: 700; font-size: 20px;
+        font-size: 20px;
         text: root.card.id == "" ? "No card selected" : root.card.title; wrap: word-wrap;
     }
     Action {x: parent.width - 94px; y: 16px; width: 74px; height: 36px; label: "Close"; fire => { root.close(); }}
@@ -910,7 +902,7 @@ component BrowserDetails inherits Rectangle {
                         x: mod(i,2) * (self.width + 8px); y: 32px + floor(i / 2) * 68px;
                         border-radius: 8px; background: Palette.surface;
                         Label {text: number.label; color: Palette.muted; y: 7px; height: 18px; font-size: 12px; horizontal-alignment: center;}
-                        Label {text: number.action; y: 25px; height: 26px; font-family: "Quicksand"; font-size: 20px; font-weight: 700; horizontal-alignment: center;}
+                        Heading {text: number.action; y: 25px; height: 26px; font-size: 20px; horizontal-alignment: center;}
                     }
                 }
             }
@@ -2038,7 +2030,7 @@ export component App inherits Window {
                         property <bool> downloading: root.update-progress >= 0;
                         property <length> room: self.downloading ? self.width : self.width - 176px - (root.update-action == "" ? 0px : 188px);
                         height: status.y + status.height + (self.downloading ? 30px : 6px);
-                        Label { x: 0px; y: 2px; width: parent.room; text: root.app-version; font-family: "Quicksand"; font-weight: 700; height: 20px; }
+                        Heading { x: 0px; y: 2px; width: parent.room; text: root.app-version; font-size: 14px; height: 20px; }
                         status := Label {
                             x: 0px; y: 26px; width: parent.room; height: max(18px, self.preferred-height);
                             text: root.update-status; color: Palette.muted; font-size: 13px; wrap: word-wrap;
@@ -2577,7 +2569,7 @@ export component App inherits Window {
                     background: root.colors-shown == 0 || root.active(root.colors-shown,i + 1) ?
                         self.tint : self.tint.mix(Palette.light ? #e4e6ec : #92969f, 32%);
                     border-width: i == 3 ? 1px : 0px; border-color: Palette.muted;
-                    ColorInitial { letter: label; }
+                    ColorInitial { text: label; }
                 }
             }
             orb := TouchArea { mouse-cursor: pointer; clicked => { root.act("colors", i + 1); } }

@@ -19,11 +19,11 @@ No account, no cloud server, no ads.
 
 Choose a download from [GitHub Releases](https://github.com/tsunsora/lock-on/releases/latest). The Windows and Android releases include a card database and artwork for offline use.
 
-| Platform | Download for 26.12.54 | How to run it |
+| Platform | Download for 26.12.55 | How to run it |
 | --- | --- | --- |
-| Windows x64 | [Installer (.msi)](https://github.com/tsunsora/lock-on/releases/download/v26.12.54/LockOn-26.12.54-windows.msi) | Run the MSI from your Windows account. On first install, choose a folder and an optional desktop shortcut. |
-| Windows x64 | [Portable (.zip)](https://github.com/tsunsora/lock-on/releases/download/v26.12.54/LockOn-26.12.54-windows.zip) | Extract the entire folder somewhere writable, then open **Lock On.exe**. |
-| Android 8 and later | [Signed APK](https://github.com/tsunsora/lock-on/releases/download/v26.12.54/LockOn-26.12.54-android.apk) | Install the APK on an ARM64 or x86-64 device. |
+| Windows x64 | [Installer (.msi)](https://github.com/tsunsora/lock-on/releases/download/v26.12.55/LockOn-26.12.55-windows.msi) | Run the MSI from your Windows account. On first install, choose a folder and an optional desktop shortcut. |
+| Windows x64 | [Portable (.zip)](https://github.com/tsunsora/lock-on/releases/download/v26.12.55/LockOn-26.12.55-windows.zip) | Extract the entire folder somewhere writable, then open **Lock On.exe**. |
+| Android 8 and later | [Signed APK](https://github.com/tsunsora/lock-on/releases/download/v26.12.55/LockOn-26.12.55-android.apk) | Install the APK on an ARM64 or x86-64 device. |
 
 Windows builds are unsigned. Windows may show a SmartScreen warning.
 
@@ -85,7 +85,7 @@ cargo test --locked --manifest-path android/core/Cargo.toml
 
 Lock On is an unofficial fan project, unaffiliated with Bandai. Gundam, card text and card images are copyright Bandai. The [card back](assets/gundam-card-back.webp) used on Windows and Android comes from the [official Gundam Card Game play guide](https://www.gundam-gcg.com/en/welcome/playguide.php). Card data comes from [gcg-api](https://gcgapi.com) under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
 
-The app uses [Quicksand](licenses/Quicksand-OFL.txt), [Lucide icons](licenses/Lucide-ISC.txt), [material-colors](licenses/material-colors-MIT.txt) and [WebP](licenses/libwebp-LICENSE.txt).
+Windows headings use Lock On UI, a [Quicksand](licenses/Quicksand-OFL.txt) variant with small adjustments at the baseline. Android and exported images use the original Quicksand font. The app also uses [Lucide icons](licenses/Lucide-ISC.txt), [material-colors](licenses/material-colors-MIT.txt) and [WebP](licenses/libwebp-LICENSE.txt).
 
 ## 👀 Visitors
 

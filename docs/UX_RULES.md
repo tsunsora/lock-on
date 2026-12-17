@@ -101,7 +101,7 @@ Lock On follows the philosophy of Nintendo's recent menus (Switch 2 era) inside 
   - **Selection outline (desktop):** one solid 2 dp line in the theme's accent, flush on the inside of the shape's edge, with no gap and no gradient. Cards, deck tiles, deck rows, printings, chips that are on, focused search fields and open versions all use it; colour dots wear it just outside the dot.
 - **V2. Section headers.** The label in sentence case with its count beside it in the quieter ink, such as `Units 32`. No rules, sparkles or kicker labels above a heading. A count is never a tinted pill, and a tile of one number is its label and the number, with no icon, sparkline or mini chart to fill it (Analysis: Burst, Blockers, Links).
 - **V2a. Type.**
-  - Set headings and titles in Quicksand 700. Use the platform sans at 500 for labels and buttons and 400 for body copy. Dense toolbars stay quiet while deck names stand out. Use tabular figures for changing counts.
+  - Set headings and titles in Quicksand 700. Windows uses [Lock On UI](../assets/lock-on-ui-bold.ttf), a desktop variant of the same font with rounded strokes aligned to the baseline. Use bold system text for the centered color initials. Use the platform sans at 500 for labels and buttons and 400 for body copy. Dense toolbars stay quiet while deck names stand out. Use tabular figures for changing counts.
   - Use sentence case except for the short Library and Folders section labels. Nothing is set in capitals with wide tracking. Small text never gets negative tracking; labels may open slightly (0.2 sp).
   - No italic for emphasis in the interface.
   - Text sizes come from the Material type roles, never hand-picked per screen, and are in sp, so they follow the system's font size.

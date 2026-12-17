@@ -18,6 +18,8 @@ In the Welcome Tour, reach 50 practice cards, rotate the phone and confirm the c
 
 ## Windows walkthroughs
 
+Compare the same deck names at 100%, 125% and 150% scaling in the library and editor. Check the lower curves of **a**, **e** and **o** for stray pixels. The tails of **g**, **p** and **y** should remain intact. Check that **B G R W P** are black, centered and free of stray marks in the gallery, compact list and color filters. Repeat with the software renderer. The [desktop heading font](../assets/lock-on-ui-bold.ttf) is checked in. To regenerate it from the original Quicksand Bold, run [make_ui_font.py](../scripts/make_ui_font.py) with fontTools 4.55.3.
+
 Build with `cargo build --locked --release`. For a full walkthrough, [prepare the offline files](../RELEASING.md#offline-files). Run each command with a separate scratch directory containing a copy of `catalog.json` and `artwork/`. Set `LOCKON_LAB` to that directory's absolute path for the current PowerShell session. Test modes load the six [fixture decks](../fixtures/seed.json) by default. Launching the app normally creates an empty library on first use.
 
 To check window restoration, launch without arguments in one scratch profile. Resize the window, close it and reopen it. Verify the client size, then maximize and relaunch. Restore Down should return to the earlier size. Repeat after minimizing from both states, changing the app text size, and opening the same profile with an updated executable. Check display scaling separately with `SLINT_SCALE_FACTOR=1.25`. The walkthrough modes below use their own dimensions.
