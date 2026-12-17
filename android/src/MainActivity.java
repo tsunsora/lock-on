@@ -319,6 +319,7 @@ public final class MainActivity extends Activity {
                     if(body!=null){body.setTextColor(SUB);body.setTextSize(15*fontScale);body.setLineSpacing(0,1.12f);}
                     ListView choices=dialog.getListView();
                     if(choices!=null){
+                        MobileScroll.style(MainActivity.this,choices);
                         choices.setDivider(null);
                         choices.setPadding(dp(8),0,dp(8),dp(4));
                         choices.setSelector(pill(BLUE,14));

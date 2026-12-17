@@ -218,7 +218,7 @@ final class SyncTools {
         final LinearLayout root=EditorPages.column(a);
         final LinearLayout content=EditorPages.column(a);
         final LinearLayout nearby=EditorPages.column(a);
-        final ScrollView scroll=new ScrollView(a);
+        final ScrollView scroll=new MobileScroll.Panel(a);
         final List<NsdServiceInfo> devices=new ArrayList<>();
         final LinkedHashSet<String> chosen=new LinkedHashSet<>();
         JSONArray rows;
@@ -240,8 +240,6 @@ final class SyncTools {
                 ()->sending?1:0,index->selectTab(index==1),true);
             root.addView(tabs);
             scroll.setFillViewport(true);
-            scroll.setScrollBarSize(a.dp(3));
-            scroll.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_OVERLAY);
             content.setPadding(a.dp(16),a.dp(16),a.dp(16),a.dp(24));
             scroll.addView(content,a.F,a.W);
             root.addView(scroll,new LinearLayout.LayoutParams(a.F,0,1));
@@ -395,7 +393,7 @@ final class SyncTools {
             TextView all=a.button("All",null),clear=a.button("Clear",null);
             controls.addView(all);controls.addView(clear);
             form.addView(controls,-1,-2);
-            ScrollView choices=new ScrollView(a);choices.addView(list,-1,-2);
+            ScrollView choices=new MobileScroll.Panel(a);choices.addView(list,-1,-2);
             form.addView(choices,new LinearLayout.LayoutParams(-1,0,1));
             AlertDialog dialog=a.alert(peer==null?"Choose decks":"Send to "+peer.optString("name"))
                 .setView(form).setPositiveButton(peer==null?"Done":"Continue",null)

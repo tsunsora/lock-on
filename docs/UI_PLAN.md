@@ -78,6 +78,8 @@ On the disposable fixture, confirm once and relaunch. Verify an empty library, d
 
 ## Android walkthroughs
 
+Scroll the catalog in grid and list view, then check Settings and Filters in both themes. The thumb should sit clear of the artwork and controls, fade at rest and stay hidden on short pages. Drag past both ends and check for stretching or glow. Tap the active Cards or Add cards tab with the first row partly hidden and again far down the catalog. Check that the first row returns in full. At 320 dp with larger text, open More, check icon spacing and tap near the edge of a tile.
+
 With gesture and three-button navigation, compare the background behind the system controls to the bottom dock. Check a clean launch, switch from Twilight to Sky and back without restarting, then sample the pixels on both sides of the system inset. Open and dismiss the keyboard. Alternate rapidly between Decks, Cards, Sync and Settings, then between Deck, Add cards and More. The latest destination should receive taps immediately. Confirm that the selection stays behind its own icon and text remains still on press. Repeat with Reduced motion.
 
 Check Settings at 320 dp with larger text and in landscape. Exercise choice menus near both edges, tap the current selection, cancel by tapping outside, and reopen after a change. Rotate with a popup open and check for a leaked window. Check the catalog, backup and update dialogs, and enter an invalid name, color or URL. The error should appear below the field and clear when the text changes.

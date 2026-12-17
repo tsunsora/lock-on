@@ -304,7 +304,7 @@ final class CatalogTools {
         return settingsPage;
     }
     private void confirmDeleteData(){
-        ScrollView scroll=new ScrollView(a);
+        ScrollView scroll=new MobileScroll.Panel(a);
         LinearLayout body=a.box(true);
         body.setPadding(a.dp(22),a.dp(4),a.dp(22),a.dp(8));
         scroll.addView(body,a.F,a.W);
@@ -456,7 +456,7 @@ final class CatalogTools {
     private final class FilterSheet {
         final Dialog drawer=new Dialog(a);
         final LinearLayout body=a.box(true);
-        final ScrollView scroll=new ScrollView(a);
+        final ScrollView scroll=new MobileScroll.Panel(a);
         final boolean editor="EDITOR".equals(a.currentPage());
         final JSONObject options=copyFilters();
         final ArrayList<Runnable> refresh=new ArrayList<>();
@@ -471,7 +471,7 @@ final class CatalogTools {
             sheet.setPadding(a.dp(16),a.dp(8),a.dp(16),a.dp(16));
             TextView heading=a.heading("Filters",22);
             heading.setPadding(0,a.dp(10),0,a.dp(4));sheet.addView(heading,a.F,a.W);
-            body.setPadding(0,0,a.dp(4),a.dp(4));
+            body.setPadding(0,0,0,a.dp(4));
             // The catalog bar already exposes every type and the five standard colors.
             // Imported catalogs can still offer colors without a quick swatch.
             for(String color:choices().labels[0])if(!BrowserPage.hasSwatch(color)){
@@ -527,11 +527,9 @@ final class CatalogTools {
             });
             body.addView(trait,a.F,a.W);
             scroll.setClipToPadding(true);
-            scroll.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_INSET);
-            scroll.setScrollBarSize(a.dp(2));
             scroll.addView(body,a.F,a.W);
             // Give excess height to the scrollable middle, keeping both actions above the IME.
-            sheet.addView(scroll,new LinearLayout.LayoutParams(a.F,a.W,1));
+            MobileScroll.addInGutter(sheet,scroll,a.W);
             LinearLayout footer=a.box(false);
             footer.setPadding(0,a.dp(8),0,0);
             TextView clear=a.button("Reset",v->reset());

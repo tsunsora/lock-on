@@ -33,9 +33,7 @@ final class ChoiceMenu {
         header.addView(heading,a.flex());
         header.addView(a.closeButton(dialog,false),a.dp(48),a.dp(48));
         surface.addView(header,a.F,a.W);
-        ScrollView scroll=new ScrollView(a);
-        scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
-        scroll.setScrollBarSize(a.dp(3));
+        ScrollView scroll=new MobileScroll.Panel(a);
         LinearLayout rows=a.box(true);
         if(note!=null){
             TextView detail=a.text(note,14,a.SUB,false);
@@ -59,7 +57,7 @@ final class ChoiceMenu {
             rows.addView(row,lp);
         }
         scroll.addView(rows,a.F,a.W);
-        surface.addView(scroll,new LinearLayout.LayoutParams(a.F,a.W,1));
+        MobileScroll.addInGutter(surface,scroll,a.W);
         dialog.setContentView(surface);
         Window window=dialog.getWindow();
         window.setBackgroundDrawable(a.pill(a.PANEL,28));
@@ -75,10 +73,7 @@ final class ChoiceMenu {
         dialog=new Dialog(a);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setCanceledOnTouchOutside(true);
-        scroll=new ScrollView(a);
-        scroll.setScrollBarSize(a.dp(3));
-        scroll.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
-        scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        scroll=new MobileScroll.Panel(a);
         list=a.box(true);
         int pad=a.dp(8);
         list.setPadding(pad,pad,pad,pad);

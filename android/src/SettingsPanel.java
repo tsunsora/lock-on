@@ -49,16 +49,13 @@ final class SettingsPanel {
         root.addView(header,a.F,a.W);
         // Insets and the navigation rail reduce the space available to the
         // settings column. Bound it by the measured pane even on wide phones.
-        scroll=new ScrollView(a){
+        scroll=new MobileScroll.Panel(a){
             @Override protected void onMeasure(int w,int h){
                 int available=MeasureSpec.getSize(w);
                 if(available>a.dp(760))w=MeasureSpec.makeMeasureSpec(a.dp(760),MeasureSpec.EXACTLY);
                 super.onMeasure(w,h);
             }
         };
-        scroll.setVerticalScrollBarEnabled(true);
-        scroll.setScrollBarSize(a.dp(3));
-        scroll.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_OVERLAY);
         sections=a.box(true);
         int p=a.dp(16);
         sections.setPadding(p,p,p,a.dp(24));
@@ -85,7 +82,7 @@ final class SettingsPanel {
                 });
                 rail.addView(tab,a.F,a.W);
             }
-            ScrollView railScroll=new ScrollView(a);
+            ScrollView railScroll=new MobileScroll.Panel(a);
             railScroll.addView(rail,a.F,a.W);
             body.addView(railScroll,a.dp(218),a.F);
         }else{

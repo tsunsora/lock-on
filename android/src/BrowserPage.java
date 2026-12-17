@@ -55,7 +55,7 @@ final class BrowserPage {
         int screen=a.getResources().getConfiguration().screenWidthDp;
         narrow=landscape||screen<350;
         tools=a.box(true);
-        toolPane=landscape?new ScrollView(a):null;
+        toolPane=landscape?new MobileScroll.Panel(a):null;
         root=a.box(true);root.setGravity(Gravity.TOP);
         hero=a.box(false);hero.setPadding(dp(2),dp(6),dp(4),dp(6));
         hero.addView(a.iconButton("back","Back to decks",v->a.showPage("DECKS")),dp(48),dp(48));
@@ -209,13 +209,11 @@ final class BrowserPage {
         a.filterButton=new FilterButton(a);
         LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(dp(48),dp(48));fp.leftMargin=dp(8);
         searchRow.addView(a.filterButton.view,fp);
-        a.list=new GridView(a);
+        a.list=MobileScroll.grid(a);
         a.list.setPadding(dp(12),dp(6),dp(12),dp(12));a.list.setClipToPadding(true);
         a.list.setHorizontalSpacing(dp(8));a.list.setVerticalSpacing(dp(10));
         a.list.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
         a.list.setSelector(new ColorDrawable(Color.TRANSPARENT));
-        a.list.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_OVERLAY);
-        a.list.setVerticalScrollBarEnabled(true);a.list.setScrollBarSize(dp(3));
         a.list.setSaveEnabled(false);a.list.setAdapter(a.adapter);
         gridPage.addView(a.list,stretch());
         emptyBox=a.box(true);emptyBox.setGravity(Gravity.CENTER);

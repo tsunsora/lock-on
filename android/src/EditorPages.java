@@ -22,7 +22,7 @@ final class EditorPages {
     static View page(MainActivity a,String section) {
         if ("TEST".equals(section)) return Practice.page(a);
         EditorPages pages=new EditorPages(a);
-        ScrollView scroll=new ScrollView(a);
+        ScrollView scroll=new MobileScroll.Panel(a);
         scroll.addView(pages.body,F,W);
         switch(section) {
             case "ANALYSIS":

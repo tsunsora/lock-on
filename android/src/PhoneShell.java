@@ -193,8 +193,8 @@ final class PhoneShell {
         hideMenu(false);
         if(!Arrays.asList(HOME).contains(target))target="DECKS";
         if(page.equals(target)){
-            if(catalog())a.list.smoothScrollToPosition(0);
-            if(library!=null&&page.equals("DECKS"))library.refresh();
+            if(catalog())MobileScroll.toTop(a,a.list);
+            if(library!=null&&page.equals("DECKS"))library.toTop();
             return;
         }
         boolean transition=!page.isEmpty();
@@ -223,7 +223,7 @@ final class PhoneShell {
         boolean entering=!editor(),transition=entering&&!page.isEmpty();
         String before=section;
         if(!entering&&before.equals(target)&&restore){
-            if(!wide()&&(target.equals("DECK")||target.equals("ADD")))a.list.smoothScrollToPosition(0);
+            if(!wide()&&(target.equals("DECK")||target.equals("ADD")))MobileScroll.toTop(a,a.list);
             return;
         }
         if(restore)a.openDecks.remember();
@@ -311,13 +311,18 @@ final class PhoneShell {
         menu=new FrameLayout(a);
         menu.setBackgroundColor(0x94000000);
         menu.setOnClickListener(v->hideMenu());
-        LinearLayout grid=a.box(true);
-        grid.setBackground(a.pill(a.PANEL,24));
-        grid.setPadding(a.dp(10),a.dp(6),a.dp(10),a.dp(10));grid.setClickable(true);
-        LinearLayout header=a.box(false);header.setPadding(a.dp(8),0,0,a.dp(4));
+        // Keep the header and rounded sheet still when large text makes the
+        // tools taller than the available window.
+        LinearLayout wrapper=a.box(true);
+        wrapper.setBackground(a.pill(a.PANEL,24));
+        wrapper.setClickable(true);wrapper.setClipToOutline(true);
+        wrapper.setPadding(0,a.dp(6),0,a.dp(10));
+        LinearLayout header=a.box(false);header.setPadding(a.dp(18),0,a.dp(10),a.dp(4));
         header.addView(a.heading("Deck tools",20),a.flex());
         header.addView(a.iconButton("x","Close deck tools",v->hideMenu()));
-        grid.addView(header,a.F,a.W);
+        wrapper.addView(header,a.F,a.W);
+        LinearLayout grid=a.box(true);
+        grid.setPadding(a.dp(10),0,a.dp(10),0);
         boolean large=a.getResources().getConfiguration().fontScale*a.fontScale>1.18f;
         int columns=Math.min(overflow.size(),large||overflow.size()==4?2:3);
         for(int start=0;start<overflow.size();start+=columns){
@@ -330,9 +335,11 @@ final class PhoneShell {
                 int ink=tile.isSelected()?a.MINT:a.INK;
                 tile.setTextSize(13*a.fontScale);tile.setTextColor(ink);
                 tile.setBackground(a.pill(tile.isSelected()?a.BLUE:a.BG,12));
-                tile.setMinHeight(a.dp(76));tile.setPadding(a.dp(4),a.dp(8),a.dp(4),a.dp(8));
+                // Size the tile from its contents. Extra minimum height on a
+                // TextView separates the top drawable from its centered label.
+                tile.setMinHeight(a.dp(48));tile.setPadding(a.dp(4),a.dp(11),a.dp(4),a.dp(11));
                 tile.setCompoundDrawablesWithIntrinsicBounds(null,a.icon(ICONS[i],tile.isSelected()?a.MINT:a.SUB),null,null);
-                tile.setCompoundDrawablePadding(a.dp(6));
+                tile.setCompoundDrawablePadding(a.dp(4));
                 LinearLayout.LayoutParams cell=a.flex();
                 cell.setMargins(a.dp(4),a.dp(4),a.dp(4),a.dp(4));row.addView(tile,cell);
             }
@@ -346,8 +353,9 @@ final class PhoneShell {
         LinearLayout.LayoutParams manageParams=new LinearLayout.LayoutParams(a.F,a.W);
         manageParams.topMargin=a.dp(6);
         grid.addView(manage,manageParams);
-        ScrollView wrapper=new ScrollView(a);
-        wrapper.addView(grid,a.F,a.W);
+        ScrollView scroll=new MobileScroll.Panel(a);
+        scroll.addView(grid,a.F,a.W);
+        wrapper.addView(scroll,new LinearLayout.LayoutParams(a.F,a.W,1));
         FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(Math.min(a.dp(440),host.getWidth()-a.dp(24)),a.W,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
         lp.bottomMargin=a.dp(8);
         menu.addView(wrapper,lp);

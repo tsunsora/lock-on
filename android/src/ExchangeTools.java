@@ -167,7 +167,7 @@ final class ExchangeTools {
                     ImageView art=preview(a,preview,qr);
                     if(qr)pane.addView(art,-1,-1);
                     else{
-                        ScrollView scroll=new ScrollView(a);
+                        ScrollView scroll=new MobileScroll.Panel(a);
                         scroll.addView(art,-1,-2);pane.addView(scroll,-1,-1);
                     }
                     if(current>1)a.arrive(pane.getChildAt(0));
@@ -187,7 +187,7 @@ final class ExchangeTools {
         }
         void list(String text){
             pane.removeAllViews();
-            ScrollView scroll=new ScrollView(a);
+            ScrollView scroll=new MobileScroll.Panel(a);
             TextView field=a.text("",14,a.INK,false);
             field.setPadding(a.dp(14),a.dp(12),a.dp(14),a.dp(12));
             field.setTextIsSelectable(true);

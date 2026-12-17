@@ -119,15 +119,15 @@ final class DeckLibrary {
         }
         root.addView(tabs,F,W);
         dropArea=new HorizontalScrollView(a);
+        dropArea.setOverScrollMode(View.OVER_SCROLL_NEVER);
         dropArea.setHorizontalScrollBarEnabled(false);targets=a.box(false);
         targets.setPadding(dp(16),0,dp(16),0);
         dropArea.addView(targets,W,F);dropArea.setVisibility(GONE);
         root.addView(dropArea,F,dp(52));
 
         content=new FrameLayout(a);
-        list=new GridView(a);list.setPadding(dp(16),dp(shortWindow?8:12),dp(16),dp(16));
-        list.setVerticalScrollBarEnabled(true);list.setHorizontalSpacing(dp(12));
-        list.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_OVERLAY);list.setScrollBarSize(dp(3));
+        list=MobileScroll.grid(a);list.setPadding(dp(16),dp(shortWindow?8:12),dp(16),dp(16));
+        list.setHorizontalSpacing(dp(12));
         list.setVerticalScrollbarPosition(View.SCROLLBAR_POSITION_RIGHT);
         list.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
         list.setSelector(new ColorDrawable(Color.TRANSPARENT));
@@ -238,6 +238,7 @@ final class DeckLibrary {
         });
     }
 
+    void toTop(){MobileScroll.toTop(a,list);}
     private void columns(int width){
         int minimum=gallery?280:328;
         int count=Math.max(1,(width-dp(20))/dp(minimum+12));
@@ -353,6 +354,7 @@ final class DeckLibrary {
         popup.setOnDismissListener(()->{if(openPopup==popup)openPopup=null;});
         popup.setOnItemClickListener((p,v,i,id)->{popup.dismiss();if(a.ready)choices.get(i).run.run();});
         openPopup=popup;popup.show();
+        MobileScroll.style(a,popup.getListView());
         popup.getListView().setDivider(null);popup.getListView().setPadding(dp(4),dp(4),dp(4),dp(4));
     }
     private void updateSort(){
@@ -549,7 +551,7 @@ final class DeckLibrary {
     }
 
     private View firstDeck(JSONArray picks){
-        ScrollView scroll=new ScrollView(a);scroll.setFillViewport(true);
+        ScrollView scroll=new MobileScroll.Panel(a);scroll.setFillViewport(true);
         LinearLayout body=a.box(true);body.setGravity(Gravity.CENTER_HORIZONTAL);
         body.setPadding(dp(16),dp(8),dp(16),dp(24));scroll.addView(body,F,W);
         int width=a.getResources().getConfiguration().screenWidthDp>512?dp(480):F;

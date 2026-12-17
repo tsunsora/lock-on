@@ -34,7 +34,7 @@ final class DeckTools {
         LinearLayout l=a.box(true);l.setGravity(Gravity.START);l.setPadding(a.dp(20),a.dp(8),a.dp(20),a.dp(8));return l;
     }
     private static AlertDialog.Builder form(MainActivity a,String title,LinearLayout l){
-        ScrollView s=new ScrollView(a);s.addView(l);
+        ScrollView s=new MobileScroll.Panel(a);s.addView(l);
         return a.alert(title).setView(s).setNegativeButton("Cancel",null);
     }
     private static EditText field(MainActivity a,LinearLayout l,String name,String text,boolean multiline){
@@ -201,7 +201,8 @@ final class DeckTools {
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.F,a.W);lp.topMargin=a.dp(10);
                 body.addView(targets,lp);
             }
-            strip=new HorizontalScrollView(a);strip.setHorizontalScrollBarEnabled(false);strip.setFillViewport(true);
+            strip=new HorizontalScrollView(a);strip.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            strip.setHorizontalScrollBarEnabled(false);strip.setFillViewport(true);
             options=a.box(false);options.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
             strip.addView(options,a.W,a.W);body.addView(strip,a.F,a.W);
             for(int i=0;i<variants.length();i++){
@@ -315,7 +316,7 @@ final class DeckTools {
             header.addView(identity,a.flex());
             header.addView(a.closeButton(dialog,false),a.dp(48),a.dp(48));
             sheet.addView(header,a.F,a.W);
-            ScrollView scroll=new ScrollView(a);
+            ScrollView scroll=new MobileScroll.Panel(a);
             LinearLayout body=EditorPages.column(a);body.setPadding(pad,0,pad,pad);
             scroll.addView(body,a.F,a.W);
             sheet.addView(scroll,new LinearLayout.LayoutParams(a.F,a.W,1));

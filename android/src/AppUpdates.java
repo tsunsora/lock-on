@@ -248,7 +248,7 @@ final class AppUpdates {
         final CheckBox daily,download;
         Panel(MainActivity owner){
             a=owner;
-            ScrollView scroll=new ScrollView(a);
+            ScrollView scroll=new MobileScroll.Panel(a);
             LinearLayout box=a.box(true);
             box.setPadding(a.dp(24),0,a.dp(24),a.dp(10));
             scroll.addView(box);

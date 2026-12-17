@@ -99,7 +99,7 @@ final class WelcomeTour {
             progress=a.box(true);panel.addView(progress,dp(artWidth),F);
             content=a.box(true);panel.addView(content,new LinearLayout.LayoutParams(0,F,1));
         }
-        scroll=new ScrollView(a);scroll.setVerticalScrollBarEnabled(true);
+        scroll=new MobileScroll.Panel(a);
         content.addView(scroll,new LinearLayout.LayoutParams(F,0,1));
         page=a.box(true);page.setGravity(Gravity.CENTER_HORIZONTAL|(split?Gravity.CENTER_VERTICAL:Gravity.TOP));
         scroll.setFillViewport(split);scroll.addView(page,F,W);

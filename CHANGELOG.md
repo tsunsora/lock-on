@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.12.54 (2026-12-17)
+
+- Android lists stop at the edge without stretching or glowing. A slim scrollbar appears beside the content and fades after you stop scrolling.
+- Tap the active Decks, Cards, Deck or Add cards tab to return to the top, even deep in the catalog.
+- In the phone editor, **More** keeps each icon close to its label and the whole tile responds to taps.
+
 ## 26.12.53 (2026-12-17)
 
 - Android keeps the same background under the bottom tabs and system navigation controls. Tabs highlight in place, and pressing a button leaves its text and icon still.

@@ -22,7 +22,7 @@ final class Practice {
             int needed=11-a.total;
             empty.addView(EditorPages.empty(a,"Test an opening hand",
                 "Add "+needed+" more main-deck "+(needed==1?"card":"cards")+" to draw five and set six shields."),a.F,a.W);
-            ScrollView scroll=new ScrollView(a);scroll.setFillViewport(true);
+            ScrollView scroll=new MobileScroll.Panel(a);scroll.setFillViewport(true);
             scroll.addView(empty,a.F,a.W);return scroll;
         }
         return new Practice(a).root;
@@ -44,7 +44,7 @@ final class Practice {
         restart.setCompoundDrawablePadding(a.dp(6));
         header.addView(restart);
         root.addView(header,a.F,a.W);
-        scroll=new ScrollView(a);
+        scroll=new MobileScroll.Panel(a);
         LinearLayout table=EditorPages.column(a);hand=EditorPages.column(a);
         table.setPadding(0,a.dp(12),0,a.dp(12));
         table.addView(hand,a.F,a.W);
@@ -56,7 +56,7 @@ final class Practice {
         status.setLineSpacing(a.dp(2),1);status.setGravity(Gravity.CENTER);
         EditorPages.add(table,status,14);
         scroll.addView(table);
-        root.addView(scroll,new LinearLayout.LayoutParams(a.F,0,1));
+        MobileScroll.addInGutter(root,scroll,0);
         actions=a.box(false);root.addView(actions,a.F,a.W);
         run("resume");
     }

@@ -82,7 +82,7 @@ final class WideEditor {
         }
         right.addView(tabs,F,W);
         page=new FrameLayout(a);right.addView(page,new LinearLayout.LayoutParams(F,0,1));
-        list=new GridView(a);
+        list=MobileScroll.grid(a);
         deck=EditorPages.column(a);LinearLayout row=a.box(false);
         row.setPadding(a.dp(10),a.dp(6),a.dp(8),a.dp(4));
         for(int i=0;i<2;i++){
@@ -97,7 +97,6 @@ final class WideEditor {
         });
         row.addView(style);deck.addView(row,F,W);
         list.setSelector(new ColorDrawable(Color.TRANSPARENT));
-        list.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_OVERLAY);list.setScrollBarSize(a.dp(3));
         list.setHorizontalSpacing(a.dp(8));list.setVerticalSpacing(a.dp(8));
         list.setPadding(a.dp(10),a.dp(6),a.dp(10),a.dp(10));list.setAdapter(adapter);
         list.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(r-l!=or-ol)list.post(this::columns);});

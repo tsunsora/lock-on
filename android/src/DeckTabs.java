@@ -83,6 +83,8 @@ final class DeckTabs {
                 else scrollTo(x,0);
             }
         };
+        strip.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        strip.setHorizontalScrollBarEnabled(false);
         strip.addView(rail,a.W,a.W);
         LinearLayout.LayoutParams row=new LinearLayout.LayoutParams(a.F,a.W);
         row.setMargins(a.dp(12),0,a.dp(12),a.dp(4));
