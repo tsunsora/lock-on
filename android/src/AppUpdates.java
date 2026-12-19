@@ -301,7 +301,7 @@ final class AppUpdates {
             if(checked!=0)detail+="\n\nLast checked "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(new Date(checked));
             status.setText(detail);
             bar.setVisibility(downloading?View.VISIBLE:View.GONE);
-            bar.setProgress(progress);
+            bar.setProgress(progress,downloading&&bar.isShown()&&a.motion());
             check.setEnabled(idle);
             check.setAlpha(idle?1:.45f);
             action.setVisibility(production&&idle&&latest!=null?View.VISIBLE:View.GONE);

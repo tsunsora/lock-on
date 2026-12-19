@@ -1,5 +1,6 @@
 package app.lockon.rustlab;
 
+import android.animation.ValueAnimator;
 import android.graphics.*;
 import android.graphics.drawable.*;
 import android.text.*;
@@ -29,6 +30,7 @@ final class BrowserPage {
     private JSONArray visible=new JSONArray();
     private Boolean gridIcon;
     private int fillTint;
+    private ValueAnimator tintChange;
     private String status="",coverKey="";
     private boolean editor,typing;
     private String section="CARDS";
@@ -108,7 +110,7 @@ final class BrowserPage {
                 side=which;category="";
                 if(split==null)a.openDecks.selectSide(side);
                 filtersChanged();
-                if(deckPage()){update(true);a.arrive(a.list);}
+                if(deckPage()){update(true);showResults();}
                 else{resultCount();a.adapter.notifyDataSetChanged();}
             });
             SelectionMark.tab(a,targets[i]);
@@ -132,6 +134,7 @@ final class BrowserPage {
         // Keep the two catalog actions together. In the deck, type replaces sort.
         actions=a.box(false);actions.setBackground(a.pill(a.PANEL,14));
         categoryMenu=chip("All types",v->chooseCategory());
+        a.selectionSurface(categoryMenu,a.PANEL,14,true);
         categoryMenu.setCompoundDrawables(null,null,a.inlineIcon("chevd",a.SUB),null);
         categoryMenu.setCompoundDrawablePadding(dp(4));actions.addView(categoryMenu);
         catalogSort=chip("",v->a.tools.chooseSort(v));catalogSort.setBackground(null);
@@ -148,12 +151,11 @@ final class BrowserPage {
         // Keep the search field immediately above the keyboard, even in a short window.
         searchRow=a.box(false);searchRow.setPadding(dp(12),dp(4),dp(12),dp(8));
         LinearLayout field=a.box(false);
-        GradientDrawable surface=a.pill(a.PANEL,14);field.setBackground(surface);
         a.search=new EditText(a);a.search.setSingleLine();a.search.setTextSize(15*a.fontScale);
         a.search.setTextColor(a.INK);a.search.setHintTextColor(a.SUB);
         a.search.setBackground(null);
         a.searchHint(a.search,"Search cards","Search");
-        a.search.setOnFocusChangeListener((v,focused)->surface.setStroke(focused?dp(2):0,a.MINT));
+        a.searchSurface(field,a.search);
         a.search.setPadding(dp(12),0,dp(4),0);
         a.search.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         a.search.setImeOptions(EditorInfo.IME_ACTION_SEARCH|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
@@ -194,12 +196,14 @@ final class BrowserPage {
         }
         match=a.iconButton("palette","Match deck colors",v->toggle("deck_colors"));
         LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(dp(48),dp(48));mp.leftMargin=dp(8);
+        a.selectionSurface(match,a.PANEL,14,true);
         quick.addView(match,mp);
         types=chip("Types",v->{
             if(!a.ready)return;
             JSONObject options=a.tools.copyFilters();
             a.tools.values(options,1,()->a.tools.apply(options));
         });
+        a.selectionSurface(types,a.PANEL,14,true);
         Drawable disclosure=a.icon("chevd",a.SUB);
         disclosure.setBounds(0,0,dp(18),dp(18));
         types.setCompoundDrawables(null,null,disclosure,null);
@@ -209,7 +213,7 @@ final class BrowserPage {
         a.filterButton=new FilterButton(a);
         LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(dp(48),dp(48));fp.leftMargin=dp(8);
         searchRow.addView(a.filterButton.view,fp);
-        a.list=MobileScroll.grid(a);
+        a.list=a.new CardGrid();
         a.list.setPadding(dp(12),dp(6),dp(12),dp(12));a.list.setClipToPadding(true);
         a.list.setHorizontalSpacing(dp(8));a.list.setVerticalSpacing(dp(10));
         a.list.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
@@ -282,11 +286,6 @@ final class BrowserPage {
         if(t.getTag()!=null&&t.isSelected()==selected)return;
         t.setTag(selected);t.setSelected(selected);
         int color=selected?a.MINT:a.SUB;
-        if(t!=targets[0]&&t!=targets[1]){
-            GradientDrawable surface=a.pill(selected?a.BLUE:a.PANEL,14);
-            if(selected)surface.setStroke(Math.max(1,dp(1)),a.MINT);
-            t.setBackground(surface);
-        }
         t.setTextColor(color);
         Drawable icon=t.getCompoundDrawables()[2];
         if(icon!=null)icon.setTint(color);
@@ -472,12 +471,24 @@ final class BrowserPage {
         int[] at=new int[2];area.getLocationOnScreen(at);
         return y>=at[1]&&y<at[1]+area.getHeight();
     }
+    private void meterTint(int color){
+        a.count.setTextColor(color);
+        if(fill.getBackground()==null)fill.setBackground(a.pill(color,4));
+        else ((GradientDrawable)fill.getBackground()).setColor(color);
+    }
     void render(JSONObject reply,boolean full,boolean top){
         colorLimit=reply.optInt("colorLimit",2);
         int limit=Math.max(1,reply.optInt("size",50));
         int tint=a.total>limit?a.DANGER:a.total==limit?a.GOLD:a.MINT;
-        if(fillTint!=tint){
-            fillTint=tint;a.count.setTextColor(tint);fill.setBackground(a.pill(tint,4));
+        if(fillTint!=tint||top){
+            if(tintChange!=null)tintChange.cancel();
+            if(!top&&fillTint!=0&&rules.isShown()&&a.motion()){
+                tintChange=ValueAnimator.ofArgb(a.count.getCurrentTextColor(),tint);
+                tintChange.setDuration(145);tintChange.setInterpolator(a.ease);
+                tintChange.addUpdateListener(v->meterTint((int)v.getAnimatedValue()));
+                tintChange.start();
+            }else meterTint(tint);
+            fillTint=tint;
         }
         int capacity=Math.min(1000,a.total*1000/limit);
         if(top||lastCapacity!=capacity){
@@ -498,6 +509,7 @@ final class BrowserPage {
             rules.setContentDescription("Check deck rules, "+a.total+" of "+limit+", "+label);
         }
         if(!status.equals(label)){
+            if(!top&&legal.isShown()&&!status.isEmpty())a.arrive(legal);
             status=label;legal.setText(label);
             legal.setTextColor(label.equals("Check")?a.DANGER:draft?a.SUB:a.MINT);
         }
@@ -518,7 +530,23 @@ final class BrowserPage {
         }
         if(editor&&split!=null&&!top)
             split.refreshDeck();
-        if(full)update(top);
+        if(full){
+            boolean wasEmpty=visible.length()==0;
+            update(top);
+            if(!top&&deckPage()&&wasEmpty!=(visible.length()==0))showResults();
+        }
+    }
+    void showResults(){
+        if(visible.length()==0)a.arrive(emptyBox);
+        else a.list.revealCards();
+    }
+    // Invoked only after the current search/filter request wins. A restored
+    // scroll position or a recycled grid cell is not a new search.
+    void resultsChanged(int before){
+        int after=visible.length();
+        if(!gridPage.isShown()||!a.tools.filterSheetClosed())return;
+        if(before!=after&&!deckPage())a.roll(typing?typingCount:a.label,after-before);
+        if((before==0)!=(after==0)||(!typing&&after>0))showResults();
     }
     private void update(boolean top){
         boolean deck=deckPage();
@@ -580,7 +608,7 @@ final class BrowserPage {
             names.add(TYPES[i]+"s  ·  "+totals[i]);keys.add(KINDS[i]);
         }
         a.tools.choose(side?"Side deck":"Main deck",names.toArray(new String[0]),i->{
-            category=keys.get(i);update(true);a.arrive(a.list);
+            category=keys.get(i);update(true);showResults();
         });
     }
 }

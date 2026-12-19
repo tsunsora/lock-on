@@ -82,15 +82,24 @@ final class Practice {
         JSONArray cards=state.optJSONArray("hand");
         int left=state.optInt("left"), shields=state.optInt("shields");
         boolean redrawn=state.optBoolean("redrawn");
-        title.setText(shields>0?"Turn "+(state.optInt("draws")+1):redrawn?"New hand":"Opening hand");
+        boolean animate=!command.equals("resume")&&a.motion();
+        String heading=shields>0?"Turn "+(state.optInt("draws")+1):redrawn?"New hand":"Opening hand";
+        if(animate&&shown>0&&!heading.contentEquals(title.getText()))a.roll(title,1);
+        title.setText(heading);
         counts.setText(cards.length()+" in hand   ·   "+left+" in deck");
         status.setVisibility(shields>0?View.GONE:View.VISIBLE);
         status.setText(redrawn?"Mulligan used. Keep this hand to set your shields.":
             "You can mulligan once. Put these five cards on the bottom and draw five more.");
-        actions.removeAllViews();
         // A draw reveals one new card. Keep the earlier rows and their loaded artwork.
         boolean reset=command.equals("deal")||command.equals("mulligan")||command.equals("resume");
         if(reset){
+            // Let the outgoing hand slip under the new deal before its first face turns up.
+            if(animate&&command.equals("mulligan")&&fan){
+                View old=hand.getChildAt(0);
+                hand.startViewTransition(old);
+                old.animate().translationY(a.dp(12)).alpha(0).setDuration(90).setInterpolator(a.ease)
+                    .withEndAction(()->hand.endViewTransition(old));
+            }
             hand.removeAllViews();
             shown=0;
             fan=a.enabled("showArtwork",true);
@@ -101,11 +110,8 @@ final class Practice {
             if(fan){
                 if(i%PER_ROW==0)hand.addView(new Fan(),a.F,a.W);
                 Fan row=(Fan)hand.getChildAt(i/PER_ROW);
-                row.addCard(c,i%PER_ROW);
-                if(!reset)scroll.post(()->{
-                    int top=hand.getTop()+row.getTop();
-                    if(a.motion())scroll.smoothScrollTo(0,top);else scroll.scrollTo(0,top);
-                });
+                row.addCard(c,animate,reset?i:0);
+                row.revealDraw=!reset;
                 continue;
             }
             LinearLayout row=a.box(false);row.setPadding(0,a.dp(4),0,a.dp(4));
@@ -115,9 +121,16 @@ final class Practice {
             a.interactive(row,12);
             row.setOnClickListener(v->CardInspect.open(a,c,""));
             hand.addView(row,0,new LinearLayout.LayoutParams(a.F,a.W));
+            if(animate)settle(row,reset?cards.length()-1-i:0);
+            if(!reset&&scroll.getScrollY()!=0){
+                if(animate)scroll.smoothScrollTo(0,0);else scroll.scrollTo(0,0);
+            }
         }
         shown=cards.length();
-        if(reset||command.equals("keep"))showShields(state.optJSONArray("shieldCards"));
+        if(reset||command.equals("keep"))showShields(state.optJSONArray("shieldCards"),animate&&command.equals("keep"));
+        // Keep the same focused Draw button while cards remain.
+        if(command.equals("draw")&&left>0)return;
+        actions.removeAllViews();
         if(shields==0){
             if(!redrawn)action("Mulligan","mulligan");
             action("Keep hand","keep");
@@ -127,11 +140,17 @@ final class Practice {
             EditorPages.split(actions,empty,0);
         }
     }
+    // Only newly placed shields and newly dealt text rows settle into their slots.
+    private void settle(View view,int index){
+        view.setAlpha(.35f);view.setTranslationY(-a.dp(8));
+        view.animate().alpha(1).translationY(0).setStartDelay(index*18L).setDuration(140).setInterpolator(a.ease);
+    }
     // Overlap the faces, keeping a full-width hit area on the last card and
     // an exposed strip on every other one. Start a second row before the strips get too narrow.
     final class Fan extends FrameLayout {
+        boolean revealDraw;
         Fan(){super(Practice.this.a);}
-        void addCard(JSONObject card,int slot){
+        void addCard(JSONObject card,boolean animate,int slot){
             FrameLayout stack=new FrameLayout(a);
             stack.setContentDescription(card.optString("name"));
             stack.setOnClickListener(v->CardInspect.open(a,card,""));
@@ -141,7 +160,7 @@ final class Practice {
             stack.addView(face,a.F,a.F);
             if(card.optString("art").isEmpty())stack.addView(label(card),a.F,a.F);
             addView(stack);
-            if(a.motion())flip(stack,face,slot*18);
+            if(animate)turn(stack,face,back(),slot*18);
             stack.setOnTouchListener((v,event)->{
                 int action=event.getActionMasked();
                 if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_UP){
@@ -180,6 +199,16 @@ final class Practice {
                 }else card.setRotation(angle);
                 card.layout(x,y,x+w,y+h);
             }
+            if(revealDraw){
+                revealDraw=false;
+                // Scroll only far enough to expose the draw. A second row
+                // often fits without moving the cards already in view.
+                int top=hand.getTop()+t,bottom=hand.getTop()+b;
+                int y=Math.min(top,Math.max(scroll.getScrollY(),bottom-scroll.getHeight()));
+                if(y!=scroll.getScrollY()){
+                    if(a.motion())scroll.smoothScrollTo(0,y);else scroll.scrollTo(0,y);
+                }
+            }
         }
     }
     ImageView picture(JSONObject card){
@@ -195,7 +224,7 @@ final class Practice {
         text.setBackground(a.pill(a.PANEL,6));
         return text;
     }
-    void showShields(JSONArray cards){
+    void showShields(JSONArray cards,boolean placing){
         shieldsArea.removeAllViews();
         boolean placed=cards!=null&&cards.length()==6;
         int bursts=0;
@@ -233,7 +262,7 @@ final class Practice {
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,0);
             if(i!=0)lp.setMarginStart(a.dp(4));
             strip.addView(stack,lp);
-            if(a.motion())a.arrive(stack);
+            if(placing)settle(stack,i);
         }
         if(!placed)return;
         toggle.setOnClickListener(v->{
@@ -245,13 +274,23 @@ final class Practice {
                 FrameLayout stack=(FrameLayout)strip.getChildAt(i);
                 stack.setEnabled(reveal);
                 stack.setContentDescription(reveal?card.optString("name"):"Shield "+(i+1));
-                View showing=reveal?(a.enabled("showArtwork",true)&&!card.optString("art").isEmpty()?picture(card):label(card)):back();
-                // Supersede an in-progress flip when the user taps twice.
-                View previous=stack.getChildAt(stack.getChildCount()-1);
+                // A second tap before halfway still shows the requested side.
+                // Settle it in place instead of turning a back into another back.
+                stack.animate().cancel();
+                stack.setAlpha(1);stack.setTranslationY(0);
+                if(stack.getTag() instanceof ValueAnimator)((ValueAnimator)stack.getTag()).cancel();
+                if(stack.getChildCount()==2){
+                    stack.removeViewAt(0);
+                    if(a.motion())stack.animate().rotationY(0).setStartDelay(0).setDuration(90).setInterpolator(a.ease);
+                    else stack.setRotationY(0);
+                    continue;
+                }
+                View showing=reveal?(fan&&!card.optString("art").isEmpty()?picture(card):label(card)):back();
+                View previous=stack.getChildAt(0);
                 stack.removeAllViews();
-                stack.setRotationY(0);
                 stack.addView(showing,a.F,a.F);
                 if(a.motion())turn(stack,showing,previous,i*18);
+                else stack.setRotationY(0);
             }
         });
     }
@@ -263,23 +302,25 @@ final class Practice {
         back.setImageBitmap(a.cardBack);
         return back;
     }
-    void flip(FrameLayout stack,ImageView face,int delay){
-        turn(stack,face,back(),delay);
-    }
     void turn(FrameLayout stack,View face,View back,int delay){
-        if(stack.getTag() instanceof ValueAnimator)((ValueAnimator)stack.getTag()).cancel();
         back.setVisibility(View.VISIBLE);
         stack.addView(back,a.F,a.F);
         face.setVisibility(View.INVISIBLE);
         stack.setCameraDistance(a.dp(800));
-        ValueAnimator turn=ValueAnimator.ofFloat(0,180);
-        turn.setStartDelay(delay);turn.setDuration(190);
+        float from=stack.getRotationY(),to=from<0?-180:180;
+        ValueAnimator turn=ValueAnimator.ofFloat(from,to);
+        turn.setStartDelay(from==0?delay:0);
+        turn.setDuration(Math.round(190*Math.abs(to-from)/180));
         turn.addUpdateListener(anim->{
             float angle=(float)anim.getAnimatedValue();
-            if(angle>=90&&back.getParent()!=null){
+            boolean flipped=Math.abs(angle)>=90;
+            if(flipped&&back.getParent()!=null){
                 stack.removeView(back);face.setVisibility(View.VISIBLE);
             }
-            stack.setRotationY(angle>=90?angle-180:angle);
+            stack.setRotationY(flipped?angle-to:angle);
+        });
+        turn.addListener(new android.animation.AnimatorListenerAdapter(){
+            @Override public void onAnimationEnd(android.animation.Animator animation){stack.setTag(null);}
         });
         stack.setTag(turn);
         turn.start();

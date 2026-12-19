@@ -34,7 +34,7 @@ public final class MainActivity extends Activity {
     static int BG=0xff0c0e11, PANEL=0xff1d2026, INK=0xffe1e5ed, SUB=0xffb1b5bf,
         MINT=0xffb1c7ed, GOLD=0xffffcf70, BLUE=0xff303c4d, DANGER=0xffffaca5;
     static final int F=-1, W=-2;
-    GridView list;
+    CardGrid list;
     DeckTabs openDecks;
     PhoneShell phone;
     private boolean freshProfile;
@@ -166,15 +166,22 @@ public final class MainActivity extends Activity {
     }
     // Press, hover and focus stay within the control. Scaling whole rows used to
     // move their text and fight the page animation during fast navigation.
-    void interactive(View view,int radius){
-        StateListDrawable wash=new StateListDrawable(){
+    private StateListDrawable wash(View view){
+        StateListDrawable state=new StateListDrawable(){
             @Override protected boolean onStateChange(int[] states){
-                boolean animate=motion();
-                setEnterFadeDuration(animate?65:0);
-                setExitFadeDuration(animate?105:0);
-                return super.onStateChange(states);
+                boolean changed=super.onStateChange(states);
+                // A press can outlast its window. Never zero the duration of
+                // a running DrawableContainer fade when the view detaches.
+                if(changed&&(!view.isLaidOut()||!view.isShown()||!motion()))jumpToCurrentState();
+                return changed;
             }
         };
+        state.setEnterFadeDuration(65);
+        state.setExitFadeDuration(105);
+        return state;
+    }
+    void interactive(View view,int radius){
+        StateListDrawable wash=wash(view);
         wash.addState(new int[]{-android.R.attr.state_enabled},pill(Color.TRANSPARENT,radius));
         GradientDrawable focus=pill(Color.TRANSPARENT,radius);focus.setStroke(dp(2),MINT);
         wash.addState(new int[]{android.R.attr.state_focused},focus);
@@ -182,6 +189,24 @@ public final class MainActivity extends Activity {
         wash.addState(new int[]{android.R.attr.state_hovered},pill((INK&0xffffff)|0x0c000000,radius));
         wash.addState(new int[0],pill(Color.TRANSPARENT,radius));
         view.setForeground(wash);
+    }
+    // Fade only the accent layer. Keep the solid base, label and any icons still.
+    void selectionSurface(View view,int base,int radius,boolean outlined){
+        GradientDrawable selected=pill(BLUE,radius);
+        if(outlined)selected.setStroke(dp(1),MINT);
+        stateSurface(view,pill(base,radius),selected,android.R.attr.state_selected);
+    }
+    void stateSurface(View view,Drawable base,Drawable accent,int attribute){
+        StateListDrawable state=wash(view);
+        state.addState(new int[]{attribute},accent);
+        state.addState(new int[0],new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        view.setBackground(new LayerDrawable(new Drawable[]{base,state}));
+    }
+    void searchSurface(ViewGroup bar,EditText input){
+        GradientDrawable edge=pill(Color.TRANSPARENT,14);
+        edge.setStroke(dp(2),MINT);
+        stateSurface(bar,pill(PANEL,14),edge,android.R.attr.state_activated);
+        input.setOnFocusChangeListener((v,focused)->bar.setActivated(focused));
     }
     void arrive(View v){
         v.animate().cancel();
@@ -192,8 +217,37 @@ public final class MainActivity extends Activity {
         v.setAlpha(.62f);v.setScaleX(.987f);v.setScaleY(.987f);
         v.animate().setStartDelay(0).alpha(1).scaleX(1).scaleY(1).setDuration(165).setInterpolator(ease);
     }
+    // Wait for GridView to bind the new cards. Leave copy controls and
+    // their hit areas untouched, including when a deck tab switches layouts.
+    final class CardGrid extends GridView {
+        private int reveal=-1;
+        CardGrid(){super(MainActivity.this);MobileScroll.style(MainActivity.this,this);}
+        void revealCards(){reveal=motion()&&isShown()?generation:-1;}
+        @Override protected void onDetachedFromWindow(){
+            reveal=-1;
+            super.onDetachedFromWindow();
+        }
+        @Override protected void onVisibilityChanged(View view,int visibility){
+            super.onVisibilityChanged(view,visibility);
+            if(visibility!=VISIBLE)reveal=-1;
+        }
+        @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
+            super.onLayout(changed,l,t,r,b);
+            int request=reveal;reveal=-1;
+            if(request!=generation||!isShown()||!motion())return;
+            for(int i=0;i<getChildCount();i++){
+                Row row=(Row)getChildAt(i);
+                View face=row.art.isShown()?row.art:row.name;
+                if(face!=null)arrive(face);
+            }
+        }
+    }
     void roll(TextView v,int direction){
-        if(!motion())return;
+        v.animate().cancel();
+        v.setRotationX(0);
+        if(!motion()||!v.isShown()){
+            v.setTranslationY(0);v.setAlpha(1);return;
+        }
         v.setTranslationY(dp(direction>0?5:-5));
         v.setAlpha(.45f);
         v.animate().translationY(0).alpha(1).setDuration(140).setInterpolator(ease);
@@ -225,7 +279,8 @@ public final class MainActivity extends Activity {
         search.removeCallbacks(filter);
         DeckTabs.Position p=new DeckTabs.Position(openDecks.key,tools.currentFilters());
         p.query=search.getText().toString();
-        send("view",p.view(),inDeck?1:0);
+        int before=phone.browser.size();
+        apply("view",p.view(),inDeck?1:0,()->phone.browser.resultsChanged(before));
     }
 
     int dp(int i) {return Math.round(i*getResources().getDisplayMetrics().density);}
@@ -697,7 +752,10 @@ public final class MainActivity extends Activity {
             if(!printing.isEmpty()){
                 String key=printingKey(arg,side);
                 String value=DeckTools.obj("id",arg,"printing",printing).toString();
-                apply("addPrinting",value,side?1:0,()->openDecks.printings.remove(key));
+                apply("addPrinting",value,side?1:0,()->{
+                    openDecks.printings.remove(key);
+                    copyFeedback(arg,1);
+                });
                 return;
             }
         }
@@ -792,20 +850,19 @@ public final class MainActivity extends Activity {
                             phone.start();
                             if(savedTour!=null||(freshProfile&&!getPreferences(0).getBoolean("tourSeen",false)))showTour();
                         }
-                        else if(switching&&success==null)phone.showEditor("DECK",false);
+                        else if(switching&&success==null){
+                            boolean swapping=phone.editor()&&phone.section().equals("DECK");
+                            phone.showEditor("DECK",false);
+                            if(swapping&&!phone.wide())phone.browser.showResults();
+                        }
                         else if(!switching&&focus){phone.showEditor("DECK",false);if(!phone.wide())openDecks.restore(true);}
                         else if(change&&!switching)phone.changed(op);
                         if(restore!=null)restore.run();
                         if(step&&phone.editor()&&phone.wide())phone.browser.refreshSection();
-                        if(step||op.equals("adjust")||op.equals("side")){
+                        if(step||op.equals("adjust")||op.equals("side")||op.equals("addPrinting")){
                             if(total!=previousTotal)roll(count,total-previousTotal);
                             if(!legal&&issues.length()==0)legalPulse();
-                            if(motion())list.post(()->{
-                                for(int j=0;j<list.getChildCount();j++){
-                                    Row row=(Row)list.getChildAt(j);
-                                    if(arg.equals(row.card.optString("id"))){row.feedback(n);break;}
-                                }
-                            });
+                            if(!op.equals("addPrinting"))copyFeedback(arg,n);
                         }
                     }
                     if(init){
@@ -835,6 +892,17 @@ public final class MainActivity extends Activity {
                         notice(ex.getMessage());
                     }
                 });
+            }
+        });
+    }
+    private void copyFeedback(String number,int delta){
+        if(!motion()||!list.isShown())return;
+        int request=generation;
+        list.post(()->{
+            if(request!=generation||!list.isShown()||!motion())return;
+            for(int j=0;j<list.getChildCount();j++){
+                Row row=(Row)list.getChildAt(j);
+                if(number.equals(row.card.optString("id"))){row.feedback(delta);break;}
             }
         });
     }
@@ -1014,6 +1082,7 @@ public final class MainActivity extends Activity {
         // created on demand and retained when GridView recycles a row.
         TextView name,meta,qty,minus,plus,add;
         LinearLayout info,step;
+        ValueAnimator controlChange;
         JSONObject card;
         Row(boolean asTile,boolean inPane){
             super(MainActivity.this);
@@ -1083,20 +1152,45 @@ public final class MainActivity extends Activity {
             }
         }
         void feedback(int delta){
-            if(qty==null||!phone.editor())return;
+            if(qty==null||!phone.editor()||!info.isShown())return;
             GradientDrawable rim=pill(Color.TRANSPARENT,17);
             rim.setStroke(dp(2),delta>0?MINT:0xffef7777);
             flash(this,rim,230);
-            roll(qty,delta);
+            boolean copies=step.getVisibility()==VISIBLE;
+            if(copies)roll(qty,delta);
+            // The first and last copy exchange Add and the stepper. Blend
+            // their surfaces without translating or fading either button.
+            if(!copies||(delta>0&&"1".contentEquals(qty.getText()))){
+                int base=tile?PANEL:BG;
+                int start=copies?BLUE:base;
+                if(controlChange!=null&&controlChange.isRunning()){
+                    start=(int)controlChange.getAnimatedValue();
+                    controlChange.end();
+                }
+                GradientDrawable surface=(GradientDrawable)(copies?step:add).getBackground();
+                controlChange=ValueAnimator.ofArgb(start,copies?base:BLUE);
+                controlChange.setDuration(140);controlChange.setInterpolator(ease);
+                controlChange.addUpdateListener(v->surface.setColor((int)v.getAnimatedValue()));
+                controlChange.start();
+            }
         }
         void change(int delta){
             if(!ready||!phone.editor()||!editable)return;
             send(side()?"side":"step",card.optString("id"),delta);
         }
+        private void resetFace(View face){
+            if(face.getAlpha()==1&&face.getScaleX()==1)return;
+            face.animate().cancel();face.setAlpha(1);face.setScaleX(1);face.setScaleY(1);
+        }
         void bind(JSONObject item,int columnWidth){
-            if(qty!=null&&card!=null&&!card.optString("id").equals(item.optString("id"))){
-                getOverlay().clear();
-                qty.animate().cancel();qty.setAlpha(1);qty.setTranslationY(0);
+            if(card!=null&&!card.optString("id").equals(item.optString("id"))){
+                resetFace(art);
+                if(name!=null)resetFace(name);
+                if(qty!=null){
+                    if(controlChange!=null){controlChange.end();controlChange=null;}
+                    getOverlay().clear();
+                    qty.animate().cancel();qty.setAlpha(1);qty.setTranslationY(0);
+                }
             }
             card=item;
             boolean artwork=enabled("showArtwork",true);

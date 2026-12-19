@@ -2,6 +2,8 @@ package app.lockon.rustlab;
 
 import android.graphics.Color;
 import android.text.TextUtils;
+import android.transition.ChangeBounds;
+import android.transition.TransitionManager;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
@@ -23,6 +25,8 @@ final class EditorPages {
         if ("TEST".equals(section)) return Practice.page(a);
         EditorPages pages=new EditorPages(a);
         ScrollView scroll=new MobileScroll.Panel(a);
+        // Keep the bottom row inside the clip while a short panel folds up.
+        scroll.setFillViewport(true);
         scroll.addView(pages.body,F,W);
         switch(section) {
             case "ANALYSIS":
@@ -115,6 +119,28 @@ final class EditorPages {
         add(group,desc,6);
         return group;
     }
+    // Only the expanding panel and its neighbours need new bounds. Avoid
+    // walking through the contents of a long match log or version history.
+    private void unfold(View panel,View... inside){
+        if(!a.motion()||!panel.isLaidOut()||!panel.isShown())return;
+        ChangeBounds change=new ChangeBounds();
+        change.setDuration(180).setInterpolator(a.ease);
+        for(View child:inside)change.addTarget(child);
+        int height=0;
+        int target=body.indexOfChild(panel),start=target;
+        if(expanded!=null)start=Math.min(start,body.indexOfChild(expanded));
+        if(start<0)return;
+        int screen=body.getRootView().getHeight();
+        int top=((View)body.getParent()).getScrollY();
+        for(int i=start;i<body.getChildCount();i++){
+            View child=body.getChildAt(i);
+            if(child!=panel&&child!=expanded&&child.getBottom()<top)continue;
+            change.addTarget(child);
+            if(child!=panel&&child!=expanded)height+=child.getHeight();
+            if(height>screen&&i>=target)break;
+        }
+        TransitionManager.beginDelayedTransition(body,change);
+    }
     private void analysis(JSONObject data) {
         JSONArray errors=data.optJSONArray("errors"), warnings=data.optJSONArray("warnings"),links=data.optJSONArray("links");
         int issues=errors.length()+warnings.length();
@@ -137,9 +163,9 @@ final class EditorPages {
                 a.interactive(check,14);
                 check.setOnClickListener(v->{
                     boolean show=extra.getVisibility()!=View.VISIBLE;
+                    unfold(check);
                     extra.setVisibility(show?View.VISIBLE:View.GONE);
                     summary.setCompoundDrawablesRelative(a.inlineIcon("alert",tint),null,a.inlineIcon(show?"chevu":"chevd",MINT),null);
-                    if(show)a.arrive(extra);
                 });
             }
             add(body,check,0);
@@ -170,10 +196,10 @@ final class EditorPages {
             a.interactive(trigger,12);
             trigger.setOnClickListener(v->{
                 boolean show=list.getVisibility()!=View.VISIBLE;
+                unfold(overview);
                 list.setVisibility(show?View.VISIBLE:View.GONE);
                 v.setSelected(show);
                 v.setContentDescription(counts[2]+" links. "+(show?"Hide":"Show")+" details");
-                if(show)a.arrive(list);
             });
         }
         JSONObject cost=data.optJSONObject("costs"),level=data.optJSONObject("levels");
@@ -276,6 +302,10 @@ final class EditorPages {
             key.setCompoundDrawablesRelative(dot,null,null,null);key.setCompoundDrawablePadding(a.dp(6));
             split(line,key,6);
         }
+        if(a.motion()){
+            bar.setPivotX(0);bar.setScaleX(0);
+            bar.animate().scaleX(1).setDuration(185).setInterpolator(a.ease);
+        }
     }
     private View matches(ScrollView scroll) {
         JSONArray games=a.snapshot.optJSONArray("matches");
@@ -325,6 +355,7 @@ final class EditorPages {
                         add(names,line,8);
                     }
                     heading.setCompoundDrawablesRelative(null,null,a.inlineIcon(show?"chevu":"chevd",MINT),null);
+                    unfold(by);
                     names.setVisibility(show?View.VISIBLE:View.GONE);
                 });
                 add(body,by,12);
@@ -366,6 +397,7 @@ final class EditorPages {
         TextView first=a.button("1st",null),second=a.button("2nd",null);
         for(TextView choice:new TextView[]{first,second}){
             choice.setTextSize(14*a.fontScale);
+            a.stateSurface(choice,a.pill(Color.TRANSPARENT,10),a.pill(MINT,10),android.R.attr.state_selected);
             choice.setOnClickListener(v->{
                 boolean selected=!v.isSelected();
                 turn(first,choice==first&&selected);turn(second,choice==second&&selected);
@@ -375,6 +407,11 @@ final class EditorPages {
         turn(first,true);turn(second,false);
         TextView edit=a.iconButton("note","Add note",v->{
             boolean show=note.getVisibility()==View.GONE;
+            if(a.motion()&&form.isLaidOut()){
+                ChangeBounds reveal=new ChangeBounds();
+                reveal.addTarget(form).addTarget(buttons).setDuration(160).setInterpolator(a.ease);
+                TransitionManager.beginDelayedTransition((ViewGroup)form.getParent(),reveal);
+            }
             note.setVisibility(show?View.VISIBLE:View.GONE);
             v.setBackground(a.pill(show||note.length()>0?BLUE:Color.TRANSPARENT,10));
             if(show)note.requestFocus();
@@ -426,8 +463,7 @@ final class EditorPages {
         field.setTextSize(14*a.fontScale);field.setPadding(a.dp(10),0,a.dp(10),0);
     }
     private void turn(TextView field,boolean selected){
-        field.setSelected(selected);field.setBackground(a.pill(selected?MINT:Color.TRANSPARENT,10));
-        field.setTextColor(selected?BG:INK);
+        field.setSelected(selected);field.setTextColor(selected?BG:INK);
     }
     private int count(JSONObject deck,String section) {
         int n=0;
@@ -485,6 +521,7 @@ final class EditorPages {
                 more.setBackground(a.pill(BLUE,10));
                 more.setOnClickListener(v->{
                     boolean open=changes.getChildCount()==limit;
+                    unfold(current,changes,more);
                     if(open)for(int i=limit;i<diff.length();i++)add(changes,a.text(diff.optString(i),14,INK,false),4);
                     else changes.removeViews(limit,changes.getChildCount()-limit);
                     more.setText(open?"Show fewer":"Show all "+diff.length()+" changes");
@@ -504,6 +541,7 @@ final class EditorPages {
             a.interactive(cell,14);
             cell.setOnClickListener(v->{
                 boolean opening=expanded!=cell;
+                unfold(cell);
                 if(expanded!=null){
                     expanded.removeViewAt(2);
                     expanded.setBackground(a.pill(PANEL,14));
@@ -520,7 +558,6 @@ final class EditorPages {
                 for(int k=0;k<changes.length();k++)add(details,a.text(changes.optString(k),14,INK,false),5);
                 add(details,a.primary(conflict?"Review this version":"Restore these cards",button->DeckTools.reviewVersion(a,data,item)),12);
                 add(cell,details,12);
-                a.arrive(details);
             });
             return cell;
         });

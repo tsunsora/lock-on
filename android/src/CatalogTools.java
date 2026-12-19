@@ -1,5 +1,6 @@
 package app.lockon.rustlab;
 
+import android.animation.ValueAnimator;
 import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.app.Dialog;
@@ -441,11 +442,18 @@ final class CatalogTools {
     }
     private Dialog filterSheet;
     private TextView resultsButton;
+    private TextView resultLabel;
+    private int resultCount;
+    boolean filterSheetClosed(){return filterSheet==null;}
     void resultsChanged(){
         if(resultsButton==null)return;
         int count=a.cards.length();
         String label=count==1?"Show 1 card":"Show "+java.text.NumberFormat.getIntegerInstance().format(count)+" cards";
-        if(!label.contentEquals(resultsButton.getText()))resultsButton.setText(label);
+        if(label.contentEquals(resultLabel.getText()))return;
+        resultsButton.setContentDescription(label);
+        resultLabel.setText(label);
+        if(resultLabel.isShown()&&resultLabel.isLaidOut()&&count!=resultCount)a.roll(resultLabel,count-resultCount);
+        resultCount=count;
     }
     void filters(){
         if(filterSheet!=null||!a.ready)return;
@@ -535,9 +543,18 @@ final class CatalogTools {
             TextView clear=a.button("Reset",v->reset());
             clear.setBackground(a.pill(a.BG,15));clear.setTextColor(a.INK);
             footer.addView(clear,a.dp(86),a.W);
-            resultsButton=a.primary("Show cards",v->drawer.dismiss());
+            // The live label moves within a fixed, immediately tappable surface.
+            FrameLayout confirm=new FrameLayout(a);
+            resultsButton=a.primary("",v->drawer.dismiss());
+            confirm.addView(resultsButton,a.F,a.F);
+            resultLabel=a.text("",14,a.BG,true);
+            resultLabel.setGravity(Gravity.CENTER);
+            resultLabel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            resultLabel.setPadding(a.dp(8),0,a.dp(8),0);
+            resultLabel.setMinimumHeight(a.dp(48));
+            confirm.addView(resultLabel,a.F,a.W);
             LinearLayout.LayoutParams lp=a.flex();lp.setMarginStart(a.dp(8));
-            footer.addView(resultsButton,lp);
+            footer.addView(confirm,lp);
             sheet.addView(footer,a.F,a.W);
             updateControls();resultsChanged();
 
@@ -553,7 +570,7 @@ final class CatalogTools {
             filterSheet=drawer;
             drawer.setOnDismissListener(d->{
                 trait.removeCallbacks(search);
-                resultsButton=null;filterSheet=null;
+                resultsButton=null;resultLabel=null;filterSheet=null;
                 if(!a.isFinishing()&&!a.isDestroyed()&&a.ready)commit();
             });
             drawer.show();
@@ -567,6 +584,7 @@ final class CatalogTools {
                     update();
                 }));
                 row.setCompoundDrawablesRelative(null,null,a.inlineIcon("chevd",a.SUB),null);
+                a.selectionSurface(row,a.BG,14,true);
                 row.setTextSize(13*a.fontScale);
                 row.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
                 row.setPaddingRelative(a.dp(10),a.dp(6),a.dp(6),a.dp(6));
@@ -582,9 +600,6 @@ final class CatalogTools {
                     row.setSelected(active);
                     row.setText(label);
                     row.setTextColor(active?a.MINT:a.INK);
-                    android.graphics.drawable.GradientDrawable bg=a.pill(active?a.BLUE:a.BG,14);
-                    if(active)bg.setStroke(a.dp(1),a.MINT);
-                    row.setBackground(bg);
                 });
             }
             LinearLayout.LayoutParams space=new LinearLayout.LayoutParams(a.F,a.W);
@@ -629,10 +644,15 @@ final class CatalogTools {
             float downX,downY;
             final TextView readout;
             JSONArray beforeDrag;
+            final float[] amount,from;
+            final ValueAnimator band=ValueAnimator.ofFloat(0,1);
             NumberStrip(int field,List<Integer> numbers,TextView readout){
                 super(a);
                 this.readout=readout;
                 key=KEYS[field];values=numbers;
+                amount=new float[values.size()];from=new float[values.size()];
+                band.setDuration(120);band.setInterpolator(a.ease);
+                band.addUpdateListener(v->shade(v.getAnimatedFraction()));
                 setBackground(a.pill(a.BG,12));
                 highlight.setColor(a.MINT);
                 setPadding(a.dp(4),0,a.dp(4),0);
@@ -665,13 +685,14 @@ final class CatalogTools {
             void paint(){
                 JSONArray list=options.optJSONArray(key);
                 int first=-1,last=-1,count=0;
+                boolean changed=false;
                 for(int i=0;i<values.size();i++){
                     TextView cell=(TextView)getChildAt(i);
                     boolean selected=find(list,values.get(i))>=0;
                     if(selected){if(first<0)first=i;last=i;count++;}
                     if(cell.isSelected()==selected)continue;
                     cell.setSelected(selected);
-                    cell.setTextColor(selected?a.BG:a.INK);
+                    changed=true;
                 }
                 // Keep the readout outside the touch area. Distinguish a pair
                 // of discrete choices from a continuous run of numbers.
@@ -683,21 +704,52 @@ final class CatalogTools {
                     else if(count==2)summary=low+", "+high;
                     else summary="×"+count;
                 }
-                readout.setText(summary);readout.setVisibility(count==0?GONE:VISIBLE);
+                readout.setText(summary);readout.setVisibility(count==0?INVISIBLE:VISIBLE);
+                if(!changed)return;
+                band.cancel();
+                System.arraycopy(amount,0,from,0,amount.length);
+                if(isShown()&&isLaidOut()&&a.motion())band.start();
+                else shade(1);
+            }
+            // Retarget from the painted values when the finger reverses. The
+            // choice and hit area change immediately, independent of the tint.
+            void shade(float progress){
+                for(int i=0;i<amount.length;i++){
+                    TextView chip=(TextView)getChildAt(i);
+                    float next=chip.isSelected()?1:0;
+                    amount[i]=from[i]+(next-from[i])*progress;
+                    int ink=amount[i]>=.5f?a.BG:a.INK;
+                    if(chip.getCurrentTextColor()!=ink)chip.setTextColor(ink);
+                }
                 invalidate();
             }
-            // Draw a single band for adjacent values. Each number keeps its
-            // own accessible tap target, including in multi-range selections.
+            @Override protected void onDetachedFromWindow(){
+                band.cancel();shade(1);
+                super.onDetachedFromWindow();
+            }
+            // Adjacent cells share a single rounded band. Only changing
+            // segments need separate clips while the band grows or recedes.
             @Override protected void onDraw(Canvas canvas){
                 super.onDraw(canvas);
+                int radius=a.dp(8);
                 for(int i=0;i<getChildCount();i++){
-                    View first=getChildAt(i);
-                    if(!first.isSelected())continue;
-                    while(i+1<getChildCount()&&getChildAt(i+1).isSelected())i++;
-                    View last=getChildAt(i);
-                    int left=Math.min(first.getLeft(),last.getLeft());
-                    int right=Math.max(first.getRight(),last.getRight());
-                    canvas.drawRoundRect(left,a.dp(4),right,getHeight()-a.dp(4),a.dp(8),a.dp(8),highlight);
+                    float alpha=amount[i];
+                    if(alpha==0)continue;
+                    int first=i;
+                    while(i+1<amount.length&&amount[i+1]==alpha)i++;
+                    View start=getChildAt(first),end=getChildAt(i);
+                    int left=Math.min(start.getLeft(),end.getLeft());
+                    int right=Math.max(start.getRight(),end.getRight());
+                    boolean before=first>0&&amount[first-1]>0;
+                    boolean after=i+1<amount.length&&amount[i+1]>0;
+                    boolean rtl=getLayoutDirection()==LAYOUT_DIRECTION_RTL;
+                    float inset=a.dp(4)+a.dp(3)*(1-alpha);
+                    int save=canvas.save();
+                    canvas.clipRect(left,0,right,getHeight());
+                    highlight.setAlpha(Math.round(255*alpha));
+                    canvas.drawRoundRect(left-((rtl?after:before)?radius:0),inset,
+                        right+((rtl?before:after)?radius:0),getHeight()-inset,radius,radius,highlight);
+                    canvas.restoreToCount(save);
                 }
             }
             int at(float x){

@@ -15,7 +15,7 @@ final class WideEditor {
     final LinearLayout root;
     private final LinearLayout right, deck, tabs;
     private final FrameLayout page;
-    private final GridView list;
+    private final MainActivity.CardGrid list;
     private final TextView empty;
     private final MainActivity.PressButton style;
     private final Runnable resize;
@@ -27,6 +27,7 @@ final class WideEditor {
     private float fraction;
     private String section="";
     String deckId="";
+    private String displayedDeck="";
     private boolean grid;
     private Boolean gridIcon;
     boolean side;
@@ -82,18 +83,23 @@ final class WideEditor {
         }
         right.addView(tabs,F,W);
         page=new FrameLayout(a);right.addView(page,new LinearLayout.LayoutParams(F,0,1));
-        list=MobileScroll.grid(a);
+        list=a.new CardGrid();
         deck=EditorPages.column(a);LinearLayout row=a.box(false);
         row.setPadding(a.dp(10),a.dp(6),a.dp(8),a.dp(4));
         for(int i=0;i<2;i++){
             boolean choice=i==1;
-            targets[i]=a.button("",v->{side=choice;showCards();list.setSelection(0);});
+            targets[i]=a.button("",v->{
+                boolean changed=side!=choice;
+                side=choice;showCards();list.setSelection(0);
+                if(changed)showResults();
+            });
             SelectionMark.tab(a,targets[i]);
             row.addView(targets[i],new LinearLayout.LayoutParams(0,a.dp(48),1));
         }
         style=a.iconButton("list","Deck list view",v->{
             int first=Math.max(0,list.getFirstVisiblePosition());
             grid=!grid;columns();adapter.notifyDataSetChanged();list.setSelection(first);
+            if(!shown.isEmpty())showResults();
         });
         row.addView(style);deck.addView(row,F,W);
         list.setSelector(new ColorDrawable(Color.TRANSPARENT));
@@ -161,8 +167,15 @@ final class WideEditor {
         int serial=++request;
         a.query("deckPane","",0,reply->{
             if(serial!=request||!reply.optString("id").equals(a.openDecks.key))return;
+            boolean swapped=!reply.optString("id").equals(displayedDeck);
+            boolean wasEmpty=shown.isEmpty();
             cards=reply.optJSONArray("cards");showCards();
+            if(deck.isShown()&&!displayedDeck.isEmpty()&&(swapped||wasEmpty!=shown.isEmpty()))showResults();
+            displayedDeck=reply.optString("id");
         });
+    }
+    private void showResults(){
+        if(shown.isEmpty())a.arrive(empty);else list.revealCards();
     }
     private void showCards(){
         int count=0,other=0;

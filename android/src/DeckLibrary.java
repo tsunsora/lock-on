@@ -80,13 +80,12 @@ final class DeckLibrary {
 
         filters=a.box(false);filters.setPadding(dp(16),0,dp(16),0);
         LinearLayout bar=a.box(false);
-        GradientDrawable field=a.pill(a.PANEL,14);bar.setBackground(field);
         search=new EditText(a);search.setSingleLine();search.setBackground(null);
         search.setTextColor(a.INK);search.setHintTextColor(a.SUB);search.setTextSize(15*a.fontScale);
         search.setPadding(dp(12),0,dp(8),0);
         search.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-        search.setOnFocusChangeListener((v,focused)->field.setStroke(focused?dp(2):0,a.MINT));
+        a.searchSurface(bar,search);
         a.searchHint(search,"Search decks or cards","Search");
         search.setOnEditorActionListener((v,id,key)->{hideKeyboard();return true;});
         bar.addView(search,new LinearLayout.LayoutParams(0,F,1));
@@ -112,7 +111,7 @@ final class DeckLibrary {
             tab.setGravity(Gravity.CENTER);tab.setMaxLines(1);
             tab.setAutoSizeTextTypeUniformWithConfiguration(10,Math.max(12,(int)(14*a.fontScale)),1,android.util.TypedValue.COMPLEX_UNIT_SP);
             tab.setOnClickListener(v->{if(status!=index){status=index;filter(true);}});
-            tab.setFocusable(true);a.interactive(tab,14);
+            tab.setFocusable(true);SelectionMark.tab(a,tab);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);
             if(i>0)lp.leftMargin=dp(4);
             tabs.addView(tab,lp);
@@ -273,7 +272,6 @@ final class DeckLibrary {
             if(tab.isSelected()==(i==status))continue;
             tab.setSelected(i==status);
             tab.setTextColor(i==status?a.MINT:a.SUB);
-            tab.setBackground(i==status?a.pill(a.BLUE,14):null);
         }
     }
     private void filter(boolean top){

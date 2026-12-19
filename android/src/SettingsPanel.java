@@ -371,6 +371,7 @@ final class SettingsPanel {
                 cell.setPadding(a.dp(9),a.dp(5),a.dp(9),a.dp(5));
                 cell.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
                 cell.setCompoundDrawablePadding(a.dp(7));
+                a.selectionSurface(cell,a.BG,12,false);
                 bindings.add(()->{
                     boolean visible=shown.test(id);
                     if(cell.getContentDescription()!=null&&cell.isSelected()==visible)return;
@@ -379,7 +380,6 @@ final class SettingsPanel {
                     int tint=visible?a.MINT:a.SUB;
                     cell.setTextColor(tint);
                     cell.setCompoundDrawablesRelative(a.inlineIcon(visible?"check":"plus",tint),null,null,null);
-                    cell.setBackground(a.pill(visible?a.BLUE:a.BG,12));
                 });
                 line.addView(cell,lp);
             }

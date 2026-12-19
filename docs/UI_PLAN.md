@@ -80,6 +80,10 @@ On the disposable fixture, confirm once and relaunch. Verify an empty library, d
 
 ## Android walkthroughs
 
+Start a search, type through zero matches and clear it. Drag a stat range, reverse direction, tap two separate values and reset. Check that the result count follows the latest selection and the button stays under your finger. Change layouts, sort, and swap two open decks while scrolling. Confirm only the new artwork or empty message settles, and the quantity controls stay put. Add the first copy, remove the last and try a preferred printing.
+
+In Analysis, Matches and Versions, open and close details twice quickly and check the last row for clipping. In Test, use a deck of at least 13 main cards. Mulligan, keep, toggle shields twice quickly, draw twice, and return to Test. The same hand should return without a second deal. A new draw should scroll only when needed. Repeat with artwork off, with Reduced motion and with Android animations disabled. Logos and icons should stay still throughout.
+
 Scroll the catalog in grid and list view, then check Settings and Filters in both themes. The thumb should sit clear of the artwork and controls, fade at rest and stay hidden on short pages. Drag past both ends and check for stretching or glow. Tap the active Cards or Add cards tab with the first row partly hidden and again far down the catalog. Check that the first row returns in full. At 320 dp with larger text, open More, check icon spacing and tap near the edge of a tile.
 
 With gesture and three-button navigation, compare the background behind the system controls to the bottom dock. Check a clean launch, switch from Twilight to Sky and back without restarting, then sample the pixels on both sides of the system inset. Open and dismiss the keyboard. Alternate rapidly between Decks, Cards, Sync and Settings, then between Deck, Add cards and More. The latest destination should receive taps immediately. Confirm that the selection stays behind its own icon and text remains still on press. Repeat with Reduced motion.

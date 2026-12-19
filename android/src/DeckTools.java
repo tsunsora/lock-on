@@ -193,6 +193,7 @@ final class DeckTools {
                     TextView target=a.button(name,v->{
                         scope=index;show(index==2?preview:selected[index],false);
                     });
+                    a.stateSurface(target,a.pill(android.graphics.Color.TRANSPARENT,9),a.pill(a.MINT,9),android.R.attr.state_selected);
                     target.setContentDescription("Artwork for "+(index==2?"both sections":name));
                     target.setPadding(a.dp(3),0,a.dp(3),0);target.setMaxLines(1);
                     target.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
@@ -211,6 +212,9 @@ final class DeckTools {
                 String label=label(i);
                 LinearLayout item=a.box(true);item.setGravity(Gravity.CENTER);
                 item.setPadding(a.dp(5),a.dp(5),a.dp(5),a.dp(5));
+                android.graphics.drawable.GradientDrawable rim=a.pill(a.BLUE,10);
+                rim.setStroke(a.dp(2),a.MINT);
+                a.stateSurface(item,a.pill(android.graphics.Color.TRANSPARENT,10),rim,android.R.attr.state_selected);
                 item.setContentDescription(label+", "+variant.optString(0));
                 item.setFocusable(true);item.setOnClickListener(v->show(index,true));a.interactive(item,10);
                 if(images){
@@ -243,21 +247,17 @@ final class DeckTools {
             }
             boolean changed=preview!=index;
             preview=index;
+            if(changed&&selectedLabel.isShown())a.arrive(selectedLabel);
             selectedLabel.setText(label(index));
             for(int i=0;i<targets.getChildCount();i++){
                 TextView b=(TextView)targets.getChildAt(i);
                 boolean on=(i==0?2:i-1)==scope;
                 b.setSelected(on);b.setTextColor(on?a.BG:a.INK);
-                b.setBackground(on?a.pill(a.MINT,9):null);
             }
             for(int i=0;i<options.getChildCount();i++){
                 View thumb=options.getChildAt(i);
                 boolean active=i==index&&(scope!=2||!writable||selected[0]==selected[1]);
                 thumb.setSelected(active);
-                if(active){
-                    android.graphics.drawable.GradientDrawable rim=a.pill(a.BLUE,10);rim.setStroke(a.dp(2),a.MINT);
-                    thumb.setBackground(rim);
-                }else thumb.setBackground(null);
             }
             strip.post(()->{
                 View item=options.getChildAt(preview);

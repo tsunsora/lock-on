@@ -1,5 +1,12 @@
 # Changelog
 
+## 26.12.56 (2026-12-18)
+
+- Android search and filters now show which values changed and how many cards match. Deck switches, quantity changes and alternate artwork selections have clearer feedback.
+- Analysis, Matches and Versions expand and collapse more smoothly. Settings highlights and download progress update in place.
+- Practice now shows the mulligan, shield placement and each draw as they happen. Returning to a hand skips the deal, and draws scroll only when the new card needs room.
+- The new transitions respect Reduced motion and Android’s animation settings. Logos and icons stay still.
+
 ## 26.12.55 (2026-12-17)
 
 - Windows headings and deck names have cleaner lower edges. Color badges and filters use centered bold letters.
