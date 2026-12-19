@@ -6,7 +6,7 @@ Build Windows and Android from the same reviewed commit on `main`. Use a new ver
 
 1. Update the package versions in [Cargo.toml](Cargo.toml) and [android/core/Cargo.toml](android/core/Cargo.toml). Refresh both locks with Cargo and check that no unrelated dependency changes slipped in.
 2. Set the matching version name and increment the version code in the [Android manifest](android/AndroidManifest.xml). Update the [release links](README.md#install) and [changelog](CHANGELOG.md). Check that [About Lock On](android/src/CatalogTools.java) displays the installed version. Preserve the Android package ID, signing lineage and Windows [installer upgrade identity](packaging/windows.wxs).
-3. Use PowerShell 7.3 or later, stable Rust for Windows x64 MSVC, the Windows SDK and C++ build tools. Place WiX 3 in `build/wix311` or supply the directory with `-Wix`. For the APK, follow the [Android setup](android/README.md#build-on-windows).
+3. Use PowerShell 7.3 or later, stable Rust for Windows x64 MSVC, the Windows SDK and C++ build tools. Place WiX 3 in `build/wix311` or supply the directory with `-Wix`. Install the .NET 10 SDK to publish the self-contained x64 WinUI 3 setup program. For the APK, follow the [Android setup](android/README.md#build-on-windows).
 
 ## Offline files
 
@@ -29,11 +29,19 @@ $zip = "./dist/LockOn-$version-windows.zip"
 $msi = "./dist/LockOn-$version-windows.msi"
 ./packaging/package.ps1 -OutputPath $zip
 ./packaging/msi.ps1 -Zip $zip -OutputPath $msi
+dotnet run --project packaging/setup-tests -c Release -- --extract $msi
+./packaging/setup.ps1 -Msi $msi -OutputPath "./dist/LockOn-$version-setup.exe"
 ```
 
 The [portable packager](packaging/package.ps1) selects artwork by the SHA-256 of each catalog URL. Verify the file list and run the [desktop checks](docs/UI_PLAN.md) on disposable data. Use `msiexec /a` with a new target folder to inspect the MSI. For an unsigned installer, compare all extracted app files with the ZIP by hash. Test installation, shortcuts, upgrade and uninstall in an isolated Windows account.
 
 ### Windows setup
+
+Use the [WinUI 3 setup program](packaging/setup/SetupWindow.xaml) for interactive installs on Windows 10 version 1809 or later. [Build setup](packaging/setup.ps1) from the exact MSI that ships in the release. Building the MSI again generates a different product ID. The EXE contains the MSI, .NET and WinUI, so it works offline. The in-app updater continues to request the separate MSI. Both installers use one Windows registration and uninstall through Installed apps.
+
+The [setup checks](packaging/setup-tests/Program.cs) cover install, update and repair choices, folder conflicts, profile locks, package integrity and progress. The optional `--extract` argument tests cancellation and completion through Windows Installer administrative extraction in fresh local folders. It leaves the current registration alone.
+
+In a disposable Windows account, check the setup EXE in both light and dark themes. Browse to an empty folder with spaces, toggle the shortcut and launch options, and install. Enter a deck. Run the same EXE again to test Repair. Run a newer build to test Update, including after manually removing the desktop shortcut. Confirm that the location, decks and shortcut choices survive and that setup blocks downgrades. Test cancel and retry. Check that starting setup with the app open asks you to close it.
 
 Run the [MSI checks](packaging/check-msi.ps1) with the packaged installer in PowerShell. For example, run `./packaging/check-msi.ps1 -Msi $msi`. The script uses WiX 3's Windows Installer library in read-only sessions. It searches a scratch desktop and supplies test values for the prior installation. It checks which components the MSI selects without installing the app.
 
@@ -47,7 +55,7 @@ Run `cargo test --locked --release release::tests::live_github_packages -- --ign
 
 ### Windows signing
 
-The default build is unsigned. To sign the installer and its staged executable, pass `-SigningThumbprint` to [msi.ps1](packaging/msi.ps1) with a trusted code-signing certificate and its private key in the Windows Personal store. The script uses CurrentUser by default and accepts `-SigningStore LocalMachine`. It verifies the signatures and timestamps. The portable ZIP stays unchanged.
+The default build is unsigned. To sign the installer and its staged executable, pass `-SigningThumbprint` to [msi.ps1](packaging/msi.ps1) with a trusted code-signing certificate and its private key in the Windows Personal store. The script uses CurrentUser by default and accepts `-SigningStore LocalMachine`. It verifies the signatures and timestamps. The portable ZIP stays unchanged. Signing the MSI does not sign the outer setup EXE. Verify each published file separately.
 
 ### Android
 
@@ -57,7 +65,7 @@ The script reads `keystore.properties` at the repository root. It needs `storeFi
 
 ## Publish
 
-1. Create a draft GitHub release for the reviewed commit. Attach the Windows MSI, portable ZIP, signed Android APK and the [compatibility manifest](packaging/lock-on-update.json).
-2. Keep the manifest unchanged for older clients. Windows and Android read the latest stable release directly. Use `v<version>` as the tag and name the packages `LockOn-<version>-windows.msi`, `LockOn-<version>-windows.zip` and `LockOn-<version>-android.apk`. Each file needs GitHub’s `sha256:` digest. Publish all three together. If portable paths change, check the [updater file list](src/update_install.ps1) in the previous version.
+1. Create a draft GitHub release for the reviewed commit. Attach the Windows setup EXE, MSI, portable ZIP, signed Android APK and the [compatibility manifest](packaging/lock-on-update.json).
+2. Keep the manifest unchanged for older clients. Windows and Android read the latest stable release directly. Use `v<version>` as the tag and name the packages `LockOn-<version>-setup.exe`, `LockOn-<version>-windows.msi`, `LockOn-<version>-windows.zip` and `LockOn-<version>-android.apk`. Each file needs GitHub’s `sha256:` digest. Publish them together. List the setup EXE first for Windows in the README and release notes. Keep the MSI available to existing app versions. If portable paths change, check the [updater file list](src/update_install.ps1) in the previous version.
 3. Include installation, backup, signing and data attribution information. Compare the uploaded sizes and SHA-256 hashes with the local files.
-4. Publish the approved release as Latest. Verify the tag, download all four assets and compare hashes again. Check the [Latest compatibility feed](https://github.com/tsunsora/lock-on/releases/latest/download/lock-on-update.json) separately.
+4. Publish the approved release as Latest. Verify the tag, download all five assets and compare hashes again. Check the [Latest compatibility feed](https://github.com/tsunsora/lock-on/releases/latest/download/lock-on-update.json) separately.

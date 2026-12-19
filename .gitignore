@@ -4,6 +4,8 @@ build/
 dist/
 /local/
 /android/out/
+/packaging/**/bin/
+/packaging/**/obj/
 *.apk
 *.aab
 *.msi

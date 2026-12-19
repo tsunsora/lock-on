@@ -1,0 +1,97 @@
+using System.Reflection;
+using Microsoft.Win32;
+
+namespace LockOnSetup;
+
+internal enum Operation { Install, Update, Repair }
+
+internal sealed record Product(Guid Code, Version Version);
+internal sealed record SetupPlan(Product Target, Operation Action, string Folder, bool Desktop)
+{
+    internal static readonly string DefaultFolder = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Lock On Native");
+
+    internal static string Metadata(string key) => typeof(SetupPlan).Assembly
+        .GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == key).Value!;
+
+    internal static SetupPlan Detect()
+    {
+        var version = typeof(SetupPlan).Assembly.GetName().Version!;
+        var target = new Product(Guid.Parse(Metadata("ProductCode")), Version.Parse(version.ToString(3)));
+        var installed = WindowsInstaller.FindInstalled();
+        if (installed is null)
+            return Create(target, null, null, false);
+
+        using var key = Registry.CurrentUser.OpenSubKey(@"Software\Lock On\Native");
+        string? folder = key?.GetValue("InstallDir") as string;
+        // The earlier installers registered Start and Desktop together. A user
+        // may have deleted the link or installed the old Kotlin app alongside it.
+        bool HasLink(string marker, string desktopMarker, string name) => key?.GetValue(marker) != null &&
+            (folder is null || key.GetValue(desktopMarker) != null) &&
+            File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), name));
+        bool desktop = HasLink("Shortcuts", "DesktopShortcut", "Lock On.lnk") || HasLink("SideBySideShortcuts", "SideDesktopShortcut", "Lock On (Rust).lnk");
+        return Create(target, installed, folder, desktop);
+    }
+
+    internal static SetupPlan Create(Product target, Product? installed, string? folder, bool shortcut)
+    {
+        if (installed is null)
+            return new(target, Operation.Install, DefaultFolder, false);
+        if (installed.Version > target.Version)
+            throw new InvalidOperationException($"Lock On {installed.Version} is newer. Use the latest installer.");
+        if (installed.Version == target.Version && installed.Code != target.Code)
+            throw new InvalidOperationException("This version is already installed from another package. Use the original installer to repair it.");
+        // Before 26.12.39 the MSI had a fixed location and no InstallDir value.
+        if (folder is null && installed.Version >= new Version(26, 12, 39))
+            throw new InvalidOperationException("Windows lost the installation folder. Check Lock On in Installed apps before continuing.");
+        return new(target, installed.Code == target.Code ? Operation.Repair : Operation.Update,
+            folder ?? DefaultFolder, shortcut);
+    }
+
+    internal static string ValidateFolder(string value)
+    {
+        string path = value.Trim();
+        if (!Path.IsPathFullyQualified(path) || !char.IsAsciiLetter(path[0]) ||
+            path[1] != ':' || path[2..].IndexOfAny(['"', '<', '>', '|', '?', '*', ':']) >= 0 || path.Any(char.IsControl))
+            throw new ArgumentException("Choose a full path on a local drive.");
+        // GetFullPath can silently change "Games.\Lock On" into "Games\Lock On".
+        if (path.Split('\\', '/').Any(s => s.EndsWith(' ') || s.EndsWith('.')))
+            throw new ArgumentException("Folder names cannot end with a period or space.");
+        path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        if (path.Length <= 3 || File.Exists(path))
+            throw new ArgumentException("Choose a folder for Lock On inside the drive.");
+        if (Path.Combine(path, "data", "artwork", new string('0', 64)).Length >= 260)
+            throw new ArgumentException("Choose a shorter folder path to fit the offline artwork.");
+        return path;
+    }
+
+    internal void CheckDestination(string path)
+    {
+        // A previous uninstall can leave a profile and downloaded updates.
+        // Never mix a new installation with unrelated files or a portable copy.
+        foreach (string sub in new[] { "", "data", "data/artwork", "data/native-profile", "licenses" })
+        {
+            var entry = new DirectoryInfo(Path.Combine(path, sub));
+            if (entry.LinkTarget != null || File.Exists(entry.FullName))
+                throw new IOException("Choose an install location without linked folders or conflicting files.");
+        }
+        if (Action != Operation.Install || !Directory.Exists(path)) return;
+        string data = Path.Combine(path, "data");
+        if (Directory.EnumerateFileSystemEntries(path).Any(p => !p.Equals(data, StringComparison.OrdinalIgnoreCase))
+            || File.Exists(Path.Combine(data, "catalog.json"))
+            || (Directory.Exists(data) && Directory.EnumerateFileSystemEntries(data).Any()
+                && !Directory.Exists(Path.Combine(data, "native-profile"))))
+            throw new IOException("This folder is in use. Choose an empty folder or create a new one for Lock On.");
+    }
+
+    internal string Properties(string path, bool desktop)
+    {
+        const string common = "REBOOT=ReallySuppress MSIRESTARTMANAGERCONTROL=Disable";
+        if (Action == Operation.Repair)
+            return common + " REINSTALL=ALL REINSTALLMODE=vau";
+        // An empty DESKTOPSHORTCUT asks KeepDesktop to infer it again. A zero
+        // is an explicit opt-out, even when upgrading with an existing link.
+        string options = common + " DESKTOPSHORTCUT=" + (desktop ? "1" : "0");
+        return Action == Operation.Install ? options + $" INSTALLDIR=\"{ValidateFolder(path)}\"" : options;
+    }
+}

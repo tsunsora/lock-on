@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.12.57 (2026-12-18)
+
+- The new Windows setup EXE combines the install location, desktop shortcut, launch option and progress in one window. It works offline and follows your Windows theme.
+- Setup detects an existing installation and offers Update or Repair. Updates keep your folder and respect a removed desktop shortcut. The MSI remains available for in-app updates.
+- The portable Windows app and signed Android app carry the matching version. Their features are unchanged.
+
 ## 26.12.56 (2026-12-18)
 
 - Android search and filters now show which values changed and how many cards match. Deck switches, quantity changes and alternate artwork selections have clearer feedback.
