@@ -53,8 +53,10 @@ fn clear_downloads(base: &Path) -> Result<()> {
             })?;
         }
     }
-    let package =
-        regex::Regex::new(r"^LockOn-[0-9]+\.[0-9]+\.[0-9]+-windows\.(msi|zip|part)$").unwrap();
+    let package = regex::Regex::new(
+        r"^LockOn-[0-9]+\.[0-9]+\.[0-9]+-(windows\.(msi|zip|part)|setup\.(exe|part))$",
+    )
+    .unwrap();
     clear_cache(&base.join("app-updates"), |name| {
         name == "install-failed.txt" || package.is_match(name)
     })
@@ -132,6 +134,8 @@ mod tests {
             base.join("export.png"),
             bundled,
             updates.join("notes.txt"),
+            updates.join("another-setup.exe"),
+            updates.join("LockOn-1.2.3-windows.exe"),
             art.join("other"),
         ];
         let remove = [
@@ -140,6 +144,9 @@ mod tests {
             base.join("error.log"),
             art.join("a".repeat(64)),
             updates.join("LockOn-1.2.3-windows.part"),
+            updates.join("LockOn-1.2.3-windows.msi"),
+            updates.join("LockOn-1.2.3-setup.part"),
+            updates.join("LockOn-1.2.3-setup.exe"),
         ];
         for file in keep.iter().chain(&remove) {
             fs::write(file, b"fixture").unwrap();

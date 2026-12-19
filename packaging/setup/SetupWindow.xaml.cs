@@ -40,7 +40,7 @@ public sealed partial class SetupWindow : Window
         AppWindow.Closing += (_, e) => e.Cancel = operation != null;
         try
         {
-            plan = SetupPlan.Detect();
+            plan = Program.Update ?? SetupPlan.Detect();
             Heading.Text = $"Lock On {plan.Target.Version}";
             Summary.Text = plan.Action switch
             {
@@ -58,8 +58,15 @@ public sealed partial class SetupWindow : Window
             Shortcut.IsChecked = plan.Desktop;
             if (plan.Action == Operation.Repair) Shortcut.Visibility = Visibility.Collapsed;
             Primary.Content = plan.Action.ToString();
+            if (Program.Update != null)
+            {
+                Options.Visibility = Visibility.Collapsed;
+                Primary.IsEnabled = false;
+                Summary.Text = "Your decks and settings will stay in place.";
+                Root.Loaded += StartUpdate;
+            }
         }
-        catch (Exception error)
+        catch (Exception error) when (Program.Update == null)
         {
             Heading.Text = "Setup unavailable";
             Summary.Text = error.Message;
@@ -67,7 +74,7 @@ public sealed partial class SetupWindow : Window
             Finish("No changes made.");
         }
 
-        int height = plan?.Action switch { null => 270, Operation.Repair => 320, _ => 356 };
+        int height = Program.Update != null ? 230 : plan?.Action switch { null => 270, Operation.Repair => 320, _ => 356 };
         var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
         double dpi = GetDpiForWindow(Win32Interop.GetWindowFromWindowId(AppWindow.Id)) / 96d;
         int w = Math.Min(area.Width, (int)Math.Round(600 * dpi));
@@ -79,6 +86,13 @@ public sealed partial class SetupWindow : Window
 
     private void MatchCaptionTheme() => AppWindow.TitleBar.PreferredTheme =
         Root.ActualTheme == ElementTheme.Dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
+
+    private void StartUpdate(object sender, RoutedEventArgs args)
+    {
+        Root.Loaded -= StartUpdate;
+        Primary.IsEnabled = true;
+        RunSetup(sender, args);
+    }
 
     private async void ChooseFolder(object sender, RoutedEventArgs args)
     {
@@ -133,8 +147,6 @@ public sealed partial class SetupWindow : Window
         using var request = new CancellationTokenSource();
         try
         {
-            string path = SetupPlan.ValidateFolder(Folder.Text);
-            bool desktop = Shortcut.IsChecked == true;
             operation = request;
             Folder.IsEnabled = Browse.IsEnabled = Shortcut.IsEnabled = Launch.IsEnabled = false;
             Primary.Content = "Cancel";
@@ -152,6 +164,13 @@ public sealed partial class SetupWindow : Window
                     _ => $"Repairing Lock On · {percent}%"
                 };
             });
+            if (Program.Update != null)
+            {
+                Program.UpdateResult = await Task.Run(() => WindowsInstaller.ApplyUpdate(plan, updates, request.Token));
+                return;
+            }
+            string path = SetupPlan.ValidateFolder(Folder.Text);
+            bool desktop = Shortcut.IsChecked == true;
             bool restart = await Task.Run(() => WindowsInstaller.Apply(plan, path, desktop, updates, request.Token));
             Finish(restart ? "Restart Windows to finish setup." : "Lock On is ready.");
             if (!restart && Launch.IsChecked == true)
@@ -159,6 +178,10 @@ public sealed partial class SetupWindow : Window
                 using var app = Process.Start(new ProcessStartInfo(Path.Combine(path, "Lock On.exe"))
                     { WorkingDirectory = path, UseShellExecute = false });
             }
+        }
+        catch (Exception) when (Program.Update != null)
+        {
+            Program.UpdateResult = 1603;
         }
         catch (OperationCanceledException)
         {
@@ -172,7 +195,8 @@ public sealed partial class SetupWindow : Window
         finally
         {
             operation = null;
-            if (!complete)
+            if (Program.Update != null) Close();
+            else if (!complete)
             {
                 Folder.IsEnabled = Browse.IsEnabled = Shortcut.IsEnabled = Launch.IsEnabled = true;
                 Primary.IsEnabled = true;

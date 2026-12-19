@@ -25,7 +25,7 @@ try {
     $product=[guid]$db.ExecuteScalar("SELECT Value FROM Property WHERE Property='ProductCode'")
 } finally { $db.Dispose() }
 
-# Use the exact MSI uploaded for existing clients, including its ProductCode.
+# Embed the original MSI so every install of this version uses the same ProductCode.
 $hash=(Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
 $publish=Join-Path $root "local/setup-$([guid]::NewGuid())"
 dotnet publish "$PSScriptRoot/setup/LockOnSetup.csproj" -c Release -r win-x64 -o $publish `

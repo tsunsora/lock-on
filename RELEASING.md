@@ -29,6 +29,7 @@ $zip = "./dist/LockOn-$version-windows.zip"
 $msi = "./dist/LockOn-$version-windows.msi"
 ./packaging/package.ps1 -OutputPath $zip
 ./packaging/msi.ps1 -Zip $zip -OutputPath $msi
+./packaging/check-update.ps1
 dotnet run --project packaging/setup-tests -c Release -- --extract $msi
 ./packaging/setup.ps1 -Msi $msi -OutputPath "./dist/LockOn-$version-setup.exe"
 ```
@@ -37,7 +38,9 @@ The [portable packager](packaging/package.ps1) selects artwork by the SHA-256 of
 
 ### Windows setup
 
-Use the [WinUI 3 setup program](packaging/setup/SetupWindow.xaml) for interactive installs on Windows 10 version 1809 or later. [Build setup](packaging/setup.ps1) from the exact MSI that ships in the release. Building the MSI again generates a different product ID. The EXE contains the MSI, .NET and WinUI, so it works offline. The in-app updater continues to request the separate MSI. Both installers use one Windows registration and uninstall through Installed apps.
+[Build the WinUI 3 setup EXE](packaging/setup.ps1) with one per-user MSI per version. The EXE includes that MSI, .NET and WinUI for offline installation on Windows 10 version 1809 or later. Windows Installer handles registration, file replacement, rollback and uninstall through Installed apps. Keep the original MSI for maintenance. Rebuilding it generates a different product ID.
+
+Opening the EXE directly shows the setup wizard. The [in-app updater](src/update_install.rs) downloads the same EXE and checks its digest again after Lock On exits. **Restart and update** runs `--update` with progress and cancellation. The helper reopens the app on success or cancellation unless Windows needs a restart. **Update automatically** runs `--update --silent` on exit and leaves Lock On closed. Both modes require a newer version in the registered installation’s update cache. The portable build continues to use the ZIP.
 
 The [setup checks](packaging/setup-tests/Program.cs) cover install, update and repair choices, folder conflicts, profile locks, package integrity and progress. The optional `--extract` argument tests cancellation and completion through Windows Installer administrative extraction in fresh local folders. It leaves the current registration alone.
 
@@ -45,13 +48,17 @@ In a disposable Windows account, check the setup EXE in both light and dark them
 
 Run the [MSI checks](packaging/check-msi.ps1) with the packaged installer in PowerShell. For example, run `./packaging/check-msi.ps1 -Msi $msi`. The script uses WiX 3's Windows Installer library in read-only sessions. It searches a scratch desktop and supplies test values for the prior installation. It checks which components the MSI selects without installing the app.
 
-In a disposable Windows account, check the [setup screens](packaging/setup.wxi), Browse, Back, the confirmation summary and optional launch. On a fresh install the desktop option starts off. The Start menu entry is always installed. Choose a writable folder with spaces and verify the saved deck, update type and location after a restart. Repeat with both an interactive upgrade and the updater's `/passive` installation. Cover an existing shortcut, one deleted manually, and an upgrade from a version before 26.12.39. Verify the separate shortcut names with the Kotlin app present.
+In a disposable Windows account, check the [setup screens](packaging/setup.wxi), Browse, Back, the confirmation summary and optional launch. On a fresh install the desktop option starts off. The Start menu entry is always installed. Choose a writable folder with spaces and verify the saved deck, update type and location after a restart. For the transition release, also test a `/passive` MSI upgrade from 26.12.57. Cover an existing shortcut, one deleted manually, and an upgrade from a version before 26.12.39. Verify the separate shortcut names with the Kotlin app present.
 
 The MSI stores the installation folder beside the version in `HKCU\Software\Lock On\Native`. The [updater](src/update_install.rs) checks the path and version together. Preserve the original default folder for earlier installations. The deck profile lives under the program folder and stays outside the MSI file list.
 
 ### App update checks
 
-Run `cargo test --locked --release release::tests::live_github_packages -- --ignored --nocapture` for an online check of both public Windows packages. It downloads and verifies the current MSI and ZIP in a temporary directory without installing them. Run `./android/tests/check-updates.ps1` with a JDK to check Android release selection and download verification. Its desktop JSON test library is hash-checked. Test the real installation flow only on disposable profiles. Include a first upgrade from an older build, a restart with a verified download, cancellation, retry, profile retention and an offline check.
+The [handoff checks](packaging/check-update.ps1) run the Windows PowerShell helper with disposable stand-ins for setup and the app. They check restart, automatic installation, cancellation, failure, reboot, invalid downloads and portable replacement. Run `cargo test --locked --release release::tests::live_github_packages -- --ignored --nocapture` to download and verify the current setup EXE and ZIP without installing either.
+
+On a disposable Windows account, test the upgrade from the transition release to a newer EXE using both update modes. Confirm a single relaunch after a manual update, no UI or relaunch on automatic exit, safe retry after cancellation and preservation of the profile, folder and desktop shortcut preference.
+
+Run `./android/tests/check-updates.ps1` with a JDK to check Android release selection and download verification. Its desktop JSON test library is hash-checked. Test the real installation flow only on disposable profiles. Include a first upgrade from an older build, a restart with a verified download, cancellation, retry, profile retention and an offline check.
 
 ### Windows signing
 
@@ -65,7 +72,9 @@ The script reads `keystore.properties` at the repository root. It needs `storeFi
 
 ## Publish
 
-1. Create a draft GitHub release for the reviewed commit. Attach the Windows setup EXE, MSI, portable ZIP, signed Android APK and the [compatibility manifest](packaging/lock-on-update.json).
-2. Keep the manifest unchanged for older clients. Windows and Android read the latest stable release directly. Use `v<version>` as the tag and name the packages `LockOn-<version>-setup.exe`, `LockOn-<version>-windows.msi`, `LockOn-<version>-windows.zip` and `LockOn-<version>-android.apk`. Each file needs GitHub’s `sha256:` digest. Publish them together. List only the setup EXE and portable ZIP for Windows in the README. Recommend the EXE first in release notes and keep the MSI attached for in-app updates. If portable paths change, check the [updater file list](src/update_install.ps1) in the previous version.
+**One-time transition from 26.12.57.** Version 26.12.58 introduces the EXE updater and also needs the exact embedded MSI attached as `LockOn-<version>-windows.msi`. Earlier installed clients look only for that file on GitHub Latest. Publish all five assets together for this release. For subsequent versions keep the MSI internal and publish the four files below. Users who miss the transition can close Lock On and run the latest setup EXE once over the existing installation, without uninstalling.
+
+1. Create a draft GitHub release for the reviewed commit. Use `v<version>` as the tag. Attach `LockOn-<version>-setup.exe`, `LockOn-<version>-windows.zip`, the signed `LockOn-<version>-android.apk` and the unchanged [compatibility manifest](packaging/lock-on-update.json). Include the extra MSI only for 26.12.58.
+2. Check that each package has GitHub’s `sha256:` digest. Windows and Android use the latest stable release directly. List the setup EXE first and the portable ZIP second for Windows. If portable paths change, check the [updater file list](src/update_install.ps1) in the previous version.
 3. Include installation, backup, signing and data attribution information. Compare the uploaded sizes and SHA-256 hashes with the local files.
-4. Publish the approved release as Latest. Verify the tag, download all five assets and compare hashes again. Check the [Latest compatibility feed](https://github.com/tsunsora/lock-on/releases/latest/download/lock-on-update.json) separately.
+4. Publish the approved release as Latest. Verify the tag, download every attached asset and compare hashes again. Check the [Latest compatibility feed](https://github.com/tsunsora/lock-on/releases/latest/download/lock-on-update.json) separately.

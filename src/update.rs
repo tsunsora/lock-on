@@ -73,7 +73,7 @@ impl Updates {
             && !old.valid_for(INSTALLED, package.unwrap_or(Package::Zip))
         {
             // Do not trust a persisted filename for cleanup or launching.
-            if package.is_some_and(|k| old.valid_for("0.0.0", k)) && old.version == INSTALLED {
+            if package.is_some_and(|k| old.installed_file(INSTALLED, k)) {
                 let _ = fs::remove_file(old.path(&dir));
             }
             local.asset = None;
@@ -248,7 +248,7 @@ impl Updates {
             _ if self.worker.is_some() => return Ok(()),
             "check" => self.check(app),
             "apply" if self.package.is_none() => {
-                // A developer build never installs an MSI or changes a checkout.
+                // A developer build only opens the release page.
                 let root = std::env::var_os("SystemRoot")
                     .ok_or("Open GitHub Releases to download Lock On.")?;
                 std::process::Command::new(Path::new(&root).join("explorer.exe"))

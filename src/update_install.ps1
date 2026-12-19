@@ -88,31 +88,55 @@ function Install-LockOnPortable([IO.Stream]$source) {
 try {
     $parent = Get-Process -Id ([int]$env:LOCKON_PARENT) -ErrorAction SilentlyContinue
     if ($parent -and !$parent.WaitForExit(60000)) { throw 'Lock On is still running.' }
-    $lock = [IO.File]::Open([IO.Path]::Combine($root,'data','native-profile','app.lock'),[IO.FileMode]::Open,[IO.FileAccess]::Write,[IO.FileShare]::None)
+    $setup = $env:LOCKON_ASSET -cmatch '\ALockOn-[0-9]+\.[0-9]+\.[0-9]+-setup\.exe\z'
+    if (!$setup -and $env:LOCKON_ASSET -cnotmatch '\ALockOn-[0-9]+\.[0-9]+\.[0-9]+-windows\.zip\z') {
+        throw 'Unexpected update package.'
+    }
+    foreach ($item in [IO.Path]::Combine($root,'data'),$cache,$file) {
+        if ([IO.File]::GetAttributes($item) -band [IO.FileAttributes]::ReparsePoint) {
+            throw 'The update location changed. Download the update again.'
+        }
+    }
+    # Hold the verified file open for the entire handoff, including EXE startup.
+    $source = [IO.File]::OpenRead($file)
+    $canceled = $false
+    $restartWindows = $false
     try {
-        # The same read-only handle stays open while applying the package.
-        $source = [IO.File]::OpenRead($file)
-        try {
-            $hash = [Security.Cryptography.SHA256]::Create()
-            try { $actual = [BitConverter]::ToString($hash.ComputeHash($source)).Replace('-','') }
-            finally { $hash.Dispose() }
-            if ($actual -ne $env:LOCKON_DIGEST) { throw 'The download changed. Download the update again.' }
-            $source.Position = 0
-            if ([IO.Path]::GetExtension($file) -eq '.msi') {
-                $installer = [Diagnostics.ProcessStartInfo]::new()
-                $installer.FileName = [IO.Path]::Combine([Environment]::SystemDirectory,'msiexec.exe')
-                $installer.UseShellExecute = $false
-                $installer.Arguments = '/i "{0}" /passive /norestart' -f $file
-                $process = [Diagnostics.Process]::Start($installer)
+        $hash = [Security.Cryptography.SHA256]::Create()
+        try { $actual = [BitConverter]::ToString($hash.ComputeHash($source)).Replace('-','') }
+        finally { $hash.Dispose() }
+        if ($actual -ne $env:LOCKON_DIGEST) { throw 'The download changed. Download the update again.' }
+        if ($setup) {
+            # Setup checks the registered folder and acquires app.lock itself.
+            $installer = [Diagnostics.ProcessStartInfo]::new()
+            $installer.FileName = $file
+            $installer.WorkingDirectory = [Environment]::SystemDirectory
+            $installer.UseShellExecute = $false
+            $installer.Arguments = if ($reopen) { '--update' } else { '--update --silent' }
+            $process = [Diagnostics.Process]::Start($installer)
+            try {
                 $process.WaitForExit()
-                if ($process.ExitCode -notin 0,3010) { throw ('Windows Installer returned ' + $process.ExitCode) }
-            } else {
-                Install-LockOnPortable $source
+                $result = $process.ExitCode
+            } finally { $process.Dispose() }
+            $canceled = $result -eq 1602
+            $restartWindows = $result -eq 3010
+            if ($result -ne 0 -and !$canceled -and !$restartWindows) {
+                throw ('Lock On Setup could not update the app (code ' + $result + '). Open Lock On and try again.')
             }
-        } finally { $source.Dispose() }
-        [IO.File]::Delete([IO.Path]::Combine($cache,'install-failed.txt'))
-    } finally { $lock.Dispose() }
-    if ($reopen) {
+        } else {
+            $lock = [IO.File]::Open([IO.Path]::Combine($root,'data','native-profile','app.lock'),[IO.FileMode]::Open,[IO.FileAccess]::Write,[IO.FileShare]::None)
+            try {
+                $source.Position = 0
+                Install-LockOnPortable $source
+            } finally { $lock.Dispose() }
+        }
+    } finally { $source.Dispose() }
+    # Keep the marker on cancellation to prevent an automatic retry on exit.
+    if (!$canceled) { [IO.File]::Delete([IO.Path]::Combine($cache,'install-failed.txt')) }
+    if ($reopen -and $restartWindows) {
+        Add-Type -AssemblyName System.Windows.Forms
+        $null = [Windows.Forms.MessageBox]::Show('Restart Windows to finish updating Lock On.','Lock On update',0,64)
+    } elseif ($reopen) {
         $app = [Diagnostics.ProcessStartInfo]::new()
         $app.FileName = [IO.Path]::Combine($root,'Lock On.exe')
         $app.WorkingDirectory = $root

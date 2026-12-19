@@ -41,12 +41,18 @@ pub struct Asset {
 
 impl Asset {
     fn name(release: &str, kind: Package) -> String {
-        let ext = match kind {
-            Package::Msi => "msi",
-            Package::Zip => "zip",
-        };
-        format!("LockOn-{release}-windows.{ext}")
+        format!("LockOn-{release}{}", kind.suffix())
     }
+
+    // One upgrade can still arrive through the previous client's MSI updater.
+    // Recognize that exact cached filename for cleanup only, never for launch.
+    pub fn installed_file(&self, installed: &str, kind: Package) -> bool {
+        self.version == installed
+            && (self.valid_for("0.0.0", kind)
+                || (kind == Package::Setup
+                    && self.name == format!("LockOn-{installed}-windows.msi")))
+    }
+
     pub fn valid_for(&self, installed: &str, kind: Package) -> bool {
         matches!((version(&self.version),version(installed)), (Some(new),Some(old)) if new > old)
             && self.name == Self::name(&self.version, kind)
@@ -205,11 +211,11 @@ fn parse(bytes: &[u8], installed: &str, kind: Package) -> Result<Option<Asset>> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use Package::{Msi, Zip};
+    use Package::{Setup, Zip};
     use serde_json::{Value, json};
 
     fn fixture() -> Value {
-        let files = [Msi,Zip].map(|kind| {
+        let files = [Setup,Zip].map(|kind| {
             let name=Asset::name("26.12.10",kind);
             json!({"name":name,"state":"uploaded","size":3,"digest":format!("sha256:{:x}",Sha256::digest(b"abc")),
                 "browser_download_url":format!("{ROOT}/v26.12.10/{name}")})
@@ -223,8 +229,8 @@ mod tests {
     fn numeric_versions_and_correct_distribution() {
         let input = fixture();
         assert_eq!(
-            read(&input, Msi).unwrap().unwrap().name,
-            "LockOn-26.12.10-windows.msi"
+            read(&input, Setup).unwrap().unwrap().name,
+            "LockOn-26.12.10-setup.exe"
         );
         assert_eq!(
             read(&input, Zip).unwrap().unwrap().name,
@@ -232,11 +238,40 @@ mod tests {
         );
         for current in ["26.12.10", "27.1.1"] {
             assert_eq!(
-                parse(&serde_json::to_vec(&input).unwrap(), current, Msi).unwrap(),
+                parse(&serde_json::to_vec(&input).unwrap(), current, Setup).unwrap(),
                 None
             );
         }
     }
+    #[test]
+    fn installed_clients_require_setup_even_when_a_legacy_msi_is_listed() {
+        let mut input = fixture();
+        let mut msi = input["assets"][0].clone();
+        let name = "LockOn-26.12.10-windows.msi";
+        msi["name"] = json!(name);
+        msi["browser_download_url"] = json!(format!("{ROOT}/v26.12.10/{name}"));
+        input["assets"].as_array_mut().unwrap().insert(0, msi);
+        let mut asset = read(&input, Setup).unwrap().unwrap();
+        assert_eq!(asset.name, "LockOn-26.12.10-setup.exe");
+        assert!(asset.installed_file("26.12.10", Setup));
+        assert!(!asset.valid_for("26.12.9", Zip));
+        asset.name = name.into();
+        assert!(!asset.valid_for("26.12.9", Setup));
+        assert!(asset.installed_file("26.12.10", Setup));
+        assert!(!asset.installed_file("26.12.10", Zip));
+        asset.name = format!("../{name}");
+        assert!(!asset.installed_file("26.12.10", Setup));
+        let setup = input["assets"][1].clone();
+        input["assets"].as_array_mut().unwrap().push(setup);
+        assert!(read(&input, Setup).is_err());
+        input["assets"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|a| a["name"] != "LockOn-26.12.10-setup.exe");
+        assert!(read(&input, Setup).is_err());
+        assert!(read(&input, Zip).unwrap().is_some());
+    }
+
     #[test]
     fn reject_untrusted_or_incomplete_metadata() {
         for tag in [
@@ -256,7 +291,7 @@ mod tests {
         ] {
             let mut v = fixture();
             v[key] = value;
-            assert!(read(&v, Msi).is_err());
+            assert!(read(&v, Setup).is_err());
         }
         for (key, value) in [
             ("state", json!("starter")),
@@ -266,13 +301,13 @@ mod tests {
             ("size", json!(MAX_BYTES + 1)),
             (
                 "browser_download_url",
-                json!("https://example.org/setup.msi"),
+                json!("https://example.org/setup.exe"),
             ),
             ("name", json!("lock-on-update.json")),
         ] {
             let mut v = fixture();
             v["assets"][0][key] = value;
-            assert!(read(&v, Msi).is_err());
+            assert!(read(&v, Setup).is_err());
         }
         assert!(
             parse(
@@ -287,7 +322,7 @@ mod tests {
     fn partial_or_changed_downloads_never_replace_verified_package() {
         let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         fs::create_dir(&dir).unwrap();
-        let asset = read(&fixture(), Msi).unwrap().unwrap();
+        let asset = read(&fixture(), Setup).unwrap().unwrap();
         asset.save(&dir, &b"abc"[..], |_| {}).unwrap();
         assert!(asset.cached(&dir));
         for invalid in ["abd", "abcd", "ab"] {
@@ -305,7 +340,7 @@ mod tests {
     #[ignore = "downloads both Windows packages from the current stable GitHub release"]
     fn live_github_packages() {
         let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        for kind in [Msi, Zip] {
+        for kind in [Setup, Zip] {
             let asset = latest("0.0.0", kind).unwrap().unwrap();
             asset.download(&dir, |_| {}).unwrap();
             assert!(asset.cached(&dir));

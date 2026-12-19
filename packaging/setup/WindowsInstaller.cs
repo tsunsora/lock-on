@@ -6,7 +6,7 @@ using System.Text;
 namespace LockOnSetup;
 
 // Windows Installer owns file replacement, shortcut registration and rollback.
-// Keep its passive updater and this interactive front end on the same package.
+// The interactive wizard and in-app updates use the same verified package.
 internal static class WindowsInstaller
 {
     private const string Family = "{A01B66CC-35BB-4ED5-B8C7-A29930488CDB}";
@@ -73,17 +73,25 @@ internal static class WindowsInstaller
         catch (IOException error) { throw new IOException("Close Lock On, then try again.", error); }
     }
 
-    internal static bool Apply(SetupPlan plan, string path, bool desktop, IProgress<int> progress, CancellationToken cancel)
+    internal static int ApplyUpdate(SetupPlan plan, IProgress<int>? progress, CancellationToken cancel)
     {
-        if (SetupPlan.Detect() != plan)
-            throw new InvalidOperationException("Your installation changed. Reopen setup to refresh it.");
+        try { return Apply(plan, plan.Folder, plan.Desktop, progress, cancel, fromApp: true) ? 3010 : 0; }
+        catch (OperationCanceledException) { return 1602; }
+        catch { return 1603; }
+    }
+
+    internal static bool Apply(SetupPlan plan, string path, bool desktop, IProgress<int>? progress,
+        CancellationToken cancel, bool fromApp = false)
+    {
         plan.CheckDestination(path);
         using var source = VerifyPackage(Path.Combine(AppContext.BaseDirectory, "LockOn.msi"), SetupPlan.Metadata("MsiHash"));
         using var profile = LockProfile(path);
+        if ((fromApp && profile is null) || SetupPlan.Detect(fromApp) != plan)
+            throw new InvalidOperationException("Your installation changed. Reopen setup to refresh it.");
         return RunMsi(source.Name, plan.Properties(path, desktop), progress, cancel);
     }
 
-    internal static bool RunMsi(string package, string options, IProgress<int> progress, CancellationToken cancel)
+    internal static bool RunMsi(string package, string options, IProgress<int>? progress, CancellationToken cancel)
     {
         cancel.ThrowIfCancellationRequested();
         var meter = new MsiProgress();
@@ -104,7 +112,7 @@ internal static class WindowsInstaller
                         MsiRecordGetInteger(record, 3), MsiRecordGetInteger(record, 4));
                     break;
             }
-            if (meter.NextPercent() is int percent) progress.Report(percent);
+            if (meter.NextPercent() is int percent) progress?.Report(percent);
             return 1;
         }
 

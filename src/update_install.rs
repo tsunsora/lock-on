@@ -3,8 +3,17 @@ use std::path::Path;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Package {
-    Msi,
+    Setup,
     Zip,
+}
+
+impl Package {
+    pub(crate) fn suffix(self) -> &'static str {
+        match self {
+            Self::Setup => "-setup.exe",
+            Self::Zip => "-windows.zip",
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -31,11 +40,11 @@ fn identify(exe: &Path, installed: &Path, marker: Option<&str>) -> Option<Packag
     {
         return None;
     }
-    // The MSI and portable builds have the same payload. A registry value
+    // The installed and portable builds have the same payload. A registry value
     // alone cannot tell us which copy a person opened.
     let root = root.canonicalize().ok()?;
     if installed.canonicalize().is_ok_and(|path| path == root) {
-        return (marker == Some(env!("CARGO_PKG_VERSION"))).then_some(Package::Msi);
+        return (marker == Some(env!("CARGO_PKG_VERSION"))).then_some(Package::Setup);
     }
     Some(Package::Zip)
 }
@@ -76,13 +85,9 @@ pub(crate) fn installed_package() -> Option<Package> {
 #[cfg(windows)]
 fn payload_name(file: &Path, package: Package) -> Option<&str> {
     let name = file.file_name()?.to_str()?;
-    let suffix = match package {
-        Package::Msi => "-windows.msi",
-        Package::Zip => "-windows.zip",
-    };
     let mut parts = name
         .strip_prefix("LockOn-")?
-        .strip_suffix(suffix)?
+        .strip_suffix(package.suffix())?
         .split('.');
     for _ in 0..3 {
         let component = parts.next()?;
@@ -165,20 +170,27 @@ mod tests {
     fn helper_only_accepts_windows_assets_for_the_selected_package() {
         let zip = Path::new("LockOn-26.12.22-windows.zip");
         assert!(payload_name(zip, Package::Zip).is_some());
-        assert!(payload_name(zip, Package::Msi).is_none());
+        assert!(payload_name(zip, Package::Setup).is_none());
+        let setup = Path::new("LockOn-26.12.58-setup.exe");
+        assert!(payload_name(setup, Package::Setup).is_some());
+        assert!(payload_name(setup, Package::Zip).is_none());
         for other in [
-            "LockOn-26..22-windows.msi",
-            "LockOn-26.12.22.0-windows.msi",
-            "LockOn-26.12.22-beta-windows.msi",
+            "LockOn-26..22-setup.exe",
+            "LockOn-26.12.22.0-setup.exe",
+            "LockOn-26.12.22-beta-setup.exe",
+            "LockOn-26.12.22-windows.msi",
+            "LockOn-26.12.22-windows.exe",
+            "LockOn-26.12.22-setup.exe.part",
+            "other.exe",
             "LockOn-26.12.22-android.apk",
             "arbitrary.msi",
         ] {
-            assert!(payload_name(Path::new(other), Package::Msi).is_none());
+            assert!(payload_name(Path::new(other), Package::Setup).is_none());
         }
     }
 
     #[test]
-    fn msi_prefers_the_registered_folder_and_supports_legacy_installs() {
+    fn setup_prefers_the_registered_folder_and_supports_legacy_installs() {
         let local = PathBuf::from(r"C:\Users\Example\AppData\Local");
         let custom = r"D:\Card Games\Lock On\";
         assert_eq!(
@@ -195,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn msi_needs_both_the_installed_path_and_the_current_registry_value() {
+    fn setup_needs_both_the_installed_path_and_the_current_registry_value() {
         let dir = env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         fs::create_dir(&dir).unwrap();
         fs::create_dir(dir.join("data")).unwrap();
@@ -205,7 +217,7 @@ mod tests {
         assert_eq!(identify(&exe, &dir, current), None);
         fs::write(dir.join("data/catalog.json"), b"{}").unwrap();
         fs::write(dir.join("Read me.txt"), []).unwrap();
-        assert_eq!(identify(&exe, &dir, current), Some(Package::Msi));
+        assert_eq!(identify(&exe, &dir, current), Some(Package::Setup));
         assert_eq!(identify(&exe, &dir, None), None);
         assert_eq!(identify(&exe, &dir, Some("0.0.0")), None);
         assert_eq!(

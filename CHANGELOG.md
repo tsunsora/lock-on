@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.12.58 (2026-12-18)
+
+- Installed Windows copies now use the setup EXE for future updates. **Restart and update** shows progress, lets you cancel and reopens Lock On when the update finishes. Automatic updates run silently when you exit.
+- The updater verifies the download again after Lock On closes. Setup checks the installed version and folder, keeps your decks in place and respects your desktop shortcut choice.
+- The portable Windows app continues to update from the ZIP. The Android app carries the matching version with no feature changes.
+
 ## 26.12.57 (2026-12-18)
 
 - The new Windows setup EXE combines the install location, desktop shortcut, launch option and progress in one window. It works offline and follows your Windows theme.

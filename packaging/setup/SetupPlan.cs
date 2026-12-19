@@ -6,7 +6,7 @@ namespace LockOnSetup;
 internal enum Operation { Install, Update, Repair }
 
 internal sealed record Product(Guid Code, Version Version);
-internal sealed record SetupPlan(Product Target, Operation Action, string Folder, bool Desktop)
+internal sealed record SetupPlan(Product Target, Operation Action, string Folder, bool Desktop, Product? Installed)
 {
     internal static readonly string DefaultFolder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Lock On Native");
@@ -14,13 +14,16 @@ internal sealed record SetupPlan(Product Target, Operation Action, string Folder
     internal static string Metadata(string key) => typeof(SetupPlan).Assembly
         .GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == key).Value!;
 
-    internal static SetupPlan Detect()
+    internal static SetupPlan Detect(bool fromApp = false)
     {
         var version = typeof(SetupPlan).Assembly.GetName().Version!;
         var target = new Product(Guid.Parse(Metadata("ProductCode")), Version.Parse(version.ToString(3)));
         var installed = WindowsInstaller.FindInstalled();
         if (installed is null)
+        {
+            if (fromApp) throw new InvalidOperationException("Lock On is no longer installed.");
             return Create(target, null, null, false);
+        }
 
         using var key = Registry.CurrentUser.OpenSubKey(@"Software\Lock On\Native");
         string? folder = key?.GetValue("InstallDir") as string;
@@ -30,13 +33,34 @@ internal sealed record SetupPlan(Product Target, Operation Action, string Folder
             (folder is null || key.GetValue(desktopMarker) != null) &&
             File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), name));
         bool desktop = HasLink("Shortcuts", "DesktopShortcut", "Lock On.lnk") || HasLink("SideBySideShortcuts", "SideDesktopShortcut", "Lock On (Rust).lnk");
-        return Create(target, installed, folder, desktop);
+        var plan = Create(target, installed, folder, desktop);
+        if (fromApp)
+        {
+            if (folder is null) throw new InvalidOperationException("Missing Lock On installation folder.");
+            plan.CheckUpdate(key?.GetValue("Version") as string, Environment.GetEnvironmentVariable("LOCKON_ROOT"),
+                Environment.GetEnvironmentVariable("LOCKON_ASSET"), Environment.ProcessPath);
+        }
+        return plan;
+    }
+
+    internal void CheckUpdate(string? registeredVersion, string? root, string? asset, string? executable)
+    {
+        // Never turn a stale update request into an install, repair or move.
+        string folder = ValidateFolder(Folder);
+        if (Action != Operation.Update || Installed is null || Installed.Version >= Target.Version ||
+            registeredVersion != Installed.Version.ToString() ||
+            root is null || !folder.Equals(ValidateFolder(root), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("The installed copy of Lock On changed.");
+        string expected = $"LockOn-{Target.Version}-setup.exe";
+        string cached = Path.Combine(folder, "data", "app-updates", expected);
+        if (asset != expected || !cached.Equals(executable, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Unexpected Lock On update package.");
     }
 
     internal static SetupPlan Create(Product target, Product? installed, string? folder, bool shortcut)
     {
         if (installed is null)
-            return new(target, Operation.Install, DefaultFolder, false);
+            return new(target, Operation.Install, DefaultFolder, false, null);
         if (installed.Version > target.Version)
             throw new InvalidOperationException($"Lock On {installed.Version} is newer. Use the latest installer.");
         if (installed.Version == target.Version && installed.Code != target.Code)
@@ -45,7 +69,7 @@ internal sealed record SetupPlan(Product Target, Operation Action, string Folder
         if (folder is null && installed.Version >= new Version(26, 12, 39))
             throw new InvalidOperationException("Windows lost the installation folder. Check Lock On in Installed apps before continuing.");
         return new(target, installed.Code == target.Code ? Operation.Repair : Operation.Update,
-            folder ?? DefaultFolder, shortcut);
+            folder ?? DefaultFolder, shortcut, installed);
     }
 
     internal static string ValidateFolder(string value)
@@ -69,7 +93,7 @@ internal sealed record SetupPlan(Product Target, Operation Action, string Folder
     {
         // A previous uninstall can leave a profile and downloaded updates.
         // Never mix a new installation with unrelated files or a portable copy.
-        foreach (string sub in new[] { "", "data", "data/artwork", "data/native-profile", "licenses" })
+        foreach (string sub in new[] { "", "data", "data/app-updates", "data/artwork", "data/native-profile", "licenses" })
         {
             var entry = new DirectoryInfo(Path.Combine(path, sub));
             if (entry.LinkTarget != null || File.Exists(entry.FullName))

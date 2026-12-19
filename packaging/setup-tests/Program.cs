@@ -36,6 +36,30 @@ Check(SetupPlan.Create(target, prior with { Version = new(26, 12, 38) }, null, f
 Reject(() => SetupPlan.Create(target, prior, null, false));
 Reject(() => SetupPlan.Create(target, prior with { Version = target.Version }, path, false));
 Reject(() => SetupPlan.Create(target, prior with { Version = new(26, 12, 57) }, path, false));
+string registered = prior.Version.ToString();
+string asset = $"LockOn-{target.Version}-setup.exe";
+string cached = Path.Combine(path, "data", "app-updates", asset);
+update.CheckUpdate(registered, path.ToLowerInvariant() + "\\", asset, cached);
+var mixedPath = SetupPlan.Create(target, prior, path.Replace(@"\Card Games\", @"/Card Games\") + "/", true);
+mixedPath.CheckUpdate(registered, path, asset, cached);
+Reject(() => mixedPath.CheckUpdate(registered, path, asset, Path.Combine(root, asset)));
+Check(update.Properties(path, update.Desktop).EndsWith("DESKTOPSHORTCUT=1"), "Keep shortcut on update");
+var withoutLink = SetupPlan.Create(target, prior, path, false);
+withoutLink.CheckUpdate(registered, path, asset, cached);
+Check(withoutLink.Properties(path, withoutLink.Desktop).EndsWith("DESKTOPSHORTCUT=0"), "Keep deleted shortcut off");
+Check(update != SetupPlan.Create(target, prior with { Code = Guid.NewGuid() }, path, true), "Replaced installation detected");
+Check(update != SetupPlan.Create(target, prior with { Version = new(26, 12, 54) }, path, true), "Changed version detected");
+Reject(() => fresh.CheckUpdate(registered, fresh.Folder, asset, Path.Combine(fresh.Folder, "data", "app-updates", asset)));
+Reject(() => repair.CheckUpdate(target.Version.ToString(), path, asset, cached));
+Reject(() => update.CheckUpdate(null, path, asset, cached));
+Reject(() => update.CheckUpdate("26.12.54", path, asset, cached));
+Reject(() => update.CheckUpdate(registered, null, asset, cached));
+Reject(() => update.CheckUpdate(registered, root, asset, Path.Combine(root, "data", "app-updates", asset)));
+Reject(() => update.CheckUpdate(registered, path, null, cached));
+Reject(() => update.CheckUpdate(registered, path, "LockOn-26.12.57-setup.exe", cached));
+Reject(() => update.CheckUpdate(registered, path, asset, null));
+Reject(() => update.CheckUpdate(registered, path, asset, Path.Combine(path, asset)));
+Reject(() => update.CheckUpdate(registered, path, asset, cached + ".exe"));
 foreach (string invalid in new[] { "", @"C:\", "relative", @"\\server\data", @"C:\bad?", @"C:\demo\..", "C:\\path\" PARAM=1", @"C:\dir.\sub", @"C:\" + new string('x', 200) })
     Reject(() => SetupPlan.ValidateFolder(invalid));
 
