@@ -22,11 +22,10 @@ Choose a download from [GitHub Releases](https://github.com/tsunsora/lock-on/rel
 | Platform | Download for 26.12.57 | How to run it |
 | --- | --- | --- |
 | Windows x64 | [Setup (.exe)](https://github.com/tsunsora/lock-on/releases/download/v26.12.57/LockOn-26.12.57-setup.exe) | Recommended for Windows 10 version 1809 or later. Install, update or repair Lock On in one window. |
-| Windows x64 | [Windows Installer (.msi)](https://github.com/tsunsora/lock-on/releases/download/v26.12.57/LockOn-26.12.57-windows.msi) | Use the classic Windows Installer wizard. This package also powers in-app updates. |
 | Windows x64 | [Portable (.zip)](https://github.com/tsunsora/lock-on/releases/download/v26.12.57/LockOn-26.12.57-windows.zip) | Extract the entire folder somewhere writable, then open **Lock On.exe**. |
 | Android 8 and later | [Signed APK](https://github.com/tsunsora/lock-on/releases/download/v26.12.57/LockOn-26.12.57-android.apk) | Install the APK on an ARM64 or x86-64 device. |
 
-The setup EXE includes the MSI. You only need one installer. Close Lock On before starting. On a fresh install, choose a folder and an optional desktop shortcut. Updates keep your installation folder.
+Close Lock On before running the setup EXE. On a fresh install, choose a folder and an optional desktop shortcut. Updates keep your installation folder.
 
 Windows builds are unsigned. Windows may show a SmartScreen warning.
 
