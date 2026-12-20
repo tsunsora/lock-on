@@ -1290,7 +1290,7 @@ public final class MainActivity extends Activity {
     protected void onPause(){updates.pause(this);super.onPause();}
     protected void onStop(){SyncTools.background(this);super.onStop();}
     protected void onDestroy(){
-        if(launch!=null)launch.close();
+        LaunchScreen.close(this);
         if(tour!=null)tour.close();
         phone.detach();tools.closePanel();updates.detach(this);search.removeCallbacks(filter);
         for(Dialog dialog:popups)if(dialog.isShowing())dialog.dismiss();

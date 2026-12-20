@@ -22,7 +22,7 @@ final class LaunchScreen extends View {
     private Runnable remove;
     private ValueAnimator fade;
     private boolean loaded,finished,showTour;
-    private final Runnable noSplash=this::finish;
+    private final Runnable fallback=this::finish;
     private float progress;
 
     LaunchScreen(MainActivity a){
@@ -45,6 +45,9 @@ final class LaunchScreen extends View {
     private static final class SystemSplash {
         static void install(LaunchScreen screen){
             screen.owner.getSplashScreen().setOnExitAnimationListener(splash->{
+                // A slow system transfer may arrive after a tap or the tour
+                // fallback. Always accept it so Android can release its overlay.
+                clear(screen.owner);
                 if(screen.finished){splash.remove();return;}
                 splash.setClickable(false);
                 splash.setBackgroundColor(screen.owner.BG);
@@ -57,7 +60,7 @@ final class LaunchScreen extends View {
     private void attach(View view,Runnable cleanup){
         surface=view;
         remove=cleanup;
-        owner.phone.root.removeCallbacks(noSplash);
+        owner.phone.root.removeCallbacks(fallback);
         if(loaded)reveal();
     }
     void ready(boolean tour){
@@ -66,10 +69,12 @@ final class LaunchScreen extends View {
         if(surface!=null)reveal();
         // The framework sometimes transfers the splash after the first
         // layout. A warm start without a splash must still allow the tour.
-        else owner.phone.root.postDelayed(noSplash,600);
+        else if(tour)owner.phone.root.postDelayed(fallback,600);
     }
     private void reveal(){
         if(!owner.motion()){finish();return;}
+        // Do not strand the overlay if the renderer drops the frame callback.
+        owner.phone.root.postDelayed(fallback,1200);
         // Render the populated page under the surface once before starting
         // the clock. Otherwise its first draw can consume most of the fade.
         if(Build.VERSION.SDK_INT>=29&&isHardwareAccelerated()){
@@ -81,6 +86,7 @@ final class LaunchScreen extends View {
     private void startFade(){
         if(finished)return;
         if(!isAttachedToWindow()){finish();return;}
+        owner.phone.root.removeCallbacks(fallback);
         fade=ValueAnimator.ofFloat(0,1);
         fade.setDuration(320);
         fade.setInterpolator(new PathInterpolator(.4f,0,.2f,1));
@@ -102,15 +108,17 @@ final class LaunchScreen extends View {
         gradient.setLocalMatrix(matrix);
         canvas.drawPaint(light);
     }
-    void close(){
-        showTour=false;
-        finish();
+    static void close(MainActivity owner){
+        if(Build.VERSION.SDK_INT>=31)SystemSplash.clear(owner);
+        if(owner.launch!=null){
+            owner.launch.showTour=false;
+            owner.launch.finish();
+        }
     }
     void finish(){
         if(finished)return;
         finished=true;
-        owner.phone.root.removeCallbacks(noSplash);
-        if(Build.VERSION.SDK_INT>=31)SystemSplash.clear(owner);
+        owner.phone.root.removeCallbacks(fallback);
         if(fade!=null)fade.cancel();
         if(remove!=null)remove.run();
         owner.launch=null;
