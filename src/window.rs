@@ -129,6 +129,22 @@ pub(super) fn bind(
                 _ => (),
             }
         }
+        // A deliberate action finishes the reveal without consuming the input.
+        if matches!(
+            event,
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                ..
+            } | WindowEvent::MouseWheel { .. }
+                | WindowEvent::KeyboardInput {
+                    is_synthetic: false,
+                    ..
+                }
+        ) && let Some(a) = app_weak.upgrade()
+            && a.get_show_launch()
+        {
+            a.set_show_launch(false);
+        }
         // Like Compose's preview key handler, shortcuts work while a text field
         // owns focus. Do not intercept editing keys, AltGr or system shortcuts.
         match event {
@@ -204,7 +220,10 @@ pub(super) fn bind(
                 }
             }
             let show_results = app.get_defer_results();
-            if trace_frames || show_results {
+            // Arm the dissolve only after the first real frame, including on
+            // slow GPU initialization. No timer runs while the window is hidden.
+            let launch = previous.is_none() && app.get_show_launch();
+            if trace_frames || show_results || launch {
                 // Yield to the actual deck paint, even on the CPU renderer.
                 // A timer can fire before a slow first redraw has begun.
                 let painted_screen = app.get_screen();
@@ -213,6 +232,9 @@ pub(super) fn bind(
                     // count it as the destination's first frame.
                     if trace_frames && a.get_screen() == painted_screen {
                         a.invoke_frame_presented();
+                    }
+                    if launch {
+                        a.set_launch_painted(true);
                     }
                     if show_results {
                         a.set_defer_results(false);
@@ -264,6 +286,12 @@ pub(super) fn bind(
     _db: Option<&super::Store>,
 ) -> impl FnOnce() + use<> {
     use slint::ComponentHandle;
+    let weak = app.as_weak();
+    slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+        if let Some(a) = weak.upgrade() {
+            a.set_launch_painted(true);
+        }
+    });
     if trace_frames {
         let weak = app.as_weak();
         let _ = app.window().set_rendering_notifier(move |event, _| {

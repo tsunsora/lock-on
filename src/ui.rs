@@ -240,20 +240,23 @@ component Arrival inherits Rectangle {
     animate rise { duration: Motion.expand; easing: cubic-bezier(0.45, 0, 0, 1); }
 }
 
+// Match Android's launch surface. Only the light spreads, and the entire
+// surface dissolves as one layer so the mark never moves over live controls.
 component Launch inherits Rectangle {
-    in property <bool> reduce;
+    in property <bool> painted;
     callback done();
-    property <bool> leaving;
-    property <duration> run-time: reduce ? 1ms : 240ms;
-    property <float> visibility: leaving ? 0 : 1;
-    animate visibility { duration: root.run-time; easing: cubic-bezier(0.45, 0, 0, 1); }
-    Timer { interval: 1ms; running: !root.leaving; triggered => { root.leaving = true; } }
-    Timer { interval: root.run-time; running: root.leaving; triggered => { root.done(); } }
-    background: Palette.surface.with-alpha(root.visibility);
+    property <duration> duration: 320ms;
+    property <float> progress: painted ? 1 : 0;
+    animate progress { duration: root.duration; easing: cubic-bezier(0.4, 0, 0.2, 1); }
+    Timer { interval: root.duration; running: root.painted; triggered => { root.done(); } }
+    property <length> glow: 120px + 104px * progress;
+    opacity: 1 - progress;
+    background: @radial-gradient(circle root.glow, Palette.surface.mix(Palette.accent, 84%), Palette.surface);
     Image {
-        opacity: root.visibility;
         source: @image-url("../assets/lock-on-window.png");
         width: 96px; height: self.width;
+        x: Motion.snap((root.width - self.width) / 2);
+        y: Motion.snap((root.height - self.height) / 2);
     }
 }
 
@@ -1607,11 +1610,7 @@ export component App inherits Window {
         root.show-detail = true;
         if root.travel == 0 { detail-cue.play(); }
     }
-    property <bool> launching: root.show-launch && !root.reduce-motion;
-    property <length> bar-lift: root.launching && !root.launch-settled ? -5px : 0px;
-    property <bool> launch-settled;
-    Timer { running:root.launching && !root.launch-settled; interval:40ms; triggered=>{root.launch-settled = true;} }
-    animate bar-lift {duration: root.launch-settled ? Motion.expand : 0ms; easing:cubic-bezier(0.2,0,0,1);}
+    in property <bool> launch-painted;
     in property <int> page;
     in property <int> pages;
     in property <int> matches;
@@ -1830,6 +1829,7 @@ export component App inherits Window {
     changed reduce-motion => {
         Motion.reduced = root.reduce-motion;
         if (root.reduce-motion) {
+            root.show-launch = false;
             root.reset-card();
             drawer-cue.finish();
             exit-cue.finish();
@@ -2256,7 +2256,7 @@ export component App inherits Window {
     changed tab-width => {root.reveal-tab();}
     changed tab-overflow => {root.reveal-tab();}
     Rectangle {
-        x:0px; y:root.bar-lift; height:56px; background:Palette.bar;
+        x:0px; y:0px; height:56px; background:Palette.bar;
         WindowMoveArea { TouchArea { double-clicked => { root.maximized = !root.maximized; } } }
         property <length> settings-x: root.sync-shown ? 288px : 201px;
         if root.screen != 2 && (root.screen != 4 || root.sync-shown): Rectangle {
@@ -4346,6 +4346,9 @@ export component App inherits Window {
             }
         }
     }
-    if root.show-launch: Launch { reduce: root.reduce-motion; done => { root.show-launch = false; } }
+    if root.show-launch && !root.reduce-motion: Launch {
+        painted: root.launch-painted;
+        done => { root.show-launch = false; }
+    }
 }
 }

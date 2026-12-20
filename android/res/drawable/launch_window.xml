@@ -1,0 +1,4 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/launch_ground"/>
+    <item android:drawable="@drawable/launch_icon"/>
+</layer-list>

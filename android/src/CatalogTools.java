@@ -89,7 +89,6 @@ final class CatalogTools {
     void cachePalette(){
         float scale=new float[]{1,.9f,1.12f,1.25f}[index(new String[]{"DEFAULT","SMALL","LARGE","LARGER"},a.pref("settings.size","DEFAULT"))];
         local().edit().putString("theme",a.pref("settings.theme","DARK"))
-            .putBoolean("reduced","REDUCED".equals(a.pref("settings.motion","SYSTEM")))
             .putBoolean("black",a.enabled("settings.pureBlack",false)).putFloat("scale",scale)
             .putString("accentHex",a.pref("settings.themeColor",""))
             .putBoolean("systemColors",a.enabled("settings.systemColors",false)).apply();
@@ -159,7 +158,6 @@ final class CatalogTools {
         a.configure(prefs,null,()->{
             if(restart){cachePalette();a.recreate();}
             else {
-                if(key.equals("settings.motion"))cachePalette();
                 if(key.equals("settings.autoDeckColors")||key.equals("settings.cardSort")||key.equals("settings.deckAsCards"))
                     a.browserDefaultsChanged();
                 if(settingsPanel!=null)refreshPanel();

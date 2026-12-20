@@ -1,0 +1,4 @@
+<!-- The system rasterizes static art before cropping to the safe area.
+     Keep the tile in the middle third of the 288 dp canvas (96 dp). -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:inset="33.334%" android:drawable="@drawable/launch_mark"/>

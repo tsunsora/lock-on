@@ -440,18 +440,7 @@ public final class MainActivity extends Activity {
         return b;
     }
     LinearLayout.LayoutParams flex(){return new LinearLayout.LayoutParams(0,W,1);}
-    // Android 12+ already provides the splash. Animate that surface rather than drawing
-    // a second logo over the first rendered screen. Keep the new APIs out of older builds.
-    @android.annotation.TargetApi(31)
-    private static final class Launch {
-        static void install(MainActivity owner){
-            owner.getSplashScreen().setOnExitAnimationListener(splash->{
-                splash.setClickable(false);
-                if(!owner.motion()||owner.getPreferences(0).getBoolean("reduced",false)){splash.remove();return;}
-                splash.animate().alpha(0).setDuration(180).setInterpolator(owner.ease).withEndAction(splash::remove);
-            });
-        }
-    }
+    LaunchScreen launch;
     public void onCreate(Bundle state) {
         palette();
         headings=Typeface.createFromAsset(getAssets(),"quicksand-bold.ttf");
@@ -469,7 +458,7 @@ public final class MainActivity extends Activity {
         phone=new PhoneShell(this,state);
         openDecks.retain((DeckTabs.Saved)getLastNonConfigurationInstance());
         setContentView(phone.root);
-        if(state==null&&Build.VERSION.SDK_INT>=31)Launch.install(this);
+        if(state==null)launch=new LaunchScreen(this);
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,this::onBackPressed);
         send("init","",0);
     }
@@ -477,6 +466,10 @@ public final class MainActivity extends Activity {
         if(!phone.back())moveTaskToBack(true);
     }
     @Override public boolean dispatchTouchEvent(MotionEvent event){
+        if(launch!=null&&ready&&event.getActionMasked()==MotionEvent.ACTION_DOWN){
+            launch.finish();
+            if(tour!=null)return true;
+        }
         if(phone!=null&&phone.swipe(event)){
             MotionEvent cancel=MotionEvent.obtain(event);
             cancel.setAction(MotionEvent.ACTION_CANCEL);
@@ -871,7 +864,9 @@ public final class MainActivity extends Activity {
                         render(page,searchOnly||focus);
                         if(init){
                             phone.start();
-                            if(savedTour!=null||(freshProfile&&!getPreferences(0).getBoolean("tourSeen",false)))showTour();
+                            boolean welcome=savedTour!=null||(freshProfile&&!getPreferences(0).getBoolean("tourSeen",false));
+                            if(launch!=null)launch.ready(welcome);
+                            else if(welcome)showTour();
                         }
                         else if(switching&&success==null){
                             boolean swapping=phone.editor()&&phone.section().equals("DECK");
@@ -906,6 +901,7 @@ public final class MainActivity extends Activity {
                 runOnUiThread(()->{
                     if(isDestroyed()||isFinishing())return;
                     ready=available; search.setEnabled(available);
+                    if(init&&launch!=null)launch.finish();
                     if(!available){
                         label.setText("Library unavailable");
                         show("Could not open or save library",ex.getMessage()+"\nReopen Lock On to recover the last saved library.");
@@ -1294,6 +1290,7 @@ public final class MainActivity extends Activity {
     protected void onPause(){updates.pause(this);super.onPause();}
     protected void onStop(){SyncTools.background(this);super.onStop();}
     protected void onDestroy(){
+        if(launch!=null)launch.close();
         if(tour!=null)tour.close();
         phone.detach();tools.closePanel();updates.detach(this);search.removeCallbacks(filter);
         for(Dialog dialog:popups)if(dialog.isShowing())dialog.dismiss();

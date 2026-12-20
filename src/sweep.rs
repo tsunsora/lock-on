@@ -459,6 +459,58 @@ pub(super) fn resize_review(app: &App, timer: &Timer, dir: PathBuf) {
     );
 }
 
+// Exercise startup with the same first-paint signal used in a normal window.
+pub(super) fn launch_review(app: &App, timer: &Timer, dir: PathBuf) {
+    let weak = app.as_weak();
+    let started = Instant::now();
+    let mut first = None;
+    let mut middle = false;
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(16),
+        move || {
+            let a = weak.unwrap();
+            let capture = |name: &str| {
+                let frame = a.window().take_snapshot().unwrap();
+                image::save_buffer(
+                    dir.join(format!("launch-{name}.png")),
+                    frame.as_bytes(),
+                    frame.width(),
+                    frame.height(),
+                    image::ColorType::Rgba8,
+                )
+                .unwrap();
+            };
+            assert!(
+                started.elapsed() < Duration::from_secs(8),
+                "Launch failed to settle"
+            );
+            if a.get_reduce_motion() {
+                assert!(!a.get_show_launch());
+                capture("reduced");
+            } else {
+                if !a.get_launch_painted() {
+                    return;
+                }
+                let initial = first.is_none();
+                let elapsed = first.get_or_insert_with(Instant::now).elapsed();
+                if a.get_show_launch() {
+                    if initial {
+                        capture("start");
+                    } else if !middle && elapsed >= Duration::from_millis(112) {
+                        capture("reveal");
+                        middle = true;
+                    }
+                    return;
+                }
+                assert!(middle, "Launch ended before a transition frame");
+                capture("end");
+            }
+            slint::quit_event_loop().unwrap();
+        },
+    );
+}
+
 // Exercise the actual event-loop timer, including identical notifications.
 pub(super) fn toast_review(app: &App, timer: &Timer, dir: PathBuf) {
     let weak = app.as_weak();

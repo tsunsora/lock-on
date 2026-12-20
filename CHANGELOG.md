@@ -1,5 +1,10 @@
 # Changelog
 
+## 26.12.62 (2026-12-20)
+
+- **Windows and Android.** Lock On now opens with the same centered mark and a soft glow that fades into the first screen over 320 ms. The navigation stays in place, and you can start using the app during the transition.
+- **Reduced motion.** The first screen opens without the fade. Android also respects the system setting to disable animations.
+
 ## 26.12.61 (2026-12-20)
 
 - **Android Matches.** The opponent, turn order and note controls have more room. Win, Loss and Draw stay within reach when you open the keyboard.

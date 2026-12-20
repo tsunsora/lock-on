@@ -2098,6 +2098,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
             .select()?;
     }
     let review = flag("--review");
+    let launch_review = review && flag("--launch-review");
     let editor_timing = review && flag("--editor-timing");
     let frame_review = review && (flag("--frame-review") || editor_timing);
     let small = flag("--small");
@@ -2218,7 +2219,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
     );
     inspect::bind(&a);
     state.updates.present(&a);
-    a.set_show_launch(!testing);
+    a.set_show_launch(!testing || launch_review);
     state.settings(&a)?;
     a.set_editor_width(state.prefs.editor_width);
     if small {
@@ -2264,6 +2265,12 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
         state.weekly_check(&a)?;
         state.welcome(&a)?;
     }
+    if launch_review {
+        a.set_reduce_motion(flag("--reduced"));
+    }
+    if a.get_reduce_motion() {
+        a.set_show_launch(false);
+    }
     let state = wire(&a, state);
     let on_exit = state.clone();
     if probe || tools {
@@ -2298,6 +2305,8 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
     let weak = a.as_weak();
     if scroll {
         sweep::install(&a, state, &tick, base.join("native-benchmark"));
+    } else if launch_review {
+        sweep::launch_review(&a, &tick, base.to_owned());
     } else if editor_timing {
         sweep::editor_timing(&a, &tick, base.to_owned());
     } else if frame_review {
