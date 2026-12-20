@@ -27,12 +27,29 @@ string path = Path.Combine(root, "Card Games", "Lock On");
 var fresh = SetupPlan.Create(target, null, null, true);
 var update = SetupPlan.Create(target, prior, path, true);
 var repair = SetupPlan.Create(target, target, path, false);
+string preferred = Path.Combine(root, "Programs", "Lock On");
+string legacy = Path.Combine(root, "Programs", "Lock On Native");
+Check(fresh.Folder == Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+    "Programs", "Lock On"), "Default installation folder");
+Check(SetupPlan.SuggestedFolder(preferred, legacy) == preferred, "Clean installation");
+Directory.CreateDirectory(Path.Combine(legacy, "data", "native-profile"));
+File.WriteAllText(Path.Combine(legacy, "data", "native-profile", "native.sqlite"), "fixture");
+string retained = SetupPlan.SuggestedFolder(preferred, legacy);
+Check(retained == legacy && SetupPlan.Create(target, null, retained, false).Folder == legacy, "Retained library");
+fresh.CheckDestination(retained);
+Check(SetupPlan.Create(target, prior, legacy, false).Folder == legacy, "Preserve old registered path");
+Directory.CreateDirectory(Path.Combine(preferred, "data", "native-profile"));
+File.WriteAllText(Path.Combine(preferred, "data", "native-profile", "native.sqlite"), "fixture");
+Check(SetupPlan.SuggestedFolder(preferred, legacy) == preferred, "Prefer current library");
+File.WriteAllText(Path.Combine(legacy, "Lock On.exe"), "fixture");
+Check(SetupPlan.SuggestedFolder(path, legacy) == path, "Leave a portable copy alone");
 Check(fresh.Action == Operation.Install && !fresh.Desktop, "Desktop default");
 Check(fresh.Properties(path + "\\", true).EndsWith($"DESKTOPSHORTCUT=1 INSTALLDIR=\"{path}\""), "Custom destination");
 Check(update.Action == Operation.Update && update.Desktop && update.Folder == path, "Preserve existing choices");
 Check(update.Properties(path, false).EndsWith("DESKTOPSHORTCUT=0"), "Explicit opt-out");
 Check(repair.Action == Operation.Repair && repair.Properties(path, false).EndsWith("REINSTALL=ALL REINSTALLMODE=vau"), "Repair");
-Check(SetupPlan.Create(target, prior with { Version = new(26, 12, 38) }, null, false).Folder == SetupPlan.DefaultFolder, "Legacy path");
+Check(SetupPlan.Create(target, prior with { Version = new(26, 12, 38) }, null, false).Folder == Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+    "Programs", "Lock On Native"), "Legacy path");
 Reject(() => SetupPlan.Create(target, prior, null, false));
 Reject(() => SetupPlan.Create(target, prior with { Version = target.Version }, path, false));
 Reject(() => SetupPlan.Create(target, prior with { Version = new(26, 12, 57) }, path, false));
@@ -113,7 +130,7 @@ if (args is ["--extract", string msi])
             WindowsInstaller.RunMsi(Path.GetFullPath(msi), $"ACTION=ADMIN TARGETDIR=\"{output}\"",
                 progress, request.Token);
             Check(!cancel, "Cancellation was ignored");
-            string file = Path.Combine(output, "Programs", "Lock On Native", "Lock On.exe");
+            string file = Path.Combine(output, "Programs", "Lock On", "Lock On.exe");
             Check(File.Exists(file) && progress.Last > 0, "Missing executable or progress");
             Console.WriteLine($"Extracted to {output}, progress reached {progress.Last}%.");
         }

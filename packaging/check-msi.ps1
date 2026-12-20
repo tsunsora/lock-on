@@ -13,7 +13,7 @@ $scratch=Join-Path (Split-Path $PSScriptRoot) "local/msi-check-$([guid]::NewGuid
 function Test-LockOnSetup {
     param(
         [string]$Case, [string]$Prior, [string]$Link,
-        [switch]$Registered, [switch]$Owned, [switch]$Kotlin,
+        [switch]$UseDefault, [switch]$Registered, [switch]$Owned, [switch]$Kotlin,
         [switch]$Check, [switch]$Uncheck, [switch]$ExpectDesktop
     )
     $desktop=(New-Item -ItemType Directory -Path "$scratch/$Case").FullName
@@ -38,10 +38,10 @@ function Test-LockOnSetup {
             $session[$startMarker]='#1'
             if ($Registered) { $session['PREVIOUSFOLDER']=$custom }
             if ($Owned) { $session[$desktopMarker]='#1' }
-        } else {
+        } elseif (!$UseDefault) {
             $session['INSTALLDIR']=$custom
         }
-        foreach ($action in 'KeepDesktop','SetINSTALLDIR') {
+        foreach ($action in 'KeepDesktop','SetINSTALLDIR','UseLegacyFolder') {
             $condition=$session.Database.ExecuteScalar("SELECT ``Condition`` FROM InstallExecuteSequence WHERE Action='$action'")
             if (!$condition -or $session.Database.ExecuteScalar("SELECT ``Condition`` FROM InstallUISequence WHERE Action='$action'") -ne $condition) {
                 throw "Inconsistent setup rule for $action"
@@ -55,7 +55,9 @@ function Test-LockOnSetup {
         if ($Uncheck) { $session['DESKTOPSHORTCUT']='' }
         foreach ($action in 'CostInitialize','FileCost','CostFinalize') { $session.DoAction($action) }
         $path=$session.GetTargetPath('INSTALLDIR')
-        if ($Prior -and !$Registered) {
+        if ($UseDefault) {
+            if (!$path.EndsWith('\Programs\Lock On\')) { throw "$Case changed the default folder" }
+        } elseif ($Prior -and !$Registered) {
             if (!$path.EndsWith('\Programs\Lock On Native\')) { throw "$Case changed the legacy folder" }
         } elseif ($path -ne $custom) { throw "$Case lost the selected folder" }
         $expected=@('App', $(if ($Kotlin) {'SideBySideShortcuts'} else {'Shortcuts'}))
@@ -68,7 +70,8 @@ function Test-LockOnSetup {
     } finally { $session.Dispose() }
 }
 
-Test-LockOnSetup fresh
+Test-LockOnSetup fresh -UseDefault
+Test-LockOnSetup custom
 Test-LockOnSetup opt-in -Check -ExpectDesktop
 Test-LockOnSetup legacy -Prior normal -Link 'Lock On' -ExpectDesktop
 Test-LockOnSetup deleted -Prior normal

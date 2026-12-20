@@ -8,8 +8,20 @@ internal enum Operation { Install, Update, Repair }
 internal sealed record Product(Guid Code, Version Version);
 internal sealed record SetupPlan(Product Target, Operation Action, string Folder, bool Desktop, Product? Installed)
 {
-    internal static readonly string DefaultFolder = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Lock On Native");
+    private static readonly string Programs = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs");
+    internal static readonly string DefaultFolder = Path.Combine(Programs, "Lock On");
+    internal static readonly string LegacyFolder = Path.Combine(Programs, "Lock On Native");
+
+    // Uninstall keeps the profile beside the executable. Suggest its location
+    // on reinstall so an existing library doesn't appear empty.
+    internal static string SuggestedFolder(string preferred, string legacy)
+    {
+        static bool HasProfile(string folder) => File.Exists(
+            Path.Combine(folder, "data", "native-profile", "native.sqlite"));
+        return !HasProfile(preferred) && HasProfile(legacy) && !File.Exists(Path.Combine(legacy, "Lock On.exe"))
+            ? legacy : preferred;
+    }
 
     internal static string Metadata(string key) => typeof(SetupPlan).Assembly
         .GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == key).Value!;
@@ -22,7 +34,7 @@ internal sealed record SetupPlan(Product Target, Operation Action, string Folder
         if (installed is null)
         {
             if (fromApp) throw new InvalidOperationException("Lock On is no longer installed.");
-            return Create(target, null, null, false);
+            return Create(target, null, SuggestedFolder(DefaultFolder, LegacyFolder), false);
         }
 
         using var key = Registry.CurrentUser.OpenSubKey(@"Software\Lock On\Native");
@@ -60,7 +72,7 @@ internal sealed record SetupPlan(Product Target, Operation Action, string Folder
     internal static SetupPlan Create(Product target, Product? installed, string? folder, bool shortcut)
     {
         if (installed is null)
-            return new(target, Operation.Install, DefaultFolder, false, null);
+            return new(target, Operation.Install, folder ?? DefaultFolder, false, null);
         if (installed.Version > target.Version)
             throw new InvalidOperationException($"Lock On {installed.Version} is newer. Use the latest installer.");
         if (installed.Version == target.Version && installed.Code != target.Code)
@@ -69,7 +81,7 @@ internal sealed record SetupPlan(Product Target, Operation Action, string Folder
         if (folder is null && installed.Version >= new Version(26, 12, 39))
             throw new InvalidOperationException("Windows lost the installation folder. Check Lock On in Installed apps before continuing.");
         return new(target, installed.Code == target.Code ? Operation.Repair : Operation.Update,
-            folder ?? DefaultFolder, shortcut, installed);
+            folder ?? LegacyFolder, shortcut, installed);
     }
 
     internal static string ValidateFolder(string value)

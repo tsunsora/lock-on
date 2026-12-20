@@ -6,6 +6,8 @@ Use a [regular backup](#make-a-safe-copy) for active decks or a [private archive
 
 Download the [current release](https://github.com/tsunsora/lock-on/releases/latest). On Android, install the new APK over the existing app.
 
+New Windows installations default to `%LOCALAPPDATA%\Programs\Lock On`. If you reinstall after uninstalling, setup can suggest the old Lock On Native folder to reconnect your saved decks.
+
 On Windows, close the app and back up your existing folder. If you installed with the Windows setup EXE or MSI, run the latest setup EXE from the same Windows account. You can do this even if the in-app updater cannot find a newer version. Leave the existing app installed. Updates keep the installation folder because your decks live in its `data/native-profile` directory. This profile also remembers the last window size and whether the app was maximized. You can remove the desktop shortcut without losing access from the Start menu. If you use the ZIP, extract the new ZIP separately and copy the previous `data/native-profile` into its `data` folder before first launch. Keep the old folder and run one copy at a time. Never overwrite an existing profile.
 
 ## Preserve history with a private archive

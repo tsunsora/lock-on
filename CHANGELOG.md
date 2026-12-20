@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.12.60 (2026-12-20)
+
+- **Windows setup.** New installations default to `%LOCALAPPDATA%\Programs\Lock On`. Updates and repairs keep your current folder. If you reinstall and your decks are still in `Lock On Native`, setup can suggest that folder so you can pick up where you left off.
+- **Windows deck editor.** The deck pane starts in grid view with quantity controls below each card. Your saved grid or list choice still takes priority.
+- **Android.** This matching build has no changes to the mobile interface or features.
+
 ## 26.12.59 (2026-12-20)
 
 - **Windows deck editing.** Decks open faster, switching tabs reuses more of the card grid, and changing a quantity updates just the affected counts. Tilted cards use smaller image buffers while keeping the artwork at display resolution.

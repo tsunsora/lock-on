@@ -28,6 +28,11 @@
       PREVIOUSFOLDER AND (Installed OR WIX_UPGRADE_DETECTED) AND NOT ACTION="ADMIN"
     </SetProperty>
 
+    <!-- Before 26.12.39 the profile lived in a fixed folder with no InstallDir marker. -->
+    <SetProperty Id="INSTALLDIR" Action="UseLegacyFolder" Value="[LocalAppDataFolder]Programs\Lock On Native\" After="SetINSTALLDIR" Sequence="both">
+      WIX_UPGRADE_DETECTED AND NOT PREVIOUSFOLDER AND NOT ACTION="ADMIN"
+    </SetProperty>
+
     <!-- Prior releases installed Start and Desktop together. Check which name
          Rust owned, not which app happens to be installed beside it today. -->
     <Property Id="OLDNORMAL">
@@ -73,8 +78,7 @@
       <Directory Id="ProgramMenuFolder" />
       <Directory Id="LocalAppDataFolder">
         <Directory Id="UserPrograms" Name="Programs">
-          <!-- Keep the existing Rust path. Profiles live beside the EXE. -->
-          <Directory Id="INSTALLDIR" Name="Lock On Native">
+          <Directory Id="INSTALLDIR" Name="Lock On">
             <Component Id="App" Guid="45FA305A-2F8E-412E-8BB5-2EEC2F4B4871" Win64="yes">
               <RegistryValue Root="HKCU" Key="Software\Lock On\Native" Name="Version" Type="string" Value="[ProductVersion]" KeyPath="yes" />
               <RegistryValue Root="HKCU" Key="Software\Lock On\Native" Name="InstallDir" Type="string" Value="[INSTALLDIR]" />

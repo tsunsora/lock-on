@@ -19,11 +19,11 @@ No account, no cloud server, no ads.
 
 Choose a download from [GitHub Releases](https://github.com/tsunsora/lock-on/releases/latest). The Windows and Android releases include a card database and artwork for offline use.
 
-| Platform | Download for 26.12.59 | How to run it |
+| Platform | Download for 26.12.60 | How to run it |
 | --- | --- | --- |
-| Windows x64 | [Setup (.exe)](https://github.com/tsunsora/lock-on/releases/download/v26.12.59/LockOn-26.12.59-setup.exe) | Recommended for Windows 10 version 1809 or later. Install, update or repair Lock On in one window. |
-| Windows x64 | [Portable (.zip)](https://github.com/tsunsora/lock-on/releases/download/v26.12.59/LockOn-26.12.59-windows.zip) | Extract the entire folder somewhere writable, then open **Lock On.exe**. |
-| Android 8 and later | [Signed APK](https://github.com/tsunsora/lock-on/releases/download/v26.12.59/LockOn-26.12.59-android.apk) | Install the APK on an ARM64 or x86-64 device. |
+| Windows x64 | [Setup (.exe)](https://github.com/tsunsora/lock-on/releases/download/v26.12.60/LockOn-26.12.60-setup.exe) | Recommended for Windows 10 version 1809 or later. Install, update or repair Lock On in one window. |
+| Windows x64 | [Portable (.zip)](https://github.com/tsunsora/lock-on/releases/download/v26.12.60/LockOn-26.12.60-windows.zip) | Extract the entire folder somewhere writable, then open **Lock On.exe**. |
+| Android 8 and later | [Signed APK](https://github.com/tsunsora/lock-on/releases/download/v26.12.60/LockOn-26.12.60-android.apk) | Install the APK on an ARM64 or x86-64 device. |
 
 Close Lock On before running the setup EXE. On a fresh install, choose a folder and an optional desktop shortcut. Updates keep your installation folder. If an older installed copy can’t find an update, run the latest setup EXE once without uninstalling Lock On.
 

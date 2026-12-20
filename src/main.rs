@@ -113,7 +113,7 @@ fn now() -> i64 {
         .unwrap_or_default()
         .as_millis() as i64
 }
-#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[derive(serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 struct Prefs {
     tabs: Vec<String>,
@@ -124,6 +124,20 @@ struct Prefs {
     grid: bool,
     deck_grid: bool,
     editor_width: f32,
+}
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            tabs: Vec::new(),
+            folder: String::new(),
+            filter: 0,
+            sort: 0,
+            last: String::new(),
+            grid: false,
+            deck_grid: true,
+            editor_width: 0.,
+        }
+    }
 }
 struct TabState {
     list: bool,
@@ -2504,7 +2518,10 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                 match step {
                     0 => click(152., 28.),
                     1 => a.invoke_open_deck("prototype-0".into()),
-                    2 => a.invoke_inspect(a.get_rows().row_data(0).unwrap().id),
+                    2 => {
+                        assert!(a.get_deck_grid(), "New profiles open decks in grid view");
+                        a.invoke_inspect(a.get_rows().row_data(0).unwrap().id);
+                    }
                     3 => {
                         let cx = width / 2.;
                         let cy = a
@@ -2561,6 +2578,8 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                     }
                     14 => {
                         a.invoke_open_deck("prototype-0".into());
+                        act("toggle-view");
+                        assert!(!a.get_deck_grid(), "Switch to list view for the side deck");
                         act("side");
                     }
                     15 => act("text"),
@@ -2987,6 +3006,32 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn deck_grid_defaults_independently_of_library_view() {
+        let fresh = Prefs::default();
+        assert!(fresh.deck_grid);
+        assert!(!fresh.grid);
+        let legacy: Prefs = serde_json::from_str(r#"{"grid":false,"sort":2}"#).unwrap();
+        assert!(legacy.deck_grid);
+        assert!(!legacy.grid);
+        assert_eq!(legacy.sort, 2);
+    }
+
+    #[test]
+    fn saved_deck_view_survives_reload() {
+        for deck_grid in [false, true] {
+            let prefs = Prefs {
+                deck_grid,
+                grid: !deck_grid,
+                ..Prefs::default()
+            };
+            let saved = serde_json::to_vec(&prefs).unwrap();
+            let restored: Prefs = serde_json::from_slice(&saved).unwrap();
+            assert_eq!(restored.deck_grid, deck_grid);
+            assert_eq!(restored.grid, !deck_grid);
+        }
+    }
+
     #[test]
     fn practice_sequence() {
         let mut p = Practice {

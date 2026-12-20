@@ -66,6 +66,8 @@ Compare `hand.png`, `shields.png`, `draw.png` and `shields-hidden.png`. All six 
 
 At 100%, 125%, 150% and 200% display scale, click both ends of Add, then check minus, the center count and plus. Only the outer thirds should change an existing count. At the copy limit, plus should dim and ignore input. Use Tab and Enter to check the same actions. Disabled actions should leave the tab order. With a pointer at each corner, check the enlarged card for clipped edges or a jump when returning to center.
 
+On a fresh Windows profile, open a deck and check that the right pane starts in grid view. Switch to the list, restart and verify the selection persists independently of the deck library view.
+
 Check `deck-grid.png` and `deck-hover.png` for 6 px between the resting card and its quantity controls, with no caption underneath. Keep names in `deck-list.png` and `detail.png`. The walkthrough clicks minus and plus on the first card when it has multiple legal copies, then scrolls down for `deck-end.png`. Repeat with side cards in the fixture and check that **To deck** clears the name on a card back.
 
 Compare `color-filter.png` and `scrollbar-hover.png` in light and dark themes. The rounded scrollbar thumb grows from 4 px at rest to 6 px on hover and 8 px while pressed. Hover should reveal a faint rail and the theme accent without arrows, layout shifts or card previews. Keep the full 14 px hit area clear. The walkthrough drags the thumb down and back, scrolls the wheel over the bar and clicks the track to page down. Check that the bar disappears when the content fits. Check the horizontal bar on a card with many prints as well.
