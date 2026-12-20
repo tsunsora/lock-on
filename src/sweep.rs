@@ -780,6 +780,7 @@ pub(super) fn editor_timing(app: &App, timer: &Timer, dir: PathBuf) {
                 0
             };
             let deck_rows = a.get_rows();
+            let tiles = a.get_cards();
             let begin = Instant::now();
             match op {
                 "first-open" | "prime" | "swap0" => a.invoke_open_deck("prototype-0".into()),
@@ -806,6 +807,29 @@ pub(super) fn editor_timing(app: &App, timer: &Timer, dir: PathBuf) {
             }
             if matches!(op, "add" | "remove") {
                 assert_eq!(count(), prev + if op == "add" { 1 } else { -1 });
+                assert!(
+                    a.get_rows() == deck_rows && a.get_cards() == tiles,
+                    "Quantity edit rebuilt the model"
+                );
+                assert_eq!(
+                    a.get_main_count(),
+                    a.get_rows()
+                        .iter()
+                        .filter(|r| !r.in_side)
+                        .map(|r| r.count)
+                        .sum::<i32>()
+                );
+                assert_eq!(
+                    a.get_main_count(),
+                    a.get_deck_groups()
+                        .iter()
+                        .filter(|g| g.label != "Side")
+                        .map(|g| g.count)
+                        .sum::<i32>()
+                );
+                if let Some(tile) = tiles.iter().find(|tile| tile.id == card) {
+                    assert_eq!(tile.count, count());
+                }
             }
         },
     );
@@ -818,6 +842,7 @@ pub(super) fn frames(app: &App, timer: &Timer, dir: PathBuf) {
     use std::fmt::Write;
     let stage = Rc::new(Cell::new((0, Instant::now())));
     let samples = Rc::new(RefCell::new(Vec::with_capacity(1200)));
+    let mut handlers = [0u128; 21];
     let (weak, clock, log) = (app.as_weak(), stage.clone(), samples.clone());
     app.on_frame_presented(move || {
         let (phase, start) = clock.get();
@@ -876,7 +901,8 @@ pub(super) fn frames(app: &App, timer: &Timer, dir: PathBuf) {
                     if a.get_screen() == 1 { 0. } else { 218. }
                 );
             }
-            stage.set((phase + 1, Instant::now()));
+            let began = Instant::now();
+            stage.set((phase + 1, began));
             match phase {
                 0..=5 => a.invoke_navigate(1 - phase % 2),
                 6 => a.invoke_open_deck("prototype-0".into()),
@@ -907,7 +933,8 @@ pub(super) fn frames(app: &App, timer: &Timer, dir: PathBuf) {
                 }
                 _ => {
                     assert!(a.get_reduce_motion());
-                    let mut text = String::from("Phase,ElapsedUs,Drift,TiltX,TiltY,FrameLeft\n");
+                    let mut text =
+                        String::from("Phase,ElapsedUs,Drift,TiltX,TiltY,FrameLeft,HandlerUs\n");
                     for (p, us, d, x, y, left) in samples.borrow().iter() {
                         match p {
                             12 | 13 => assert_eq!(*left, 218., "Shared sidebar moved"),
@@ -917,13 +944,20 @@ pub(super) fn frames(app: &App, timer: &Timer, dir: PathBuf) {
                             }
                             _ => {}
                         }
-                        writeln!(text, "{p},{us},{d},{x},{y},{left}").unwrap();
+                        writeln!(
+                            text,
+                            "{p},{us},{d},{x},{y},{left},{}",
+                            handlers[*p as usize]
+                        )
+                        .unwrap();
                     }
                     a.invoke_act("pref-motion".into(), original_motion);
                     fs::write(dir.join("frames.csv"), text).unwrap();
                     slint::quit_event_loop().unwrap();
+                    return;
                 }
             }
+            handlers[(phase + 1) as usize] = began.elapsed().as_micros();
         },
     );
 }

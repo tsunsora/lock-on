@@ -301,7 +301,7 @@ impl State {
             {
                 continue;
             }
-            let status = if !r.conflict && Analysis::new(&self.catalog, d).legal() {
+            let status = if !r.conflict && Analysis::validation(&self.catalog, d).legal() {
                 1
             } else {
                 2
@@ -337,7 +337,7 @@ impl State {
         a.set_page(0);
         a.set_pages(1);
         if self.lib.decks.is_empty() {
-            a.set_cards(items(
+            a.set_library_cards(items(
                 self.sample_cards()
                     .into_iter()
                     .map(|c| self.tile(c))
@@ -346,7 +346,7 @@ impl State {
             ));
         } else {
             let mut images = Batch::default();
-            a.set_cards(items(
+            a.set_library_cards(items(
                 list.into_iter()
                     .enumerate()
                     .map(|(i, (r, legal))| {
@@ -439,7 +439,7 @@ impl State {
                 return Ok(());
             }
             "deck-actions" | "library-move" => {
-                let Some(item) = a.get_cards().row_data(i) else {
+                let Some(item) = a.get_library_cards().row_data(i) else {
                     return Ok(());
                 };
                 let Some(pos) = self.lib.decks.iter().position(|r| r.id == item.id.as_str()) else {

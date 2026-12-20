@@ -164,6 +164,7 @@ struct State {
     detail_images: RefCell<Batch>,
     tour_images: RefCell<Batch>,
     prefs: Prefs,
+    tab_save: Timer,
     side: bool,
     only: bool,
     colors_applied: bool,
@@ -223,24 +224,20 @@ impl State {
         self.tile_with_art(c, None, self.art(self.art_key(c, self.deck()), false))
     }
     fn tile_with_art(&self, c: &Card, variant: Option<usize>, art: Image) -> Tile {
-        let i = variant.unwrap_or_else(|| self.preferred(c, self.deck()));
-        let print = c.variants.get(i);
-        let mut sub = c.kind.clone();
-        for (n, v) in [
-            ("Lv", c.level),
-            ("Cost", c.cost),
-            ("AP", c.ap),
-            ("HP", c.hp),
-        ] {
-            if let Some(v) = v {
-                sub.push_str(&format!("   {n} {v}"))
-            }
-        }
+        self.editor_tile(c, variant, art, &rules::colors(self.deck(), &self.catalog))
+    }
+    fn editor_tile(
+        &self,
+        c: &Card,
+        variant: Option<usize>,
+        art: Image,
+        colors: &BTreeSet<&str>,
+    ) -> Tile {
         let count = self.deck().copies(&c.card_number, c.section(self.side));
         let limit = self.catalog.rules.limit(c, self.side);
         let tag = if count >= limit {
             "Max"
-        } else if !self.side && rules::off_color(self.deck(), &self.catalog, c) {
+        } else if !self.side && rules::outside(colors, &self.catalog, c) {
             "Off-color"
         } else {
             ""
@@ -252,24 +249,19 @@ impl State {
             } else {
                 Default::default()
             },
-            subtitle: sub.into(),
             count,
             limit,
-            info: if variant.is_none() {
-                Default::default()
-            } else {
-                format!(
-                    "{}   {}     {}\n{}\n\n{}\n\n{}",
-                    print.map(|p| p.0.as_str()).unwrap_or(&c.card_number),
-                    c.rarity,
-                    c.colors.join(" / "),
-                    c.traits.join(" · "),
-                    c.display(),
-                    c.link.as_deref().unwrap_or("")
-                )
-                .trim()
-                .into()
-            },
+            // The detail view uses its own structured rules and stats. Grid tiles
+            // do not need a formatted copy of every stat or printing.
+            info: variant
+                .map(|index| {
+                    c.variants
+                        .get(index)
+                        .map(|printing| printing.0.as_str())
+                        .unwrap_or(&c.card_number)
+                        .into()
+                })
+                .unwrap_or_default(),
             row: 0,
             tag: tag.into(),
             in_side: self.side,
@@ -404,15 +396,6 @@ impl State {
         let q = query.trim();
         a.set_only(self.only);
         let in_order = q.is_empty() && self.browsing_order == 0;
-        let mut list: Vec<_> = if in_order {
-            self.catalog
-                .by_release
-                .iter()
-                .map(|&i| &self.catalog.cards[i])
-                .collect()
-        } else {
-            self.catalog.search(q, "*", "*")
-        };
         let deck_colors = rules::colors(self.deck(), &self.catalog);
         self.card_controls(a, &deck_colors);
         let colors = a.get_color_index();
@@ -433,6 +416,26 @@ impl State {
                     .any(|v| !v.is_empty())
                 || !needles.is_empty(),
         );
+        // The default Cards view already has an ordered index. Do not
+        // filter every card and hash every card number just to recover it.
+        if screen == 1 && in_order && !a.get_filtered() {
+            a.set_matches(self.catalog.by_release.len() as i32);
+            self.grid
+                .borrow_mut()
+                .results
+                .clone_from(&self.catalog.by_release);
+            self.scroll_to(a, distance);
+            return;
+        }
+        let mut list: Vec<_> = if in_order {
+            self.catalog
+                .by_release
+                .iter()
+                .map(|&i| &self.catalog.cards[i])
+                .collect()
+        } else {
+            self.catalog.search(q, "*", "*")
+        };
         list.retain(|c| {
             (screen != 2
                 || c.playable()
@@ -525,15 +528,7 @@ impl State {
             let d = self.deck();
             a.set_current(d.name.as_str().into());
             a.set_editing_id(self.record().id.as_str().into());
-            a.set_main_count(d.count("MAIN"));
-            a.set_side_count(d.count("CONSIDERING"));
-            let stats = Analysis::new(&self.catalog, d);
-            if a.get_editor_section() == 1 {
-                stats.present(a);
-            }
-            if a.get_editor_section() == 3 {
-                self.match_report(a);
-            }
+            self.deck_summary(a);
             a.set_deck_marks(items(
                 rules::colors(d, &self.catalog)
                     .iter()
@@ -543,54 +538,13 @@ impl State {
                     })
                     .collect(),
             ));
-            a.set_first_issue(
-                stats
-                    .errors
-                    .first()
-                    .map(|s| s.as_str())
-                    .unwrap_or("")
-                    .into(),
-            );
             let mut images = Batch::default();
             a.set_deck_cover(images.image(
                 self,
                 self.cover(d).and_then(|c| self.art_key(c, d)),
                 Slot::Banner,
             ));
-            a.set_status(
-                if self.record().conflict {
-                    "Needs review"
-                } else if stats.legal() {
-                    "Legal"
-                } else {
-                    "Draft"
-                }
-                .into(),
-            );
-            let mut rows: Vec<_> = d
-                .entries
-                .iter()
-                .filter(|e| e.section == "MAIN" || e.section == "CONSIDERING")
-                .collect();
-            rows.sort_by_key(|e| {
-                let c = self.catalog.card(&e.card_number);
-                let side = e.section == "CONSIDERING";
-                (
-                    if side {
-                        99
-                    } else {
-                        c.and_then(|c| TYPES.iter().position(|t| t == &c.kind))
-                            .unwrap_or(98)
-                    },
-                    c.and_then(|c| c.level).unwrap_or(99),
-                    if side {
-                        0
-                    } else {
-                        c.and_then(|c| c.cost).unwrap_or(99)
-                    },
-                    &e.card_number,
-                )
-            });
+            let rows = self.editor_rows(d);
             let mut groups: Vec<ui::DeckGroup> = vec![];
             for (i, entry) in rows.iter().enumerate() {
                 let label = if entry.section == "CONSIDERING" {
@@ -657,13 +611,90 @@ impl State {
             self.page_art(a, images);
         }
     }
+    // The first visible cards are ordered by group, level and cost, even
+    // when the deck was imported or edited in a different order.
+    fn editor_rows<'a>(&self, d: &'a Deck) -> Vec<&'a model::Entry> {
+        let mut rows: Vec<_> = d
+            .entries
+            .iter()
+            .filter(|e| e.section == "MAIN" || e.section == "CONSIDERING")
+            .collect();
+        rows.sort_by_key(|e| {
+            let c = self.catalog.card(&e.card_number);
+            let side = e.section == "CONSIDERING";
+            (
+                if side {
+                    99
+                } else {
+                    c.and_then(|c| TYPES.iter().position(|t| t == &c.kind))
+                        .unwrap_or(98)
+                },
+                c.and_then(|c| c.level).unwrap_or(99),
+                if side {
+                    0
+                } else {
+                    c.and_then(|c| c.cost).unwrap_or(99)
+                },
+                &e.card_number,
+            )
+        });
+        rows
+    }
+    fn deck_summary(&self, a: &App) {
+        let d = self.deck();
+        a.set_main_count(d.count("MAIN"));
+        a.set_side_count(d.count("CONSIDERING"));
+        let stats = if a.get_editor_section() == 1 {
+            let full = Analysis::new(&self.catalog, d);
+            full.present(a);
+            full
+        } else {
+            Analysis::validation(&self.catalog, d)
+        };
+        if a.get_editor_section() == 3 {
+            self.match_report(a);
+        }
+        a.set_first_issue(
+            stats
+                .errors
+                .first()
+                .map(|s| s.as_str())
+                .unwrap_or("")
+                .into(),
+        );
+        a.set_status(
+            if self.record().conflict {
+                "Needs review"
+            } else if stats.legal() {
+                "Legal"
+            } else {
+                "Draft"
+            }
+            .into(),
+        );
+    }
+    // Only view preferences can wait. Deck edits still commit before the UI
+    // acknowledges them. Restarting the timer replaces any older snapshot.
     fn remember(&self) {
-        let _ = self.save_tabs();
+        let Ok(data) = serde_json::to_vec(&self.prefs) else {
+            return;
+        };
+        let path = self.profile.join("tabs.json");
+        self.tab_save.start(
+            slint::TimerMode::SingleShot,
+            Duration::from_millis(350),
+            move || {
+                let _ = fs::write(&path, &data);
+            },
+        );
     }
     fn save_tabs(&self) -> Result<()> {
         let data = serde_json::to_vec(&self.prefs).map_err(store::err)?;
         fs::write(self.profile.join("tabs.json"), data)
-            .map_err(|e| format!("Could not save deck preferences. {e}"))
+            .map_err(|e| format!("Could not save deck preferences. {e}"))?;
+        // A successful explicit change supersedes any queued navigation.
+        self.tab_save.stop();
+        Ok(())
     }
     fn navigate(&mut self, a: &App, screen: i32) {
         if a.get_screen() == 1
@@ -718,7 +749,12 @@ impl State {
                 && !a.get_show_launch()
                 && a.window().is_visible(),
         );
+        let leaving_library = a.get_screen() == 0 && screen != 0;
         a.set_screen(screen);
+        if leaving_library {
+            // Keep the bounded card pool, not every cover in a large library.
+            a.set_library_cards(Default::default());
+        }
         self.filters = Default::default();
         self.only = false;
         self.colors_applied = false;
@@ -820,19 +856,70 @@ impl State {
         }
     }
     fn save(&mut self, a: &App, deck: Deck) -> Result<()> {
+        self.save_change(a, deck, None)
+    }
+    fn save_change(&mut self, a: &App, deck: Deck, quantity: Option<(&str, bool)>) -> Result<()> {
         let id = self.record().id.clone();
-        if let Some(lib) = self.db.save_cached(&mut self.lib, self.current, &deck)? {
-            self.lib = lib;
-        }
+        let replacement = self.db.save_cached(&mut self.lib, self.current, &deck)?;
         self.undo = None;
         self.undo_edit = None;
         self.dialogs.undo = None;
-        self.after_reload(a, &id);
+        if let Some(lib) = replacement {
+            // A concurrent write invalidated the snapshot.
+            self.lib = lib;
+            self.after_reload(a, &id);
+        } else if let Some((card, side)) = quantity
+            && a.get_screen() == 2
+            && let Some(index) = self.lib.decks.iter().position(|r| r.id == id)
+        {
+            // save_cached can move the edited deck to the front.
+            self.current = index;
+            if !self.patch_quantity(a, card, side) {
+                self.after_reload(a, &id);
+            }
+        } else {
+            self.after_reload(a, &id);
+        }
         if a.get_screen() == 2 && a.get_editor_section() == 4 {
             self.show_history(a, None)?;
         }
         a.invoke_show_toast("Saved".into(), ToastKind::Success);
         Ok(())
+    }
+    // Existing copies keep their section, printing, sort order and filter
+    // membership. Rebind only the count, its section and the matching card
+    // tile. The pending artwork requests still target the same slots.
+    fn patch_quantity(&self, a: &App, id: &str, side: bool) -> bool {
+        let Some(card) = self.catalog.card(id) else {
+            return false;
+        };
+        let rows = a.get_rows();
+        let Some(index) = rows.iter().position(|r| r.id == id && r.in_side == side) else {
+            return false;
+        };
+        let groups = a.get_deck_groups();
+        let Some(section) = groups
+            .iter()
+            .position(|g| (g.start..g.start + g.size).contains(&(index as i32)))
+        else {
+            return false;
+        };
+        let mut row = rows.row_data(index).unwrap();
+        let mut group = groups.row_data(section).unwrap();
+        let count = self.deck().copies(id, card.section(side));
+        group.count += count - row.count;
+        row.count = count;
+        rows.set_row_data(index, row);
+        groups.set_row_data(section, group);
+        let tiles = a.get_cards();
+        if let Some(i) = tiles.iter().position(|t| t.id == id) {
+            let old = tiles.row_data(i).unwrap();
+            let mut tile = self.tile_with_art(card, None, old.art);
+            tile.row = old.row;
+            tiles.set_row_data(i, tile);
+        }
+        self.deck_summary(a);
+        true
     }
     fn offer_undo(&mut self, a: &App, old: Deck, notice: &str) {
         self.undo_edit = Some((self.record().head.clone(), old));
@@ -872,6 +959,7 @@ impl State {
     }
     fn adjust_in(&mut self, a: &App, id: &str, delta: i32, side: bool) -> Result<()> {
         let mut d = self.deck().clone();
+        let mut quantity = None;
         if let Some(c) = self.catalog.card(id) {
             let zone = c.section(side);
             let count = d.copies(id, zone);
@@ -879,6 +967,16 @@ impl State {
             d.adjust(c, zone, delta, self.catalog.rules.limit(c, side));
             if d.copies(id, zone) == count {
                 return Ok(());
+            }
+            if !new
+                && d.copies(id, zone) > 0
+                && d.entries
+                    .iter()
+                    .filter(|e| e.card_number == id && e.section == zone)
+                    .count()
+                    == 1
+            {
+                quantity = Some((id, side));
             }
             if new
                 && !self.pending_prints.is_empty()
@@ -910,7 +1008,7 @@ impl State {
         } else {
             return Err("Install a card database containing this card first.".into());
         }
-        self.save(a, d)?;
+        self.save_change(a, d, quantity)?;
         a.invoke_card_edited(id.into(), side, delta);
         if delta > 0 {
             self.pending_prints
@@ -2065,6 +2163,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
         lib,
         profile,
         reset_requested: false,
+        tab_save: Timer::default(),
         prefs,
         empty: Default::default(),
         current: 0,
@@ -2852,6 +2951,11 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                 .show();
         }
         return Ok(());
+    }
+    // Flush a rapid switch followed by Quit or Update. A reset above must
+    // never recreate the cleared profile.
+    if on_exit.borrow().tab_save.running() {
+        let _ = on_exit.borrow().save_tabs();
     }
     // Update now quits the event loop directly, bypassing CloseRequested.
     save_window();

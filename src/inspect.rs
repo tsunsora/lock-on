@@ -71,13 +71,12 @@ impl Projection {
 fn sample(src: &Pixels, x: f32, y: f32) -> Rgba8Pixel {
     let w = src.width() as usize;
     let h = src.height() as usize;
-    let x = x.clamp(0.0, (w - 1) as f32);
-    let y = y.clamp(0.0, (h - 1) as f32);
-    let (i, j) = (x as usize, y as usize);
-    // 8-bit subpixel weights keep bilinear sampling to one rounded
-    // accumulator per channel, within one code value of the float result.
-    let u = ((x - i as f32) * 256.0 + 0.5) as u32;
-    let v = ((y - j as f32) * 256.0 + 0.5) as u32;
+    // Round the source coordinates once to eight fractional bits.
+    // Float-to-unsigned casts saturate at zero on the left and top edges.
+    let x = ((x * 256.0 + 0.5) as u32).min((w as u32 - 1) << 8);
+    let y = ((y * 256.0 + 0.5) as u32).min((h as u32 - 1) << 8);
+    let (i, j) = ((x >> 8) as usize, (y >> 8) as usize);
+    let (u, v) = (x & 255, y & 255);
     let px = src.as_slice();
     let right = (i + 1).min(w - 1);
     let bottom = (j + 1).min(h - 1) * w;
@@ -106,9 +105,15 @@ fn project(src: &Pixels, tilt: [f32; 2], size: f32, density: f32, rim: Color) ->
     let radius = w * 0.05;
     let (sx, sy) = (src.width() as f32 / w, src.height() as f32 / h);
     let map = Projection::new(tilt, h);
-    // Transparent margins match CardViewer in the UI and leave room for the near corners.
-    let width = (w * 1.16).round() as u32;
-    let height = (h * 1.12).round() as u32;
+    // At ±14° the projected corners span at most 1.061w and 1.033h.
+    // Include an antialiasing guard and match the face's pixel parity so
+    // the center stays fixed when switching between the flat and tilted art.
+    let padded = |extent: f32, margin: f32| {
+        let pixels = extent.round() as u32;
+        pixels + 2 * (extent * margin).ceil().max(2.) as u32
+    };
+    let width = padded(w, 0.04);
+    let height = padded(h, 0.025);
     let mut out = Pixels::new(width, height);
     out.make_mut_slice()
         .par_chunks_mut(width as usize)
@@ -283,14 +288,31 @@ mod tests {
     }
 
     #[test]
+    fn sample_rounds_subpixels_and_preserves_alpha_at_the_border() {
+        let mut src = Pixels::new(2, 1);
+        src.make_mut_slice()[1] = Rgba8Pixel::new(255, 128, 32, 192);
+        assert_eq!(sample(&src, -1., 0.), src.as_slice()[0]);
+        assert_eq!(sample(&src, 0.499, 0.), Rgba8Pixel::new(128, 64, 16, 96));
+        assert_eq!(sample(&src, 0.999, 0.), src.as_slice()[1]);
+        assert_eq!(sample(&src, 2., 1.), src.as_slice()[1]);
+    }
+
+    #[test]
     fn fully_tilted_face_stays_inside_its_frame() {
         let mut src = Pixels::new(63, 88);
         let face = Rgba8Pixel::new(4, 5, 6, 255);
         src.make_mut_slice().fill(face);
-        for tilt in [[1., 1.], [1., -1.], [-1., 0.], [0., 1.]] {
+        // The largest projected extents can occur between the extremes.
+        for tilt in [-1., -0.5, 0., 0.5, 1.]
+            .into_iter()
+            .flat_map(|x| [-1., -0.5, 0., 0.5, 1.].map(|y| [x, y]))
+        {
             let frame = project(&src, tilt, 176., 1.5, Color::from_rgb_u8(100, 50, 20));
             let width = frame.width() as usize;
             let height = frame.height() as usize;
+            assert_eq!(width % 2, 189 % 2);
+            assert_eq!(height % 2, 264 % 2);
+            assert!(width * height < 205 * 280);
             assert_eq!(frame.as_slice()[(height / 2) * width + width / 2], face);
             for (j, row) in frame.as_slice().chunks_exact(width).enumerate() {
                 assert!(row.iter().all(|p| p.r.max(p.g).max(p.b) <= p.a));

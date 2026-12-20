@@ -180,7 +180,7 @@ final class DeckTools {
             }
             LinearLayout caption=a.box(false);
             caption.addView(a.heading("Artwork",16));
-            selectedLabel=a.text("",13,a.MINT,true);
+            selectedLabel=a.text("",13,a.MINT,true);selectedLabel.setPadding(a.dp(12),0,0,0);
             selectedLabel.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
             selectedLabel.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
             caption.addView(selectedLabel,a.flex());
@@ -285,6 +285,11 @@ final class DeckTools {
             });
         }
     }
+    // Preserve authored spacing, punctuation and line breaks. Only the rendered
+    // effect changes, never the card data used by filters, search or export.
+    static String readableEffect(String raw){
+        return raw.replaceAll("([】>\\]])(?=[\\p{L}\\p{N}【\\[<(])","$1 ");
+    }
     static void detail(MainActivity a,JSONObject card,boolean fromSide){
         String id=card.optString("id");
         String origin=a.currentPage(),deck=a.openDecks.key;
@@ -308,12 +313,18 @@ final class DeckTools {
             LinearLayout header=a.box(false),identity=EditorPages.column(a);
             header.setPadding(pad,a.dp(12),a.dp(8),a.dp(12));
             TextView heading=a.heading(card.optString("name"),20);
-            heading.setMaxLines(2);heading.setEllipsize(TextUtils.TruncateAt.END);
+            // The full printing name distinguishes variants. Give long titles
+            // room in portrait and keep the artwork reachable on short screens.
+            heading.setMaxLines(maxHeight>=a.dp(480)?4:2);
+            heading.setBreakStrategy(Layout.BREAK_STRATEGY_BALANCED);
+            heading.setAutoSizeTextTypeUniformWithConfiguration(14,Math.max(15,Math.round(20*a.fontScale)),1,
+                android.util.TypedValue.COMPLEX_UNIT_SP);
+            heading.setEllipsize(TextUtils.TruncateAt.END);
             identity.addView(heading,a.F,a.W);
             String set=value(c,"set"),rarity=value(c,"rarity");
             String number=set.isEmpty()||id.startsWith(set)?id:id+"   ·   "+set;
             EditorPages.add(identity,a.text(number+"   ·   "+kind+(rarity.isEmpty()?"":"   ·   "+rarity),13,a.SUB,true),4);
-            header.addView(identity,a.flex());
+            identity.setPadding(0,0,a.dp(8),0);header.addView(identity,a.flex());
             header.addView(a.closeButton(dialog,false),a.dp(48),a.dp(48));
             sheet.addView(header,a.F,a.W);
             ScrollView scroll=new MobileScroll.Panel(a);
@@ -333,7 +344,8 @@ final class DeckTools {
             ImageView art=new ImageView(a);
             art.setBackground(a.pill(a.BLUE,10));art.setClipToOutline(true);
             art.setContentDescription("Inspect "+card.optString("name"));
-            int face=Math.min(a.dp(232),Math.round((width-2*pad)*.58f));
+            boolean large=a.fontScale*a.getResources().getConfiguration().fontScale>1.2f;
+            int face=Math.min(a.dp(232),Math.round((width-2*pad)*(large?.54f:.58f)));
             LinearLayout.LayoutParams preview=new LinearLayout.LayoutParams(face,Math.round(face*88f/63));
             preview.setMarginEnd(pad);hero.addView(art,preview);
             hero.addView(stats,a.flex());
@@ -350,7 +362,9 @@ final class DeckTools {
             for(int i=0;i<keys.length;i++)if(!c.isNull(keys[i])){
                 LinearLayout line=a.box(false);line.setMinimumHeight(a.dp(30));
                 line.addView(a.text(names[i],14,a.SUB,false),a.flex());
-                line.addView(a.text(""+c.optInt(keys[i]),18,a.INK,true));
+                TextView amount=a.text(""+c.optInt(keys[i]),18,a.INK,true);
+                amount.setFontFeatureSettings("tnum");amount.setPadding(a.dp(8),0,0,0);
+                line.addView(amount);
                 EditorPages.add(stats,line,4);
             }
             boolean editable=!standalone&&a.editable&&c.optBoolean("playable");
@@ -362,11 +376,11 @@ final class DeckTools {
             }else detailArt(a,art,card,color);
             String traits=join(c.optJSONArray("traits"),"  ·  ");
             if(!traits.isEmpty())EditorPages.add(body,a.text(traits,14,a.MINT,true),16);
-            String rules=value(c,"text").trim(),link=value(c,"link").trim();
+            String rules=readableEffect(value(c,"text").trim()),link=value(c,"link").trim();
             if(!rules.isEmpty()){
                 TextView text=a.text(rules,15,a.INK,false);
-                text.setLineSpacing(a.dp(3),1);text.setTextIsSelectable(true);
-                EditorPages.add(body,text,traits.isEmpty()?16:6);
+                text.setLineSpacing(a.dp(4),1);text.setTextIsSelectable(true);
+                EditorPages.add(body,text,traits.isEmpty()?16:10);
             }
             if(!link.isEmpty()){
                 TextView linked=a.text("Link   ·   "+link,14,a.SUB,false);
@@ -377,7 +391,9 @@ final class DeckTools {
                 boolean stack=width<a.dp(296);
                 LinearLayout controls=a.box(stack);
                 if(!stack&&maxHeight>=a.dp(330)){
-                    controls.setPadding(pad,a.dp(8),pad,a.dp(12));
+                    View divider=new View(a);divider.setBackgroundColor((a.SUB&0xffffff)|0x38000000);
+                    sheet.addView(divider,a.F,a.dp(1));
+                    controls.setPadding(pad,a.dp(12),pad,a.dp(12));
                     sheet.addView(controls,a.F,a.W);
                 }else{
                     // A short window cannot fit a pinned footer and a usable preview.
@@ -399,7 +415,10 @@ final class DeckTools {
                     amount.setContentDescription(count+" in "+name);
                     steps.addView(amount,a.flex());
                     TextView plus=a.stepButton(true,v->{if(!a.ready)return;dialog.dismiss();a.send(op,id,1);});
-                    plus.setContentDescription("Add to "+name);steps.addView(plus,a.dp(44),a.dp(48));
+                    boolean canAdd=count<card.optInt(side==1?"side_limit":"limit",Integer.MAX_VALUE);
+                    plus.setEnabled(canAdd);plus.setAlpha(canAdd?1f:.45f);
+                    plus.setContentDescription(canAdd?"Add to "+name:"Copy limit reached in "+name);
+                    steps.addView(plus,a.dp(44),a.dp(48));
                     EditorPages.add(group,steps,6);
                     if(stack)EditorPages.add(controls,group,10);else EditorPages.split(controls,group,16);
                     if(count>0){

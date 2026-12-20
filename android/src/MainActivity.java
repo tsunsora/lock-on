@@ -217,6 +217,19 @@ public final class MainActivity extends Activity {
         v.setAlpha(.62f);v.setScaleX(.987f);v.setScaleY(.987f);
         v.animate().setStartDelay(0).alpha(1).scaleX(1).scaleY(1).setDuration(165).setInterpolator(ease);
     }
+    // Navigate between siblings in their visual order, with a bounded
+    // distance even on a tablet. Only the body moves, never the dock.
+    void enterSection(View body,int direction){
+        body.animate().cancel();
+        body.setScaleX(1);body.setScaleY(1);body.setTranslationY(0);
+        if(!motion()||direction==0){
+            body.setTranslationX(0);body.setAlpha(1);return;
+        }
+        int sign=body.getLayoutDirection()==View.LAYOUT_DIRECTION_RTL?-1:1;
+        body.setTranslationX(sign*Integer.signum(direction)*dp(12));
+        body.setAlpha(.36f);
+        body.animate().setStartDelay(0).translationX(0).alpha(1).setDuration(175).setInterpolator(ease);
+    }
     // Wait for GridView to bind the new cards. Leave copy controls and
     // their hit areas untouched, including when a deck tab switches layouts.
     final class CardGrid extends GridView {
@@ -912,9 +925,11 @@ public final class MainActivity extends Activity {
         if(!motion())return;
         count.setRotationX(70);
         count.animate().rotationX(0).setDuration(190).setInterpolator(ease);
-        GradientDrawable rim=pill(Color.TRANSPARENT,14);
+        // The count has no internal padding. An outline on it crosses digits.
+        View rules=phone.browser.rules;
+        GradientDrawable rim=pill(Color.TRANSPARENT,12);
         rim.setStroke(dp(2),GOLD);
-        flash(count,rim,360);
+        flash(rules,rim,360);
     }
     void flash(View v,GradientDrawable effect,long duration){
         effect.setBounds(0,0,v.getWidth(),v.getHeight());
@@ -936,8 +951,11 @@ public final class MainActivity extends Activity {
         }else for(int i=0;i<cards.length();i++){
             JSONObject c=cards.optJSONObject(i);
             if(c.optString("id").equals(reply.optString("id"))){
-                try{c.put("qty",reply.optInt("qty"));}catch(JSONException e){filter.run();}
-                // The compact Rust response only changes this quantity. Offscreen
+                try{
+                    c.put("qty",reply.getInt("qty"));
+                    c.put("side",reply.getInt("side"));
+                }catch(JSONException e){filter.run();}
+                // The compact Rust response only changes counts. Offscreen
                 // rows read the new value when rebound by GridView.
                 for(int j=0;j<list.getChildCount();j++){
                     Row row=(Row)list.getChildAt(j);
@@ -949,7 +967,7 @@ public final class MainActivity extends Activity {
         snapshot=reply.optJSONObject("deck");
         issues=reply.optJSONArray("issues");
         total=reply.optInt("total");
-        count.setText(total+" / "+reply.optInt("size",50));
+        count.setText(total+"/"+reply.optInt("size",50));
         title.setText(snapshot.optString("name"));
         phone.browser.render(reply,full,top);
         tools.resultsChanged();
@@ -1088,11 +1106,11 @@ public final class MainActivity extends Activity {
             super(MainActivity.this);
             tile=asTile;companion=inPane;
             setOrientation(tile?VERTICAL:HORIZONTAL);setGravity(Gravity.CENTER_VERTICAL);
-            if(!tile){setBackground(pill(PANEL,16));setPadding(dp(10),dp(10),dp(10),dp(10));}
-            interactive(this,8);
+            if(!tile){setBackground(pill(PANEL,16));setPadding(dp(12),dp(12),dp(12),dp(12));}
+            interactive(this,tile?8:16);
             art.setOutlineProvider(cardOutline);art.setClipToOutline(true);
             art.setScaleType(ImageView.ScaleType.FIT_XY);
-            if(tile)addView(art,F,W);else addView(art,dp(72),dp(101));
+            if(tile)addView(art,F,W);else addView(art,dp(76),dp(106));
             setOnClickListener(v->{if(ready)DeckTools.detail(MainActivity.this,card,side());});
             setOnLongClickListener(v->{
                 if(!phone.editor()||!editable||companion)return false;
@@ -1103,7 +1121,7 @@ public final class MainActivity extends Activity {
             if(info!=null)return;
             info=box(true);
             if(tile)addView(info,F,W);
-            else{info.setPadding(dp(12),0,0,0);addView(info,flex());}
+            else{info.setPadding(art.getVisibility()==VISIBLE?dp(14):0,0,0,0);addView(info,flex());}
         }
         private void labels(){
             if(name!=null)return;
@@ -1111,7 +1129,7 @@ public final class MainActivity extends Activity {
             name=text("",15,INK,true);meta=text("",12,SUB,false);
             name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);
             meta.setMaxLines(2);meta.setEllipsize(TextUtils.TruncateAt.END);
-            meta.setPadding(0,dp(3),0,dp(5));
+            meta.setPadding(0,dp(5),0,0);
             if(tile){
                 name.setLines(2);name.setTextSize(13*fontScale);name.setGravity(Gravity.CENTER);
                 meta.setGravity(Gravity.CENTER);meta.setLines(2);meta.setTextSize(11*fontScale);
@@ -1147,15 +1165,17 @@ public final class MainActivity extends Activity {
             add.setMinHeight(0);add.setMaxLines(1);
             for(View control:new View[]{step,add}){
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(tile?F:dp(126),dp(48));
-                if(tile)lp.topMargin=dp(4);
+                lp.topMargin=dp(tile?6:10);
                 info.addView(control,lp);
             }
         }
         void feedback(int delta){
             if(qty==null||!phone.editor()||!info.isShown())return;
-            GradientDrawable rim=pill(Color.TRANSPARENT,17);
-            rim.setStroke(dp(2),delta>0?MINT:0xffef7777);
-            flash(this,rim,230);
+            // Keep the feedback with the quantity, away from the illustration.
+            View active=step.getVisibility()==VISIBLE?step:add;
+            GradientDrawable rim=pill(Color.TRANSPARENT,10);
+            rim.setStroke(dp(2),delta>0?MINT:DANGER);
+            flash(active,rim,230);
             boolean copies=step.getVisibility()==VISIBLE;
             if(copies)roll(qty,delta);
             // The first and last copy exchange Add and the stepper. Blend
@@ -1188,7 +1208,7 @@ public final class MainActivity extends Activity {
                 if(name!=null)resetFace(name);
                 if(qty!=null){
                     if(controlChange!=null){controlChange.end();controlChange=null;}
-                    getOverlay().clear();
+                    step.getOverlay().clear();add.getOverlay().clear();
                     qty.animate().cancel();qty.setAlpha(1);qty.setTranslationY(0);
                 }
             }
@@ -1208,7 +1228,8 @@ public final class MainActivity extends Activity {
             }
             setContentDescription(title+", "+number);
             art.setVisibility(artwork?VISIBLE:GONE);
-            if(artwork)load(art,key,tile?Math.max(columnWidth,dp(104)):dp(72),cardBack);
+            if(!tile&&info!=null)info.setPadding(artwork?dp(14):0,0,0,0);
+            if(artwork)load(art,key,tile?Math.max(columnWidth,dp(104)):dp(76),cardBack);
             boolean buttons=phone.editor()&&editable&&card.optBoolean("playable");
             if(buttons){
                 controls();

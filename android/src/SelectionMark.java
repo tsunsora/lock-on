@@ -10,6 +10,7 @@ final class SelectionMark extends Drawable {
     private final MainActivity a;
     private final View view;
     private final boolean dock,labels;
+    private int inset;
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
     private int alpha=255;
     private float amount;
@@ -17,6 +18,10 @@ final class SelectionMark extends Drawable {
 
     static void tab(MainActivity a,View view){
         new SelectionMark(a,view,false,false);
+    }
+    static void segment(MainActivity a,View view){
+        SelectionMark mark=new SelectionMark(a,view,false,false);
+        mark.inset=a.dp(3);
     }
     SelectionMark(MainActivity a,View view,boolean dock,boolean labels){
         this.a=a;this.view=view;this.dock=dock;this.labels=labels;
@@ -50,8 +55,8 @@ final class SelectionMark extends Drawable {
         Rect b=getBounds();
         float cx=b.exactCenterX(),cy=dock&&labels?view.getPaddingTop()+a.dp(12):b.exactCenterY();
         float halfW=dock?Math.min(a.dp(27),b.width()/2f-a.dp(2)):b.width()/2f;
-        float halfH=dock?a.dp(labels?15:18):b.height()/2f;
-        float radius=dock?halfH:a.dp(14);
+        float halfH=dock?a.dp(labels?15:18):b.height()/2f-inset;
+        float radius=dock?halfH:a.dp(14)-inset;
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(a.BLUE);paint.setAlpha(Math.round(amount*alpha));
         c.drawRoundRect(cx-halfW,cy-halfH,cx+halfW,cy+halfH,radius,radius,paint);

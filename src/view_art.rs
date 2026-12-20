@@ -32,7 +32,7 @@ impl Slot {
 
     fn apply(self, a: &App, image: Image) {
         let (model, index) = match self {
-            Self::Cover(i) => (a.get_cards(), i),
+            Self::Cover(i) => (a.get_library_cards(), i),
             Self::Tour(i) => (a.get_tour_cards(), i),
             Self::Row(i) => (a.get_rows(), i),
             Self::Printing(i) => (a.get_card_prints(), i),
@@ -138,12 +138,11 @@ impl State {
         };
         self.drain_warmup(a, true);
         let deck = &record.deck;
-        let entries = deck
-            .entries
-            .iter()
-            .filter(|e| e.section == "MAIN")
-            .filter_map(|e| self.catalog.card(&e.card_number))
-            .take(16);
+        let rows = self.editor_rows(deck);
+        let entries = rows.iter().take(16).filter_map(|e| {
+            let card = self.catalog.card(&e.card_number)?;
+            Some((card, e.section == "CONSIDERING"))
+        });
         let colors = rules::colors(deck, &self.catalog);
         let restrict = self.catalog.auto_colors
             && !colors.is_empty()
@@ -158,9 +157,10 @@ impl State {
                     && c.kind != "RESOURCE"
                     && (!restrict || c.colors.iter().all(|v| colors.contains(v.as_str())))
             })
-            .take(if a.get_default_sort() == 0 { 20 } else { 0 });
-        let keys = entries.chain(results).filter_map(|c| {
-            let print = self.preferred_in(c, deck, false);
+            .take(if a.get_default_sort() == 0 { 20 } else { 0 })
+            .map(|c| (c, false));
+        let keys = entries.chain(results).filter_map(|(c, side)| {
+            let print = self.preferred_in(c, deck, side);
             c.variants
                 .get(print)
                 .map(|v| &v.1)
@@ -241,7 +241,7 @@ impl State {
         self.open(a, "prototype-0");
         self.navigate(a, 0);
         finish(self);
-        for tile in a.get_cards().iter() {
+        for tile in a.get_library_cards().iter() {
             let deck = &self
                 .lib
                 .decks

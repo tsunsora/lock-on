@@ -224,7 +224,7 @@ impl Session {
                 .collect::<Vec<_>>()
                 .join("\n");
             let heads = self.history.heads(id);
-            let analysis = rules::Analysis::new(cat, d);
+            let analysis = rules::Analysis::validation(cat, d);
             rows.push(json!({
                 "index":i, "id":id, "limit":cat.rules.main_deck_size, "name":d.name, "folder":d.folder, "tags":d.tags, "notes":d.notes,
                 "main":d.count("MAIN"), "side":d.count("CONSIDERING"), "score":rules::score(d.matches.iter()),

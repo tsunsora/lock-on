@@ -99,6 +99,7 @@ struct Step<'a> {
     status: DeckStatus<'a>,
     id: &'a str,
     qty: i32,
+    side: i32,
 }
 
 #[derive(Serialize)]
@@ -306,7 +307,7 @@ impl Session {
         }
         let cat = self.catalog.as_ref().ok_or("Load a catalog first")?;
         let deck = &self.library[self.active].1;
-        let mut analysis = rules::Analysis::new(cat, deck);
+        let mut analysis = rules::Analysis::validation(cat, deck);
         let conflicted = self.history.conflict(&self.library[self.active].0);
         let editable = !conflicted && can_edit(cat, deck);
         if conflicted {
@@ -322,7 +323,7 @@ impl Session {
             size: cat.rules.main_deck_size,
             color_limit: cat.rules.max_colors,
             cover: editor::cover_art(cat, deck),
-            colors: rules::colors(deck, cat),
+            colors: analysis.colors.keys().map(String::as_str).collect(),
             issues: analysis
                 .errors
                 .into_iter()
@@ -330,19 +331,27 @@ impl Session {
                 .collect(),
             deck,
         };
-        if op == "step"
+        if matches!(op, "step" | "side")
             && !self.deck_only
             && let Some(before) = previous
         {
             let card = cat.card(arg).ok_or("Unknown card")?;
-            if !self
-                .filters
-                .needs_refresh(cat, &self.query, card, &before, deck, &status.colors)
-            {
+            let side = deck.copies(arg, card.section(true));
+            // A first or last side copy can switch the displayed printing.
+            // Repeated copies keep the same artwork and filter membership.
+            let compact = if op == "side" {
+                side > 0 && before.copies(arg, card.section(true)) > 0
+            } else {
+                !self
+                    .filters
+                    .needs_refresh(cat, &self.query, card, &before, deck, &status.colors)
+            };
+            if compact {
                 return encode_reply(Step {
                     status,
                     id: arg,
                     qty: deck.copies(arg, card.section(false)),
+                    side,
                 });
             }
         }
@@ -437,6 +446,26 @@ mod mobile_tests {
         let stats = run(&mut s, "analysis", "", 0);
         assert!(stats["types"].is_object() && stats["levels"].is_object());
         assert!(stats["links"].is_array() && stats["errors"].is_array());
+    }
+
+    #[test]
+    fn repeated_side_copies_patch_counts_only_in_the_catalog() {
+        let mut s = Session::default();
+        run(&mut s, "init", catalog::SAMPLE, 0);
+        run(&mut s, "step", "SMP-001", 1);
+        let first = run(&mut s, "side", "SMP-001", 1);
+        assert!(first["cards"].is_array());
+        for (delta, count) in [(1, 2), (-1, 1)] {
+            let patch = run(&mut s, "side", "SMP-001", delta);
+            assert!(patch.get("cards").is_none());
+            assert_eq!(patch["qty"], 1);
+            assert_eq!(patch["side"], count);
+            assert_eq!(patch["total"], 1);
+        }
+        assert!(run(&mut s, "side", "SMP-001", -1)["cards"].is_array());
+        run(&mut s, "search", "", 1);
+        run(&mut s, "side", "SMP-001", 1);
+        assert!(run(&mut s, "side", "SMP-001", 1)["cards"].is_array());
     }
 
     #[test]
@@ -735,6 +764,16 @@ mod mobile_tests {
             last.len()
         );
         assert!(first.len() < full.len() / 100 && last.len() < full.len() / 100);
+        let side = s.request("side", "EB01-001", 1).unwrap();
+        let repeated = s.request("side", "EB01-001", 1).unwrap();
+        eprintln!(
+            "Side first {} bytes, second {} bytes",
+            side.len(),
+            repeated.len()
+        );
+        assert!(repeated.len() < side.len() / 100);
+        run(&mut s, "side", "EB01-001", -1);
+        run(&mut s, "side", "EB01-001", -1);
         assert_eq!(
             run(&mut s, "view", view, 0),
             serde_json::from_str::<Value>(&full).unwrap()

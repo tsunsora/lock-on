@@ -207,8 +207,11 @@ pub(super) fn bind(
             if trace_frames || show_results {
                 // Yield to the actual deck paint, even on the CPU renderer.
                 // A timer can fire before a slow first redraw has begun.
+                let painted_screen = app.get_screen();
                 let _ = app_weak.upgrade_in_event_loop(move |a| {
-                    if trace_frames {
+                    // An earlier redraw can complete after navigation. Do not
+                    // count it as the destination's first frame.
+                    if trace_frames && a.get_screen() == painted_screen {
                         a.invoke_frame_presented();
                     }
                     if show_results {

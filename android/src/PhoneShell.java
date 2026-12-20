@@ -17,6 +17,7 @@ final class PhoneShell {
     static final String[] ORDERS={"DECK_ADD_MORE","DECK_MORE_ADD","ADD_DECK_MORE","ADD_MORE_DECK","MORE_DECK_ADD","MORE_ADD_DECK"};
     private final ArrayList<String> slots=new ArrayList<>(), overflow=new ArrayList<>(), pages=new ArrayList<>();
     private FrameLayout menu;
+    private View menuSurface;
     private View outgoing;
     private boolean keyboard;
     private final ColorDrawable decorBar;
@@ -172,16 +173,18 @@ final class PhoneShell {
             }
             if(before!=null)host.removeView(before);
             host.addView(content,0,new FrameLayout.LayoutParams(a.F,a.F));
+            // A rapid return can reattach a page halfway through its arrival.
+            content.animate().cancel();
+            content.setScaleX(1);content.setScaleY(1);content.setAlpha(1);
             if(fade){
                 // The old surface is drawn on top. No snapshot or off-screen bitmap.
-                before.animate().alpha(0).setDuration(110).setInterpolator(a.ease)
+                before.animate().setStartDelay(0).alpha(0).setDuration(95).setInterpolator(a.ease)
                     .withEndAction(()->{if(outgoing==before)finishExit();});
-                content.animate().cancel();
-                // Page roots are transparent. A partially visible first frame
-                // superimposes two titles before the outgoing fade even starts.
+                // Phase the two title layers. The outgoing text has mostly
+                // disappeared before the new heading becomes legible.
                 content.setAlpha(0);content.setScaleX(.975f);content.setScaleY(.975f);
-                content.animate().alpha(1).scaleX(1).scaleY(1).setStartDelay(0)
-                    .setDuration(190).setInterpolator(a.ease);
+                content.animate().alpha(1).scaleX(1).scaleY(1).setStartDelay(30)
+                    .setDuration(165).setInterpolator(a.ease);
             }
         }else if(transition)a.arrive(content);
         a.getPreferences(0).edit().putString("lastPage",page).apply();
@@ -236,7 +239,7 @@ final class PhoneShell {
         if(!wide()&&isGrid&&restore)a.openDecks.restore(target.equals("DECK"));
         mount(browser.root,transition);
         if(!wide()&&!entering&&!before.equals(target))
-            a.arrive(browser.content);
+            a.enterSection(browser.content,pages.indexOf(target)-pages.indexOf(before));
     }
     void changed(String op){
         if(page.equals("DECKS")&&library!=null)library.refresh();
@@ -292,9 +295,12 @@ final class PhoneShell {
     private void hideMenu(boolean update){
         if(menu==null)return;
         FrameLayout old=menu;menu=null;
-        old.animate().cancel();
+        View surface=menuSurface;menuSurface=null;
+        surface.animate().cancel();old.animate().cancel();
         if(a.motion()&&old.isLaidOut()){
             host.startViewTransition(old);
+            surface.animate().translationY(a.dp(14)).setDuration(120)
+                .setInterpolator(new android.view.animation.AccelerateInterpolator());
             old.animate().alpha(0).setDuration(120).setInterpolator(a.ease)
                 .withEndAction(()->host.endViewTransition(old));
         }
@@ -358,15 +364,14 @@ final class PhoneShell {
         wrapper.addView(scroll,new LinearLayout.LayoutParams(a.F,a.W,1));
         FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(Math.min(a.dp(440),host.getWidth()-a.dp(24)),a.W,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
         lp.bottomMargin=a.dp(8);
-        menu.addView(wrapper,lp);
+        menuSurface=wrapper;menu.addView(wrapper,lp);
         browser.root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         host.addView(menu,a.F,a.F);
         navigationChanged();
         if(a.motion()){
             menu.setAlpha(0);menu.animate().alpha(1).setDuration(130);
-            wrapper.setTranslationY(a.dp(12));
-            wrapper.setScaleX(.965f);wrapper.setScaleY(.965f);
-            wrapper.animate().translationY(0).scaleX(1).scaleY(1).setDuration(200).setInterpolator(a.ease);
+            wrapper.setTranslationY(a.dp(20));
+            wrapper.animate().translationY(0).setDuration(190).setInterpolator(a.ease);
         }
     }
     boolean back(){

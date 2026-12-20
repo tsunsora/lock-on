@@ -15,6 +15,34 @@ const TYPE_LABELS: [&str; 10] = [
     "EX Resource",
 ];
 
+// Normalize only presentation. Imported text also feeds rules and search.
+fn readable_effect(raw: &str) -> String {
+    let mut text = String::with_capacity(raw.len());
+    let mut previous = None;
+    for ch in raw.chars() {
+        if matches!(previous, Some('】' | ']' | '>'))
+            && (ch.is_alphanumeric() || matches!(ch, '【' | '[' | '<' | '('))
+        {
+            text.push(' ');
+        }
+        text.push(ch);
+        previous = Some(ch);
+    }
+    text
+}
+
+#[cfg(test)]
+mod display_tests {
+    #[test]
+    fn adjacent_effect_keywords_keep_punctuation_and_line_breaks() {
+        let raw = "【Deploy】【Once per Turn】Choose [Clan].\n<Blocker>(Rest.) 【End】, then draw.";
+        assert_eq!(
+            super::readable_effect(raw),
+            "【Deploy】 【Once per Turn】 Choose [Clan].\n<Blocker> (Rest.) 【End】, then draw."
+        );
+    }
+}
+
 impl Card {
     pub(super) fn browser_tile(&self, art: Image) -> Tile {
         let number = |n: Option<i32>| n.map(|v| v.to_string().into()).unwrap_or_default();
@@ -103,9 +131,13 @@ impl State {
         );
         a.set_print_index(index as i32);
         a.set_print_count(c.variants.len() as i32);
-        a.set_card_effect(c.display().into());
+        a.set_card_effect(readable_effect(c.display()).into());
         a.set_card_errata(if c.corrected_text.is_some() {
-            format!("Shows corrected text. Printed: {}", c.text).into()
+            format!(
+                "Shows corrected text. Printed: {}",
+                readable_effect(&c.text)
+            )
+            .into()
         } else {
             Default::default()
         });

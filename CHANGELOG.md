@@ -1,5 +1,12 @@
 # Changelog
 
+## 26.12.59 (2026-12-20)
+
+- **Windows deck editing.** Decks open faster, switching tabs reuses more of the card grid, and changing a quantity updates just the affected counts. Tilted cards use smaller image buffers while keeping the artwork at display resolution.
+- **Windows layout and navigation.** Card types stay together when the filter bar wraps. Long names and side deck controls have more room. Keyboard focus is easier to follow across decks and folders.
+- **Android.** The gallery shows one cover per deck. The editor, Settings and More use shorter transitions with clearer selection feedback. Repeated side deck edits update counts without reloading the full catalog.
+- **Card details.** Abilities, corrections and card information are easier to scan. Adjacent ability keywords now have space between them.
+
 ## 26.12.58 (2026-12-18)
 
 - Installed Windows copies now use the setup EXE for future updates. **Restart and update** shows progress, lets you cancel and reopens Lock On when the update finishes. Automatic updates run silently when you exit.

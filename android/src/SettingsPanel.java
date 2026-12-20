@@ -99,7 +99,7 @@ final class SettingsPanel {
         category=section;
         refresh();
         scroll.scrollTo(0,0);
-        if(old!=section)a.arrive(scroll);
+        if(old!=section)a.enterSection(scroll,section-old);
     }
     View page(int offset){
         refresh();
@@ -159,7 +159,7 @@ final class SettingsPanel {
         return view;
     }
     private void inset(View child){
-        child.setPadding(a.dp(16),a.dp(12),a.dp(16),a.dp(12));
+        child.setPadding(a.dp(16),a.dp(14),a.dp(16),a.dp(14));
     }
     private LinearLayout row(String label,View caption,Runnable action){
         LinearLayout row=a.box(false);
@@ -174,7 +174,9 @@ final class SettingsPanel {
         return row;
     }
     private LinearLayout description(String label,Supplier<String> detail,Runnable action){
-        LinearLayout caption=a.box(true);
+        return description(label,detail,action,a.box(true));
+    }
+    private LinearLayout description(String label,Supplier<String> detail,Runnable action,LinearLayout caption){
         caption.addView(label(label),a.F,a.W);
         LinearLayout row=row(label,caption,action);
         if(detail!=null){
@@ -216,15 +218,22 @@ final class SettingsPanel {
     }
 
     View action(String label,String icon,Supplier<String> detail,String button,Runnable clicked){
-        LinearLayout row=description(label,detail,clicked);
+        LinearLayout caption=a.box(true);
+        LinearLayout row=description(label,detail,clicked,caption);
         leading(row,icon);
         TextView value=a.text(button,14,a.MINT,false);
         value.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-        value.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
-        value.setMaxWidth(Math.round((width-a.dp(64))*.42f));
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.W,a.W);
-        lp.setMarginStart(a.dp(12));
-        row.addView(value,lp);
+        // Keep the entire row as a single action. A trailing label should
+        // never squeeze a device name or description into a narrow column.
+        if(width<a.dp(310)*a.fontScale*a.getResources().getConfiguration().fontScale){
+            value.setPadding(0,a.dp(6),0,0);
+            caption.addView(value,a.F,a.W);
+        }else{
+            value.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+            value.setMaxWidth(Math.round((width-a.dp(64))*.42f));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.W,a.W);
+            lp.setMarginStart(a.dp(12));row.addView(value,lp);
+        }
         bindings.add(()->{
             String text=detail==null?"":detail.get();
             row.setContentDescription(label+", "+(text.isEmpty()?"":text+", ")+button);
@@ -253,7 +262,7 @@ final class SettingsPanel {
             }
         });
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.W,a.W);
-        lp.setMarginStart(a.dp(8));row.addView(mark,lp);
+        lp.setMarginStart(a.dp(16));row.addView(mark,lp);
         bindings.add(()->{
             mark.setChecked(value.getAsBoolean());
             if(!a.motion())mark.jumpDrawablesToCurrentState();

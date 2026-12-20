@@ -61,9 +61,6 @@ pub fn colors<'a>(d: &Deck, cat: &'a Catalog) -> BTreeSet<&'a str> {
         .flat_map(|c| c.colors.iter().map(String::as_str))
         .collect()
 }
-pub fn off_color(d: &Deck, cat: &Catalog, c: &Card) -> bool {
-    outside(&colors(d, cat), cat, c)
-}
 pub fn outside(current: &BTreeSet<&str>, cat: &Catalog, c: &Card) -> bool {
     let remaining = cat.rules.max_colors.saturating_sub(current.len());
     if c.colors.len() <= remaining {
@@ -90,6 +87,14 @@ pub struct Analysis {
 }
 impl Analysis {
     pub fn new(cat: &Catalog, d: &Deck) -> Self {
+        Self::evaluate(cat, d, true)
+    }
+    /// Check the same rules and retain main-deck color counts for the editor
+    /// and library. Only the full analysis needs distributions and pilot links.
+    pub fn validation(cat: &Catalog, d: &Deck) -> Self {
+        Self::evaluate(cat, d, false)
+    }
+    fn evaluate(cat: &Catalog, d: &Deck, detailed: bool) -> Self {
         let mut s = Self::default();
         let r = &cat.rules;
         let n = d.count("MAIN");
@@ -140,14 +145,23 @@ impl Analysis {
                 s.errors
                     .push(format!("{} has {q} copies. Limit {limit}.", c.name))
             }
-            *s.types.entry(c.kind.clone()).or_default() += q;
+            if detailed {
+                *s.types.entry(c.kind.clone()).or_default() += q;
+            }
             if zone != "MAIN" {
                 continue;
             }
-            cards.push(c);
             for col in &c.colors {
-                *s.colors.entry(col.clone()).or_default() += q
+                if let Some(count) = s.colors.get_mut(col) {
+                    *count += q;
+                } else {
+                    s.colors.insert(col.clone(), q);
+                }
             }
+            if !detailed {
+                continue;
+            }
+            cards.push(c);
             if let Some(l) = c.level {
                 *s.levels.entry(l).or_default() += q
             }
@@ -270,6 +284,46 @@ pub fn changes(old: &Deck, now: &Deck) -> Vec<String> {
 #[cfg(test)]
 mod test {
     use super::*;
+    #[test]
+    fn validation_keeps_rule_order_and_colors_without_building_charts() {
+        let mut cat: Catalog =
+            serde_json::from_str(include_str!("../assets/sample-catalog.json")).unwrap();
+        cat.rules.main_deck_size = 3;
+        let mut d = Deck::default();
+        for i in [0, 1, 4] {
+            d.adjust(&cat.cards[i], "MAIN", 1, 4);
+        }
+        d.adjust(&cat.cards[7], "CONSIDERING", 2, 4);
+        let check = |cat: &Catalog, deck: &Deck| {
+            let full = Analysis::new(cat, deck);
+            let status = Analysis::validation(cat, deck);
+            assert_eq!(status.errors, full.errors);
+            assert_eq!(status.warnings, full.warnings);
+            assert_eq!(status.colors, full.colors);
+            assert!(!full.links.is_empty());
+            assert!(full.blocker > 0 && full.burst > 0);
+            assert!(status.links.is_empty() && status.types.is_empty());
+            assert!(status.levels.is_empty() && status.costs.is_empty());
+            assert_eq!((status.burst, status.blocker), (0, 0));
+            status
+        };
+        assert!(check(&cat, &d).legal());
+
+        cat.rules.max_colors = 1;
+        cat.rules.banned.push("SMP-002".into());
+        cat.rules.banned_combinations.push(Combo {
+            card_numbers: vec!["SMP-001".into(), "SMP-005".into()],
+            reason: "Test restriction".into(),
+        });
+        d.adjust(&cat.cards[7], "MAIN", 5, 5);
+        d.adjust(&cat.cards[18], "MAIN", 1, 4);
+        let mut missing = d.entries[0].clone();
+        missing.card_number = "UNKNOWN".into();
+        d.entries.push(missing);
+        let invalid = check(&cat, &d);
+        assert_eq!(invalid.errors.len(), 6);
+        assert_eq!(invalid.warnings.len(), 1);
+    }
     #[test]
     fn draft_and_side() {
         let mut cat: Catalog =

@@ -212,13 +212,22 @@ impl State {
             return;
         }
         let old = grid.replace_window(start..end);
-        let cards = if old.is_empty() {
+        // Keep the same Slint repeater and image resources when returning
+        // to a page with the same geometry. Clear unused slots at the end
+        // of a short final page so an earlier query cannot leak into it.
+        let cards = a.get_cards();
+        let cards = if cards.row_count() != capacity {
             let model = items(vec![Tile::default(); capacity]);
             a.set_cards(model.clone());
             model
         } else {
-            a.get_cards()
+            for i in end..start + capacity {
+                cards.set_row_data(i % capacity, Tile::default());
+            }
+            cards
         };
+        let editing = a.get_screen() == 2;
+        let colors = editing.then(|| rules::colors(self.deck(), &self.catalog));
         let mut cache = self.images.borrow_mut();
         for i in start..end {
             // Placeholders (including disabled or unavailable art) are valid
@@ -230,7 +239,7 @@ impl State {
             let c = &self.catalog.cards[grid.results[i]];
             let mut art = Image::default();
             if self.catalog.art
-                && let Some(key) = (if a.get_screen() == 2 {
+                && let Some(key) = (if editing {
                     self.art_key(c, self.deck())
                 } else {
                     c.art.as_ref()
@@ -242,13 +251,17 @@ impl State {
                     grid.missing.push((i, key.clone()));
                 }
             }
-            let mut tile = if a.get_screen() == 2 {
-                self.tile_with_art(c, None, art)
+            let mut tile = if let Some(colors) = &colors {
+                self.editor_tile(c, None, art, colors)
             } else {
                 c.browser_tile(art)
             };
             tile.row = (i / cols) as i32;
-            cards.set_row_data(slot, tile);
+            // A warm return often has identical tiles. Avoid invalidating
+            // Slint's cached images and text in unchanged slots.
+            if !old.is_empty() || cards.row_data(slot).as_ref() != Some(&tile) {
+                cards.set_row_data(slot, tile);
+            }
         }
         drop(cache);
         grid.request(self, a);
