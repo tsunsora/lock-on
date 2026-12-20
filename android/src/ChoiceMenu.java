@@ -53,7 +53,7 @@ final class ChoiceMenu {
             row.setOnClickListener(v->{dialog.dismiss();if(a.ready)invoke.accept(id);});
             a.interactive(row,5);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.F,a.W);
-            lp.topMargin=a.dp(i==0?4:3);
+            lp.topMargin=a.dp(8);
             rows.addView(row,lp);
         }
         scroll.addView(rows,a.F,a.W);
@@ -106,7 +106,7 @@ final class ChoiceMenu {
             row.setBackground(a.pill(a.BLUE,16));
             check.setImageDrawable(a.icon("check",a.MINT));
         }
-        a.interactive(row,16);list.addView(row,a.F,a.W);
+        a.interactive(row,16);EditorPages.add(list,row,8);
     }
     void show(){
         if(!anchor.isAttachedToWindow())return;

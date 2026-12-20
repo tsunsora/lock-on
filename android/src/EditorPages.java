@@ -68,6 +68,12 @@ final class EditorPages {
         if(row.getChildCount()>0)lp.setMarginStart(a.dp(gap));
         row.addView(child,lp);
     }
+    static void addSpaced(LinearLayout row,View control) {
+        MainActivity a=(MainActivity)row.getContext();
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(W,W);
+        lp.setMarginStart(a.dp(8));
+        row.addView(control,lp);
+    }
     static TextView title(MainActivity a,String text) {
         TextView t=a.heading(text,17);
         t.setMinHeight(a.dp(32));
@@ -85,13 +91,13 @@ final class EditorPages {
                 styleTabs(a,row,symbols,which);
                 select.accept(which);
             });
-            b.setSingleLine();
+            b.setMaxLines(2);
             b.setTextSize(14*a.fontScale);
             b.setMinHeight(a.dp(48));
             SelectionMark.tab(a,b);
             b.setPadding(p,0,p,0);
             b.setCompoundDrawablePadding(a.dp(6));
-            split(row,b,4);
+            split(row,b,8);
         }
         styleTabs(a,row,symbols,index);
         return row;
@@ -207,14 +213,24 @@ final class EditorPages {
             LinearLayout panel=tile(a),header=a.box(false),summary=column(a),bars=a.box(false);
             TextView label=a.text("",13,SUB,true),avg=a.heading("",24);
             add(summary,label,0);add(summary,avg,3);
-            header.addView(summary,a.flex());
+            boolean stack=a.getResources().getConfiguration().fontScale*a.fontScale>1.1f;
+            if(stack){
+                header.setOrientation(LinearLayout.VERTICAL);
+                add(header,summary,0);
+            }else header.addView(summary,a.flex());
             IntConsumer update=i->{
                 boolean byLevel=i==1;
                 label.setText(byLevel?"Average level":"Average cost");
                 drawCurve(bars,avg,byLevel?level:cost,byLevel);
             };
             if(cost.length()>0&&level.length()>0){
-                header.addView(tabs(a,new String[]{"Cost","Level"},null,0,update),a.dp(140),W);
+                View choices=tabs(a,new String[]{"Cost","Level"},null,0,update);
+                if(stack)add(header,choices,8);
+                else {
+                    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.dp(140),W);
+                    lp.setMarginStart(a.dp(8));
+                    header.addView(choices,lp);
+                }
             }
             bars.setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
             add(panel,header,0);add(panel,bars,14);
@@ -324,7 +340,7 @@ final class EditorPages {
         }else{
             LinearLayout record=tile(a),score=a.box(false);
             score.addView(a.heading(Math.round(wins*100f/games.length())+"% wins",21),a.flex());
-            score.addView(a.text(wins+"W   "+losses+"L   "+(games.length()-wins-losses)+"D",14,SUB,true));
+            addSpaced(score,a.text(wins+"W   "+losses+"L   "+(games.length()-wins-losses)+"D",14,SUB,true));
             add(record,score,0);
             LinearLayout strip=a.box(false);
             for(int i=Math.max(0,games.length()-10);i<games.length();i++){
@@ -351,7 +367,7 @@ final class EditorPages {
                         LinearLayout line=a.box(false);
                         int[] n=e.getValue();
                         line.addView(a.text(e.getKey(),14,INK,false),a.flex());
-                        line.addView(a.text(n[0]+"W   "+n[1]+"L   "+n[2]+"D",13,SUB,true));
+                        addSpaced(line,a.text(n[0]+"W   "+n[1]+"L   "+n[2]+"D",13,SUB,true));
                         add(names,line,8);
                     }
                     heading.setCompoundDrawablesRelative(null,null,a.inlineIcon(show?"chevu":"chevd",MINT),null);
@@ -379,7 +395,7 @@ final class EditorPages {
                 line.addView(details,a.flex());
                 TextView mark=a.text("",12,SUB,false);
                 mark.setCompoundDrawablesRelative(a.inlineIcon("edit",SUB),null,null,null);
-                line.addView(mark);
+                addSpaced(line,mark);
                 line.setOnClickListener(v->DeckTools.game(a,g));
                 return line;
             });
@@ -390,7 +406,10 @@ final class EditorPages {
         opponent.setThreshold(1);
         styleField(opponent,"Opponent");
         EditText note=new EditText(a);styleField(note,"Note");note.setVisibility(View.GONE);
-        boolean stack=a.getResources().getDisplayMetrics().widthPixels<a.dp(350)||(a.fontScale>1.1f);
+        // Budget for three 48 dp actions, their gaps and the opponent hint.
+        // Include Android's text scale as well as the in-app setting.
+        boolean stack=a.getResources().getDisplayMetrics().widthPixels<a.dp(350)
+            ||a.getResources().getConfiguration().fontScale*a.fontScale>1.1f;
         if(stack){
             add(form,opponent,0);row.addView(a.text("Went",14,SUB,true),a.flex());
         }else row.addView(opponent,a.flex());
@@ -402,7 +421,7 @@ final class EditorPages {
                 boolean selected=!v.isSelected();
                 turn(first,choice==first&&selected);turn(second,choice==second&&selected);
             });
-            row.addView(choice);
+            addSpaced(row,choice);
         }
         turn(first,true);turn(second,false);
         TextView edit=a.iconButton("note","Add note",v->{
@@ -416,8 +435,8 @@ final class EditorPages {
             v.setBackground(a.pill(show||note.length()>0?BLUE:Color.TRANSPARENT,10));
             if(show)note.requestFocus();
         });
-        row.addView(edit);
-        add(form,row,4);add(form,note,6);
+        addSpaced(row,edit);
+        add(form,row,8);add(form,note,8);
         for(String name:new String[]{"Win","Loss","Draw"}){
             TextView log=a.button(name,v->{
                 if(!a.ready)return;
@@ -433,19 +452,22 @@ final class EditorPages {
             log.setBackground(a.pill(BLUE,10));
             split(buttons,log,8);
         }
-        add(form,buttons,8);
+        add(form,buttons,12);
         // Keep results within thumb reach. A short viewport scrolls the form with
         // the log so it remains usable when the software keyboard is open.
         LinearLayout shell=column(a);
         shell.addView(scroll,new LinearLayout.LayoutParams(F,0,1));
         LinearLayout.LayoutParams footer=new LinearLayout.LayoutParams(F,W);
-        footer.setMargins(a.dp(16),0,a.dp(16),a.dp(10));
+        footer.setMargins(a.dp(16),a.dp(8),a.dp(16),a.dp(10));
         shell.addView(form,footer);
         // Reparent after layout. Adding the first form inside onLayout left it
         // unmeasured until the user resized the window.
-        shell.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->shell.post(()->{
+        Runnable placeForm=()->{
             if(!shell.isAttachedToWindow())return;
-            boolean pin=shell.getHeight()>=a.dp(stack?398:338);
+            // Keep the focused field in place if the form and a row of
+            // history fit above the keyboard, including the footer margins.
+            int room=shell.getHeight()-footer.topMargin-footer.bottomMargin;
+            boolean pin=room>=form.getHeight()+a.dp(72);
             ViewGroup target=pin?shell:body;
             if(form.getParent()==target)return;
             View focus=form.findFocus();
@@ -454,12 +476,30 @@ final class EditorPages {
             inline.bottomMargin=a.dp(12);
             target.addView(form,pin?1:0,pin?footer:inline);
             if(focus!=null)focus.requestFocus();
-        }));
+            // The log may already be scrolled when the keyboard moves the
+            // form to its top. Reveal the form after its new bounds settle.
+            if(!pin)form.post(()->{
+                if(form.getParent()!=body)return;
+                View field=form.findFocus();
+                if(field==null||form.getHeight()+body.getPaddingTop()<=scroll.getHeight())
+                    scroll.scrollTo(0,0);
+                else field.requestRectangleOnScreen(
+                    new android.graphics.Rect(0,0,field.getWidth(),field.getHeight()),true);
+            });
+        };
+        View.OnLayoutChangeListener resize=(v,l,t,r,b,ol,ot,or,ob)->{
+            if(b-t!=ob-ot){
+                shell.removeCallbacks(placeForm);
+                shell.post(placeForm);
+            }
+        };
+        form.addOnLayoutChangeListener(resize);
+        shell.addOnLayoutChangeListener(resize);
         return shell;
     }
     private void styleField(EditText field,String hint){
         field.setSingleLine();field.setHint(hint);field.setTextColor(INK);field.setHintTextColor(SUB);
-        field.setBackground(a.pill(BLUE,10));field.setMinHeight(a.dp(46));
+        field.setBackground(a.pill(BLUE,10));field.setMinHeight(a.dp(48));
         field.setTextSize(14*a.fontScale);field.setPadding(a.dp(10),0,a.dp(10),0);
     }
     private void turn(TextView field,boolean selected){
@@ -486,7 +526,7 @@ final class EditorPages {
                     if(a.ready)a.apply("keepVersion","",0,()->a.notice("Version kept"));
                 });
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(F,W);
-                lp.setMargins(a.dp(16),0,a.dp(16),a.dp(10));
+                lp.setMargins(a.dp(16),a.dp(12),a.dp(16),a.dp(24));
                 shell.addView(keep,lp);
             }
         },error->add(body,empty(a,"Versions unavailable",error),0));
@@ -536,6 +576,7 @@ final class EditorPages {
             String title=conflict?(deck.optBoolean("deleted")?"Deleted · ":"")+deck.optString("name"):"Version "+(rows.size()-i);
             TextView heading=a.text(title,15,INK,true);
             heading.setCompoundDrawablesRelative(null,null,a.inlineIcon("chev",SUB),null);
+            heading.setCompoundDrawablePadding(a.dp(8));
             add(cell,heading,0);
             add(cell,a.text(DeckTools.date(item.optLong("time"))+"   ·   "+count(deck,"MAIN")+" main   ·   "+count(deck,"CONSIDERING")+" side",13,SUB,false),6);
             a.interactive(cell,14);
@@ -571,7 +612,7 @@ final class EditorPages {
             int shown;
             public void run(){
                 int end=Math.min(count,shown+32);
-                while(shown<end)add(body,row.apply(shown++),7);
+                while(shown<end)add(body,row.apply(shown++),8);
                 if(shown==count)scroll.setOnScrollChangeListener(null);
             }
         }

@@ -80,7 +80,7 @@ final class SettingsPanel {
                     tab.setSelected(chosen);tab.setTextColor(ink);
                     tab.setCompoundDrawablesRelative(a.inlineIcon(ICONS[id],ink),null,null,null);
                 });
-                rail.addView(tab,a.F,a.W);
+                EditorPages.add(rail,tab,8);
             }
             ScrollView railScroll=new MobileScroll.Panel(a);
             railScroll.addView(rail,a.F,a.W);
@@ -121,10 +121,9 @@ final class SettingsPanel {
             block.addView(heading,a.F,a.W);
         }
         group=a.box(true);
-        // Thin gaps follow the page background. Visible rows determine corners,
-        // including when the Sync shortcut appears or disappears.
+        // Only separate visible rows, including when the Sync shortcut changes.
         GradientDrawable divider=a.pill(android.graphics.Color.TRANSPARENT,0);
-        divider.setSize(1,a.dp(3));
+        divider.setSize(1,a.dp(8));
         group.setDividerDrawable(divider);
         group.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
         clusters.add(group);
@@ -282,7 +281,8 @@ final class SettingsPanel {
             holder.addView(options,a.F,a.W);
         }else{
             holder.addView(title,a.flex());
-            holder.addView(options,a.dp(312),a.W);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.dp(312),a.W);
+            lp.setMarginStart(a.dp(8));holder.addView(options,lp);
         }
         add(holder);
     }
@@ -293,10 +293,11 @@ final class SettingsPanel {
         final TextView[] cells;
         final IntSupplier index;
         final boolean tabs;
+        final int gap;
         private int active=-1,columns,cellWidth,cellHeight,minWidth;
         Segments(MainActivity owner,String label,String[] labels,IntSupplier index,Consumer<Integer> pick,boolean tabs){
             super(owner);
-            a=owner;this.index=index;this.tabs=tabs;
+            a=owner;this.index=index;this.tabs=tabs;gap=a.dp(8);
             if(tabs){
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.F,a.W);
                 lp.setMargins(a.dp(16),0,a.dp(16),0);
@@ -337,23 +338,24 @@ final class SettingsPanel {
         @Override protected void onMeasure(int w,int h){
             int width=MeasureSpec.getSize(w);
             int room=Math.max(0,width-getPaddingLeft()-getPaddingRight());
-            int fit=room/Math.max(minWidth,a.dp(48));
+            int fit=(room+gap)/(Math.max(minWidth,a.dp(48))+gap);
             columns=fit>=cells.length?cells.length:cells.length==4&&fit>=2?2:1;
-            cellWidth=room/columns;
+            cellWidth=(room-gap*(columns-1))/columns;
             int exact=MeasureSpec.makeMeasureSpec(cellWidth,MeasureSpec.EXACTLY);
             cellHeight=0;
             for(TextView cell:cells){
                 cell.measure(exact,MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED));
                 cellHeight=Math.max(cellHeight,cell.getMeasuredHeight());
             }
-            int height=cellHeight*(cells.length/columns)+getPaddingTop()+getPaddingBottom();
+            int rows=cells.length/columns;
+            int height=cellHeight*rows+gap*(rows-1)+getPaddingTop()+getPaddingBottom();
             setMeasuredDimension(width,resolveSize(height,h));
         }
         @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
-            int left=(r-l-columns*cellWidth)/2;
+            int left=(r-l-columns*cellWidth-gap*(columns-1))/2;
             for(int i=0;i<cells.length;i++){
                 int col=getLayoutDirection()==LAYOUT_DIRECTION_RTL?columns-1-i%columns:i%columns;
-                int x=left+cellWidth*col, y=getPaddingTop()+cellHeight*(i/columns);
+                int x=left+(cellWidth+gap)*col, y=getPaddingTop()+(cellHeight+gap)*(i/columns);
                 cells[i].layout(x,y,x+cellWidth,y+cellHeight);
             }
         }
@@ -372,7 +374,7 @@ final class SettingsPanel {
             LinearLayout line=a.box(false);
             for(int i=start;i<start+cols;i++){
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,a.F,1);
-                lp.setMargins(a.dp(3),a.dp(3),a.dp(3),a.dp(3));
+                lp.setMargins(a.dp(4),a.dp(4),a.dp(4),a.dp(4));
                 if(i>=PhoneShell.PAGES.length){line.addView(new Space(a),lp);continue;}
                 String id=PhoneShell.PAGES[i],name=PhoneShell.NAMES[i];
                 TextView cell=a.button(name,v->{if(a.ready)toggle.accept(id);});

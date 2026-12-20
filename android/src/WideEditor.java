@@ -85,7 +85,7 @@ final class WideEditor {
         page=new FrameLayout(a);right.addView(page,new LinearLayout.LayoutParams(F,0,1));
         list=a.new CardGrid();
         deck=EditorPages.column(a);LinearLayout row=a.box(false);
-        row.setPadding(a.dp(10),a.dp(6),a.dp(8),a.dp(4));
+        row.setPadding(a.dp(8),a.dp(8),a.dp(8),a.dp(4));
         for(int i=0;i<2;i++){
             boolean choice=i==1;
             targets[i]=a.button("",v->{
@@ -94,17 +94,19 @@ final class WideEditor {
                 if(changed)showResults();
             });
             SelectionMark.tab(a,targets[i]);
-            row.addView(targets[i],new LinearLayout.LayoutParams(0,a.dp(48),1));
+            EditorPages.split(row,targets[i],8);
         }
         style=a.iconButton("list","Deck list view",v->{
             int first=Math.max(0,list.getFirstVisiblePosition());
             grid=!grid;columns();adapter.notifyDataSetChanged();list.setSelection(first);
             if(!shown.isEmpty())showResults();
         });
-        row.addView(style);deck.addView(row,F,W);
+        LinearLayout.LayoutParams viewSpace=new LinearLayout.LayoutParams(a.dp(48),a.dp(48));
+        viewSpace.setMarginStart(a.dp(8));
+        row.addView(style,viewSpace);deck.addView(row,F,W);
         list.setSelector(new ColorDrawable(Color.TRANSPARENT));
         list.setHorizontalSpacing(a.dp(8));list.setVerticalSpacing(a.dp(8));
-        list.setPadding(a.dp(10),a.dp(6),a.dp(10),a.dp(10));list.setAdapter(adapter);
+        list.setPadding(a.dp(8),a.dp(6),a.dp(8),a.dp(10));list.setAdapter(adapter);
         list.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(r-l!=or-ol)list.post(this::columns);});
         deck.addView(list,new LinearLayout.LayoutParams(F,0,1));
         empty=a.text("",16,SUB,false);empty.setGravity(Gravity.CENTER);
@@ -132,7 +134,7 @@ final class WideEditor {
         if(save)a.getPreferences(0).edit().putFloat("splitWidth",fraction).apply();
     }
     private void columns(){
-        int count=grid?Math.max(1,(list.getWidth()-a.dp(12))/a.dp(112)):1;
+        int count=grid?BrowserPage.editorColumns(a,list.getWidth(),list.getPaddingLeft()):1;
         if(list.getNumColumns()!=count)list.setNumColumns(count);
         if(gridIcon==null||gridIcon!=grid){
             gridIcon=grid;style.symbol(a.icon(grid?"list":"grid",INK));

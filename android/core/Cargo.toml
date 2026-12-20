@@ -1,6 +1,6 @@
 [package]
 name = "lockon_mobile"
-version = "26.12.60"
+version = "26.12.61"
 edition = "2024"
 publish = false
 

@@ -87,7 +87,7 @@ final class DeckTabs {
         strip.setHorizontalScrollBarEnabled(false);
         strip.addView(rail,a.W,a.W);
         LinearLayout.LayoutParams row=new LinearLayout.LayoutParams(a.F,a.W);
-        row.setMargins(a.dp(12),0,a.dp(12),a.dp(4));
+        row.setMargins(a.dp(12),a.dp(4),a.dp(12),a.dp(8));
         strip.setVisibility(View.GONE);root.addView(strip,row);
     }
     Position capture(){
@@ -199,7 +199,7 @@ final class DeckTabs {
             }
         });
         chip.setSingleLine();chip.setMaxWidth(a.dp(185));chip.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        chip.setTextSize(13*a.fontScale);chip.setMinHeight(a.dp(42));chip.setPadding(a.dp(14),0,a.dp(14),0);chip.setBackground(null);
+        chip.setTextSize(13*a.fontScale);chip.setMinHeight(a.dp(48));chip.setPadding(a.dp(14),0,a.dp(14),0);chip.setBackground(null);
         chip.setOnLongClickListener(v->{
             if(id.equals(key)||!a.ready)return false;
             Set<String> remaining=new LinkedHashSet<>(open.keySet());
@@ -219,11 +219,14 @@ final class DeckTabs {
             if(label==null){
                 label=chip(id);
                 open.put(id,label);
-                chips.addView(label);
+                chips.addView(label,new LinearLayout.LayoutParams(a.W,a.W));
             }
             for(int i=0;i<ids.length();i++)if(id.equals(ids.optString(i))){
                 label.setText(names.optString(i));break;
             }
+            // Recompute after closing a tab so the new first chip stays flush.
+            LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)label.getLayoutParams();
+            lp.setMarginStart(chips.indexOfChild(label)==0?0:a.dp(8));
             label.setSelected(id.equals(key));
             label.setTextColor(id.equals(key)?a.MINT:a.SUB);
         }
@@ -266,7 +269,7 @@ final class DeckTabs {
         String[] actions=a.inDeck?new String[]{"To deck","To side","Remove one"}:new String[]{"Add to deck","Add to side"};
         for(int i=0;i<actions.length;i++){
             final int index=i;
-            TextView target=a.button(actions[i],null);targets.addView(target,a.flex());
+            TextView target=a.button(actions[i],null);EditorPages.split(targets,target,8);
             target.setOnDragListener((v,e)->{
                 if(e.getLocalState()!=card)return false;
                 switch(e.getAction()){

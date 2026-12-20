@@ -77,11 +77,13 @@ final class BrowserPage {
         nameplate.addView(deckColors,a.W,a.W);
         identity.addView(nameplate,a.flex());
         identity.setOnClickListener(v->DeckTools.metadata(a));a.interactive(identity,12);
-        hero.addView(identity,a.flex());
+        LinearLayout.LayoutParams titleSpace=a.flex();
+        titleSpace.setMarginStart(dp(8));titleSpace.setMarginEnd(dp(8));
+        hero.addView(identity,titleSpace);
 
         // One touch target for rules. Keep the meter aligned with its count at every width.
         rules=a.box(true);rules.setMinimumHeight(dp(48));
-        rules.setPadding(dp(12),0,dp(12),0);
+        rules.setPadding(dp(4),0,dp(12),0);
         LinearLayout values=a.box(false);
         a.count=a.text("",13,a.MINT,true);a.count.setSingleLine();a.count.setFontFeatureSettings("tnum");
         a.count.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
@@ -95,7 +97,11 @@ final class BrowserPage {
         span.topMargin=dp(6);rules.addView(track,span);
         rules.setOnClickListener(v->a.check());a.interactive(rules,12);
         hero.addView(rules,a.W,a.W);
-        if(wideEditor)hero.addView(a.iconButton("more","Manage deck",v->DeckTools.menu(a)));
+        if(wideEditor){
+            LinearLayout.LayoutParams more=new LinearLayout.LayoutParams(dp(48),dp(48));
+            more.setMarginStart(dp(8));
+            hero.addView(a.iconButton("more","Manage deck",v->DeckTools.menu(a)),more);
+        }
         root.addView(hero,wide());
         a.openDecks=new DeckTabs(a,root);
         content=a.box(true);content.setGravity(Gravity.TOP);root.addView(content,stretch());
@@ -120,7 +126,8 @@ final class BrowserPage {
             });
             SelectionMark.segment(a,targets[i]);
             targets[i].setContentDescription((wideEditor?"Add to ":"")+(which?"Side deck":"Main deck"));
-            sideTarget.addView(targets[i],new LinearLayout.LayoutParams(0,dp(48),1));
+            targets[i].setPadding(dp(3),0,dp(3),0);
+            EditorPages.split(sideTarget,targets[i],8);
         }
         targetLabel=wideEditor?a.text("Add to",13,a.SUB,true):null;
         if(wideEditor){
@@ -141,14 +148,17 @@ final class BrowserPage {
         categoryMenu=chip("All types",v->chooseCategory());
         a.selectionSurface(categoryMenu,a.PANEL,14,true);
         categoryMenu.setCompoundDrawables(null,null,a.inlineIcon("chevd",a.SUB),null);
-        categoryMenu.setCompoundDrawablePadding(dp(4));actions.addView(categoryMenu);
+        categoryMenu.setCompoundDrawablePadding(dp(4));
+        categoryMenu.setPadding(dp(6),0,dp(2),0);actions.addView(categoryMenu);
         catalogSort=chip("",v->a.tools.chooseSort(v));catalogSort.setBackground(null);
         catalogSort.setCompoundDrawables(a.inlineIcon("sort",a.MINT),null,null,null);
-        catalogSort.setCompoundDrawablePadding(dp(6));catalogSort.setPadding(dp(12),0,dp(6),0);
+        catalogSort.setCompoundDrawablePadding(dp(6));catalogSort.setPadding(dp(8),0,dp(2),0);
         actions.addView(catalogSort);
         deckSort=a.iconButton("sort","Sort cards",v->a.tools.chooseSort(v));actions.addView(deckSort,dp(48),dp(48));
         View divider=new View(a);divider.setBackgroundColor((a.SUB&0xffffff)|0x40000000);
-        actions.addView(divider,dp(1),dp(20));
+        LinearLayout.LayoutParams separator=new LinearLayout.LayoutParams(dp(1),dp(20));
+        separator.setMargins(dp(4),0,dp(4),0);
+        actions.addView(divider,separator);
         view=a.iconButton("list","List view",v->toggleGrid());
         actions.addView(view,dp(48),dp(48));
         toolbar.addView(actions);gridPage.addView(toolbar,wide());
@@ -174,21 +184,39 @@ final class BrowserPage {
         typingCount=a.text("",13,a.SUB,false);typingCount.setVisibility(View.GONE);
         typingCount.setPadding(dp(4),0,dp(8),0);typingCount.setMaxLines(1);
         typingCount.setAutoSizeTextTypeUniformWithConfiguration(10,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-        typingCount.setMaxWidth(dp(110));
+        typingCount.setMaxWidth(dp(96));
         field.addView(typingCount);
-        field.addView(clear,dp(48),dp(48));searchRow.addView(field,a.flex());
+        LinearLayout.LayoutParams clearSpace=new LinearLayout.LayoutParams(dp(48),dp(48));
+        clearSpace.setMarginStart(dp(8));
+        field.addView(clear,clearSpace);searchRow.addView(field,a.flex());
+        Drawable searchIcon=a.search.getCompoundDrawablesRelative()[0];
         a.search.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence t,int s,int n,int b){}
             public void onTextChanged(CharSequence t,int s,int b,int n){}
             public void afterTextChanged(Editable t){
-                clear.setVisibility(t.length()>0?View.VISIBLE:View.GONE);
+                boolean hasQuery=t.length()>0;
+                if(hasQuery!=(clear.getVisibility()==View.VISIBLE)){
+                    // Reclaim the search glyph's space for the query when Clear appears.
+                    a.search.setCompoundDrawablesRelative(hasQuery?null:searchIcon,null,null,null);
+                    clear.setVisibility(hasQuery?View.VISIBLE:View.GONE);
+                }
                 a.search.removeCallbacks(a.filter);
                 if(a.ready)a.search.postDelayed(a.filter,t.length()==0?0:130);
             }
         });
         // Give the swatches the full row so all six targets fit at 320dp.
         quick=a.box(false);quick.setGravity(Gravity.CENTER);
-        LinearLayout palette=a.box(false);palette.setBackground(a.pill(a.PANEL,14));
+        LinearLayout palette=new LinearLayout(a){
+            @Override protected void onMeasure(int w,int h){
+                // Only spend width on gutters after reserving five full tap targets.
+                int n=getChildCount(),spare=MeasureSpec.getSize(w)-n*a.dp(48);
+                int gap=Math.min(a.dp(8),Math.max(0,spare/Math.max(1,n-1)));
+                for(int i=1;i<n;i++)
+                    ((LinearLayout.LayoutParams)getChildAt(i).getLayoutParams()).leftMargin=gap;
+                super.onMeasure(w,h);
+            }
+        };
+        palette.setBackground(a.pill(a.PANEL,14));
         quick.addView(palette,a.flex());
         for(int i=0;i<CardColor.NAMES.size();i++){
             String key=CardColor.NAMES.get(i);
@@ -241,7 +269,7 @@ final class BrowserPage {
         emptyBox.addView(emptyAction,ep);gridPage.addView(emptyBox,stretch());
         tools.setGravity(Gravity.TOP);tools.addView(quick,wide());tools.addView(searchRow,wide());
         if(landscape){
-            toolPane.addView(tools,wide());gridPage.addView(toolPane,0,new LinearLayout.LayoutParams(dp(298),a.F));
+            toolPane.addView(tools,wide());gridPage.addView(toolPane,0,new LinearLayout.LayoutParams(dp(320),a.F));
         }else gridPage.addView(tools,wide());
         a.dropZone=new FrameLayout(a);a.dropZone.setVisibility(View.GONE);root.addView(a.dropZone,a.F,a.W);
         resizeControls();
@@ -265,7 +293,7 @@ final class BrowserPage {
     }
     private void resizeControls(){
         sideTarget.getLayoutParams().width=dp(toolPane!=null?120:narrow?132:148);
-        categoryMenu.setMaxWidth(dp(narrow?100:112));
+        categoryMenu.setMaxWidth(dp(narrow?96:112));
         heading.setMaxWidth(dp(narrow?80:100));
         catalogSort.setMaxWidth(dp(narrow?96:112));
         // Keep a full type name at larger system font scales without
@@ -278,8 +306,8 @@ final class BrowserPage {
         tools.setOrientation(inlineTools?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
         // The list clips its last row at the bottom inset. Keep a real
         // gutter before the swatches and align the columns on wider screens.
-        quick.setPadding(dp(12),dp(inlineTools?4:0),dp(inlineTools?4:12),dp(4));
-        searchRow.setPadding(dp(inlineTools?4:12),dp(4),dp(12),dp(inlineTools?4:10));
+        quick.setPadding(dp(12),dp(8),dp(inlineTools?4:12),dp(4));
+        searchInsets();
         quick.getLayoutParams().width=inlineTools?dp(320):a.F;
         searchRow.setLayoutParams(inlineTools?a.flex():wide());
         a.title.setTextSize((narrow?17:19)*a.fontScale);
@@ -370,17 +398,19 @@ final class BrowserPage {
         int k=Arrays.asList(KINDS).indexOf(kind);
         return k<0?"Types":TYPES[k];
     }
+    static int editorColumns(MainActivity a,int paneWidth,int inset){
+        // Reserve both 48 dp step buttons and the count before fitting a column.
+        int gap=a.dp(8),minimum=2*a.dp(48)+a.dp(12);
+        if(a.getResources().getConfiguration().fontScale*a.fontScale>=1.3f)minimum=a.dp(126);
+        return Math.max(1,(paneWidth-2*inset+gap)/(minimum+gap));
+    }
     private void columns(){
-        int available=(width>0?width:a.getResources().getDisplayMetrics().widthPixels)-dp(16);
-        if(split!=null&&editor)available=split.leftWidth(available+dp(16))-dp(16);
-        if(toolPane!=null&&!deckPage())available-=toolPane.getLayoutParams().width;
-        int count=Math.max(1,available/dp(a.grid?(editor?104:99):340));
-        // Preserve the three-column phone layout. Leave extra room for copy
-        // controls when the player has explicitly requested larger text.
-        boolean large=editor&&a.getResources().getConfiguration().fontScale*a.fontScale>=1.3f;
-        if(a.grid&&large)count=Math.max(1,available/dp(126));
-        else if(a.grid&&available>=dp(320)-dp(16))count=Math.max(3,count);
-        int inset=dp(a.grid&&editor&&available<dp(320)?8:12);
+        int pane=width>0?width:a.getResources().getDisplayMetrics().widthPixels;
+        if(split!=null&&editor)pane=split.leftWidth(pane);
+        if(toolPane!=null&&!deckPage())pane-=toolPane.getLayoutParams().width;
+        int inset=dp(a.grid&&editor?8:12);
+        int count=a.grid&&editor?editorColumns(a,pane,inset)
+            :Math.max(1,(pane-dp(16))/dp(a.grid?99:340));
         if(a.list.getPaddingLeft()!=inset)a.list.setPadding(inset,dp(6),inset,dp(12));
         if(a.list.getNumColumns()!=count)a.list.setNumColumns(count);
         if(gridIcon!=null&&gridIcon==a.grid)return;
@@ -398,10 +428,14 @@ final class BrowserPage {
     void bind(DeckTabs.Position p){
         side=p.side;category=p.category;a.grid=p.grid;columns();
     }
+    private void searchInsets(){
+        searchRow.setPadding(dp(inlineTools?4:12),dp(inlineTools||typing?8:4),dp(12),
+            dp(typing?12:inlineTools?4:10));
+    }
     void keyboard(boolean open){
         boolean compact=open&&a.search.hasFocus()&&browsing()&&(!editor||split==null);
         if(typing==compact)return;
-        typing=compact;
+        typing=compact;searchInsets();
         hero.setVisibility(editor&&!typing?View.VISIBLE:View.GONE);
         a.openDecks.visible(editor&&!typing);
         toolbar.setVisibility(typing?View.GONE:View.VISIBLE);
@@ -412,7 +446,7 @@ final class BrowserPage {
     }
     void page(boolean isEditor,String target,boolean restoring){
         boolean entering=!editor||a.inDeck;
-        editor=isEditor;section=target;typing=false;
+        editor=isEditor;section=target;typing=false;searchInsets();
         hero.setVisibility(editor?View.VISIBLE:View.GONE);
         a.openDecks.visible(editor);
         boolean wide=editor&&a.phone.wide();
@@ -436,9 +470,9 @@ final class BrowserPage {
         }
         toolbar.setVisibility(View.VISIBLE);
         int inset=editor||toolPane!=null?12:16;
-        toolbar.setPadding(dp(inset),dp(editor?4:toolPane!=null?4:12),dp(inset),dp(6));
+        toolbar.setPadding(dp(inset),dp(editor?4:toolPane!=null?4:12),dp(inset),dp(8));
         heading.setVisibility(editor?View.GONE:View.VISIBLE);
-        int gutter=dp(editor||toolPane!=null?8:12);
+        int gutter=dp(editor||narrow?8:12);
         a.label.setPadding(gutter,0,gutter,0);
         a.label.setGravity(Gravity.CENTER_VERTICAL|(editor?Gravity.END:Gravity.START));
         sideTarget.setVisibility(editor?View.VISIBLE:View.GONE);

@@ -395,10 +395,17 @@ public final class MainActivity extends Activity {
                     for(int which:new int[]{AlertDialog.BUTTON_POSITIVE,AlertDialog.BUTTON_NEGATIVE,AlertDialog.BUTTON_NEUTRAL}){
                         Button b=dialog.getButton(which);
                         if(b!=null){
-                            if(b.getParent() instanceof LinearLayout)
-                                ((LinearLayout)b.getParent()).setPadding(dp(12),dp(4),dp(14),dp(12));
+                            // Move 4 dp of each side's padding outside the tap target.
+                            int inset=0;
+                            if(b.getParent() instanceof LinearLayout){
+                                inset=dp(4);
+                                ((LinearLayout)b.getParent()).setPadding(dp(8),dp(4),dp(10),dp(12));
+                                LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)b.getLayoutParams();
+                                lp.setMarginStart(inset);lp.setMarginEnd(inset);
+                                b.setLayoutParams(lp);
+                            }
                             b.setAllCaps(false);b.setMinHeight(dp(48));
-                            b.setTextSize(14*fontScale);b.setPadding(dp(16),0,dp(16),0);
+                            b.setTextSize(14*fontScale);b.setPadding(dp(16)-inset,0,dp(16)-inset,0);
                             b.setBackground(which==AlertDialog.BUTTON_POSITIVE?
                                 pill(positiveColor==DANGER?(DANGER&0xffffff)|0x22000000:BLUE,24):null);
                             interactive(b,24);
@@ -1158,7 +1165,7 @@ public final class MainActivity extends Activity {
             // Split the available width evenly on either side of the count.
             // List rows cap the stepper so the buttons stay near their value.
             step.addView(minus,new LinearLayout.LayoutParams(0,F,1));
-            qty.setMinWidth(dp(16));
+            qty.setMinWidth(dp(tile?12:16));
             qty.setMaxWidth(dp(32));
             step.addView(qty,W,F);
             step.addView(plus,new LinearLayout.LayoutParams(0,F,1));
@@ -1168,7 +1175,7 @@ public final class MainActivity extends Activity {
             add.setMinHeight(0);add.setMaxLines(1);
             for(View control:new View[]{step,add}){
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(tile?F:dp(126),dp(48));
-                lp.topMargin=dp(tile?6:10);
+                lp.topMargin=dp(tile?8:10);
                 info.addView(control,lp);
             }
         }
@@ -1236,6 +1243,11 @@ public final class MainActivity extends Activity {
             boolean buttons=phone.editor()&&editable&&card.optBoolean("playable");
             if(buttons){
                 controls();
+                // Keep the count from stealing space from either 48 dp button.
+                if(tile){
+                    int max=Math.max(dp(12),Math.min(dp(32),columnWidth-2*dp(48)));
+                    if(qty.getMaxWidth()!=max)qty.setMaxWidth(max);
+                }
                 quantity();
             }else if(step!=null){
                 step.setVisibility(GONE);add.setVisibility(GONE);

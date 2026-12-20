@@ -41,7 +41,7 @@ final class ExchangeTools {
     }
     static View page(MainActivity a,String section) {
         LinearLayout body=EditorPages.column(a);
-        body.setPadding(a.dp(16),a.dp(8),a.dp(16),a.dp(10));
+        body.setPadding(a.dp(16),a.dp(8),a.dp(16),a.dp(24));
         if("TEXT".equals(section))editor(a,body);
         else new Export(a,body);
         return body;
@@ -62,7 +62,7 @@ final class ExchangeTools {
         LinearLayout actions=a.box(false);
         TextView undo=a.button("Undo edits",null),apply=a.primary("Apply to deck",null);
         EditorPages.split(actions,undo,0);EditorPages.split(actions,apply,8);
-        EditorPages.add(body,actions,10);
+        EditorPages.add(body,actions,12);
         enable(undo,false);enable(apply,false);
         a.query("exchange","text",0,reply->{
             if(!body.isAttachedToWindow())return;
@@ -117,11 +117,11 @@ final class ExchangeTools {
                 if(tab!=i){tab=i;show();}
             }),0);
             pane.setBackground(a.pill(a.PANEL,12));pane.setClipToOutline(true);
-            EditorPages.add(body,tools,6);
+            EditorPages.add(body,tools,8);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,0,1);
-            lp.topMargin=a.dp(6);
+            lp.topMargin=a.dp(8);
             body.addView(pane,lp);
-            EditorPages.add(body,actions,10);
+            EditorPages.add(body,actions,12);
             body.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
                 public void onViewAttachedToWindow(View v){show();}
                 public void onViewDetachedFromWindow(View v){generation++;}
@@ -140,13 +140,15 @@ final class ExchangeTools {
             sort.setCompoundDrawablesRelative(null,null,a.inlineIcon("chevd",a.SUB),null);
             sort.setCompoundDrawablePadding(a.dp(4));
             sort.setTextSize(13*a.fontScale);sort.setBackground(null);
-            if(tab!=2)tools.addView(sort);
-            else tools.addView(a.text("Main and resources",13,a.SUB,true));
-            tools.addView(new Space(a),new LinearLayout.LayoutParams(0,1,1));
+            // Measure the icons first so long sort labels wrap instead of
+            // pushing the registration button out of the pane.
+            LinearLayout criterion=a.box(false);
+            criterion.addView(tab!=2?sort:a.text("Main and resources",13,a.SUB,true));
+            tools.addView(criterion,a.flex());
             if(tab==0){
-                tools.addView(a.iconButton(plain?"list":"text",plain?"Card list":"Plain text",v->{plain=!plain;show();}));
+                EditorPages.addSpaced(tools,a.iconButton(plain?"list":"text",plain?"Card list":"Plain text",v->{plain=!plain;show();}));
             }
-            tools.addView(a.iconButton("print","Registration sheet",v->
+            EditorPages.addSpaced(tools,a.iconButton("print","Registration sheet",v->
                 a.alert("Registration sheet").setItems(new String[]{"Print","Save as HTML"},(d,i)->sheet(a,order,i==0))
                     .setNegativeButton("Cancel",null).show()));
             boolean qr=tab==2;
@@ -394,9 +396,9 @@ final class ExchangeTools {
         LinearLayout controls=a.box(false);controls.setPadding(a.dp(16),0,a.dp(8),0);
         controls.addView(a.heading(qr?"QR code":"Deck image",18),a.flex());
         Zoom zoom=new Zoom(a,image,qr);
-        controls.addView(a.iconButton("minus","Zoom out",v->zoom.center(.67f)));
-        controls.addView(a.iconButton("plus","Zoom in",v->zoom.center(1.5f)));
-        controls.addView(a.iconButton("x","Close full size",v->dialog.dismiss()));
+        EditorPages.addSpaced(controls,a.iconButton("minus","Zoom out",v->zoom.center(.67f)));
+        EditorPages.addSpaced(controls,a.iconButton("plus","Zoom in",v->zoom.center(1.5f)));
+        EditorPages.addSpaced(controls,a.iconButton("x","Close full size",v->dialog.dismiss()));
         root.addView(controls,-1,-2);root.addView(zoom,new LinearLayout.LayoutParams(-1,0,1));
         root.setOnApplyWindowInsetsListener((v,insets)->{
             v.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),

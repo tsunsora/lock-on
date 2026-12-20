@@ -56,7 +56,7 @@ final class DeckLibrary {
         boolean shortWindow=a.getResources().getConfiguration().screenHeightDp<480;
         root.setPadding(0,dp(shortWindow?4:12),0,0);
         LinearLayout header=a.box(false);
-        header.setPadding(dp(16),0,dp(16),dp(shortWindow?6:12));
+        header.setPadding(dp(16),0,dp(16),dp(shortWindow?8:12));
         heading=a.heading("My decks",26);
         heading.setSingleLine();heading.setEllipsize(TextUtils.TruncateAt.END);
         heading.setCompoundDrawablePadding(dp(6));
@@ -91,14 +91,16 @@ final class DeckLibrary {
         bar.addView(search,new LinearLayout.LayoutParams(0,F,1));
         clear=a.iconButton("x","Clear search",v->search.setText(""));
         clear.setVisibility(GONE);
-        bar.addView(clear,dp(48),F);
+        bar.addView(clear,margin(dp(48),F,8,0));
         filters.addView(bar,new LinearLayout.LayoutParams(0,dp(48),1));
         LinearLayout tools=a.box(false);tools.setBackground(a.pill(a.PANEL,14));
         sort=a.iconButton("sort","Sort by "+SORTS[order],v->sortMenu());
         updateSort();
         tools.addView(sort,dp(48),F);
         View divider=new View(a);divider.setBackgroundColor((a.SUB&0xffffff)|0x40000000);
-        tools.addView(divider,dp(1),dp(20));
+        LinearLayout.LayoutParams dividerBox=margin(dp(1),dp(20),4,0);
+        dividerBox.rightMargin=dp(4);
+        tools.addView(divider,dividerBox);
         switcher=a.iconButton("list","List view",v->layout(!gallery));
         tools.addView(switcher,dp(48),F);
         filters.addView(tools,margin(W,dp(48),8,0));
@@ -113,7 +115,7 @@ final class DeckLibrary {
             tab.setOnClickListener(v->{if(status!=index){status=index;filter(true);}});
             tab.setFocusable(true);SelectionMark.tab(a,tab);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);
-            if(i>0)lp.leftMargin=dp(4);
+            if(i>0)lp.setMarginStart(dp(8));
             tabs.addView(tab,lp);
         }
         root.addView(tabs,F,W);
@@ -353,7 +355,9 @@ final class DeckLibrary {
         popup.setOnItemClickListener((p,v,i,id)->{popup.dismiss();if(a.ready)choices.get(i).run.run();});
         openPopup=popup;popup.show();
         MobileScroll.style(a,popup.getListView());
-        popup.getListView().setDivider(null);popup.getListView().setPadding(dp(4),dp(4),dp(4),dp(4));
+        popup.getListView().setDivider(new ColorDrawable(Color.TRANSPARENT));
+        popup.getListView().setDividerHeight(dp(8));
+        popup.getListView().setPadding(dp(4),dp(4),dp(4),dp(4));
     }
     private void updateSort(){
         sort.symbol(a.icon("sort",order==0?a.INK:a.MINT));

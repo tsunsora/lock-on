@@ -50,7 +50,9 @@ final class WelcomeTour {
         boolean split=config.screenHeightDp<480&&config.screenWidthDp>=600;
         int panelWidth=Math.max(232,Math.min(split?672:560,config.screenWidthDp-32));
         // Edge-to-edge Android reports the full display, including the gesture bar.
-        height=Math.min(516,config.screenHeightDp-(split?72:48));
+        // Leave room for the theme controls when instructions wrap at large text sizes.
+        int extra=Math.round(Math.max(0,config.fontScale*a.fontScale-1)*300);
+        height=Math.min(524+Math.min(112,extra),config.screenHeightDp-(split?72:48));
         artWidth=split?288:panelWidth;
         width=split?panelWidth-artWidth:panelWidth;
         picture=split?Math.min(204,Math.max(144,height-60)):height<440?152:height<496?180:204;
@@ -114,17 +116,23 @@ final class WelcomeTour {
         body.setPadding(dp(20),0,dp(20),dp(10));body.setLineSpacing(0,1.12f);
 
         steps=a.box(false);steps.setGravity(Gravity.CENTER);
-        progress.addView(steps,Math.min(dp(288),dp(artWidth)),dp(48));
-        ((LinearLayout.LayoutParams)steps.getLayoutParams()).gravity=Gravity.CENTER_HORIZONTAL;
+        int gap=Math.min(dp(8),Math.max(0,(dp(artWidth)-TITLES.length*dp(48))/(TITLES.length-1)));
+        int strip=TITLES.length*dp(48)+(TITLES.length-1)*gap;
+        LinearLayout.LayoutParams row=new LinearLayout.LayoutParams(Math.min(strip,dp(artWidth)),dp(48));
+        row.gravity=Gravity.CENTER_HORIZONTAL;
+        if(!split)row.topMargin=dp(8);
+        progress.addView(steps,row);
         for(int i=0;i<TITLES.length;i++){
             int index=i;
             FrameLayout dot=new FrameLayout(a);
             dot.setContentDescription("Step "+(i+1)+" of "+TITLES.length+", "+TITLES[i]);
             dot.setOnClickListener(v->go(index));dot.setFocusable(true);a.interactive(dot,16);
             dot.addView(new View(a),new FrameLayout.LayoutParams(dp(8),dp(8),Gravity.CENTER));
-            steps.addView(dot,new LinearLayout.LayoutParams(0,F,1));
+            LinearLayout.LayoutParams slot=new LinearLayout.LayoutParams(0,F,1);
+            if(i>0)slot.setMarginStart(gap);
+            steps.addView(dot,slot);
         }
-        LinearLayout footer=a.box(false);footer.setPadding(dp(12),0,dp(12),dp(14));
+        LinearLayout footer=a.box(false);footer.setPadding(dp(12),dp(8),dp(12),dp(14));
         skip=a.button("Skip",v->dialog.dismiss());skip.setContentDescription("Skip tour");
         back=a.iconButton("back","Previous step",v->go(current-1));back.setBackground(null);
         next=a.primary("Next",v->{if(current==TITLES.length-1)finish();else go(current+1);});
@@ -132,7 +140,7 @@ final class WelcomeTour {
         footer.addView(skip,W,W);
         footer.addView(new Space(a),a.flex());
         footer.addView(back,dp(48),dp(48));
-        footer.addView(next,W,W);content.addView(footer,F,W);
+        EditorPages.addSpaced(footer,next);content.addView(footer,F,W);
         dialog.setContentView(panel);
         Window window=dialog.getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));window.setDimAmount(.58f);
@@ -341,9 +349,9 @@ final class WelcomeTour {
         for(int i=0;i<labels.length;i++){
             int index=i;
             TextView option=a.button(labels[i],v->{theme=index;preview();});
-            option.setPadding(dp(4),0,dp(4),0);option.setSingleLine();
+            option.setPadding(dp(4),0,dp(4),0);option.setSingleLine();option.setMinHeight(dp(48));
             option.setAutoSizeTextTypeUniformWithConfiguration(10,15,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-            options.addView(option,new LinearLayout.LayoutParams(0,dp(48),1));
+            EditorPages.split(options,option,8);
         }
         page.addView(options,dp(Math.min(338,width-32)),W);
         int w=Math.min(248,artWidth-48);

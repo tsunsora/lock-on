@@ -264,8 +264,7 @@ final class AppUpdates {
             box.addView(action,a.F,a.W);
             check=a.button("Check for updates",v->check());
             check.setBackground(a.pill(a.BLUE,16));
-            LinearLayout.LayoutParams gap=new LinearLayout.LayoutParams(a.F,a.W);
-            gap.setMargins(0,a.dp(6),0,a.dp(8));box.addView(check,gap);
+            EditorPages.add(box,check,8);
             daily=option(box,"Check daily",automatic());
             download=option(box,"Download on unmetered networks",prefs.getBoolean("download",false));
             daily.setOnCheckedChangeListener((v,on)->{
@@ -283,7 +282,7 @@ final class AppUpdates {
             toggle.setText(name);toggle.setTextColor(a.INK);toggle.setTextSize(15*a.fontScale);
             toggle.setButtonTintList(android.content.res.ColorStateList.valueOf(a.MINT));
             toggle.setChecked(checked);toggle.setMinHeight(a.dp(48));
-            group.addView(toggle,a.F,a.W);
+            EditorPages.add(group,toggle,8);
             return toggle;
         }
 

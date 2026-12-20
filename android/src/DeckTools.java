@@ -104,9 +104,11 @@ final class DeckTools {
         LinearLayout l=panel(a);Spinner result=a.picker("Result"),order=a.picker("Turn order");
         List<String> choices=Arrays.asList("WIN","LOSS","DRAW");
         result.setAdapter(new ArrayAdapter<>(a,android.R.layout.simple_spinner_dropdown_item,choices));
-        result.setSelection(Math.max(0,choices.indexOf(g.optString("result"))));l.addView(result,-1,a.dp(48));
+        result.setSelection(Math.max(0,choices.indexOf(g.optString("result"))));
+        EditorPages.add(l,result,0);
         order.setAdapter(new ArrayAdapter<>(a,android.R.layout.simple_spinner_dropdown_item,new String[]{"Turn order unknown","Played first","Played second"}));
-        order.setSelection(g.isNull("wentFirst")?0:g.optBoolean("wentFirst")?1:2);l.addView(order,-1,a.dp(48));
+        order.setSelection(g.isNull("wentFirst")?0:g.optBoolean("wentFirst")?1:2);
+        EditorPages.add(l,order,8);
         EditText opponent=field(a,l,"Opponent",g.optString("opponent"),false),notes=field(a,l,"Notes",g.optString("notes"),true);
         AlertDialog.Builder b=form(a,g.has("id")?"Edit game":"Log a game",l).setPositiveButton("Save",(d,i)->a.send("match",obj("id",g.optString("id"),
             "result",result.getSelectedItem(),"opponent",opponent.getText().toString(),"notes",notes.getText().toString(),
@@ -197,7 +199,7 @@ final class DeckTools {
                     target.setContentDescription("Artwork for "+(index==2?"both sections":name));
                     target.setPadding(a.dp(3),0,a.dp(3),0);target.setMaxLines(1);
                     target.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-                    targets.addView(target,new LinearLayout.LayoutParams(0,a.dp(44),1));
+                    EditorPages.split(targets,target,8);
                 }
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.F,a.W);lp.topMargin=a.dp(10);
                 body.addView(targets,lp);
@@ -226,7 +228,7 @@ final class DeckTools {
                     name.setGravity(Gravity.CENTER);name.setMinHeight(a.dp(38));item.addView(name,a.F,a.W);
                 }
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.dp(images?60:106),a.W);
-                if(i>0)lp.setMarginStart(a.dp(6));
+                if(i>0)lp.setMarginStart(a.dp(8));
                 lp.topMargin=a.dp(8);options.addView(item,lp);
             }
             show(preview,false);
@@ -388,7 +390,8 @@ final class DeckTools {
             }
             if(editable){
                 // Keep both quantities within thumb reach while the rules and artwork scroll.
-                boolean stack=width<a.dp(296);
+                // Each group needs two 48 dp controls and space for a two-digit count.
+                boolean stack=width-2*pad<a.dp(16+2*(96+(large?32:28)));
                 LinearLayout controls=a.box(stack);
                 if(!stack&&maxHeight>=a.dp(330)){
                     View divider=new View(a);divider.setBackgroundColor((a.SUB&0xffffff)|0x38000000);
@@ -410,7 +413,7 @@ final class DeckTools {
                     group.addView(section,a.F,a.W);
                     TextView minus=a.stepButton(false,v->{if(!a.ready)return;dialog.dismiss();a.send(op,id,-1);});
                     minus.setEnabled(count>0);minus.setAlpha(count>0?1f:.45f);
-                    minus.setContentDescription("Remove from "+name);steps.addView(minus,a.dp(44),a.dp(48));
+                    minus.setContentDescription("Remove from "+name);steps.addView(minus,a.dp(48),a.dp(48));
                     TextView amount=a.text(""+count,18,a.INK,true);amount.setGravity(Gravity.CENTER);
                     amount.setContentDescription(count+" in "+name);
                     steps.addView(amount,a.flex());
@@ -418,8 +421,8 @@ final class DeckTools {
                     boolean canAdd=count<card.optInt(side==1?"side_limit":"limit",Integer.MAX_VALUE);
                     plus.setEnabled(canAdd);plus.setAlpha(canAdd?1f:.45f);
                     plus.setContentDescription(canAdd?"Add to "+name:"Copy limit reached in "+name);
-                    steps.addView(plus,a.dp(44),a.dp(48));
-                    EditorPages.add(group,steps,6);
+                    steps.addView(plus,a.dp(48),a.dp(48));
+                    EditorPages.add(group,steps,8);
                     if(stack)EditorPages.add(controls,group,10);else EditorPages.split(controls,group,16);
                     if(count>0){
                         TextView move=a.button(side==0?"Move 1 to side deck":"Move 1 to deck",v->{

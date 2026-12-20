@@ -1,5 +1,12 @@
 # Changelog
 
+## 26.12.61 (2026-12-20)
+
+- **Android Matches.** The opponent, turn order and note controls have more room. Win, Loss and Draw stay within reach when you open the keyboard.
+- **Deck editing.** The editor adjusts the number of columns to keep quantity buttons easy to tap. At 320 dp, the editor shows two columns and the Cards gallery still shows three. Revealed shields in Test wrap into two rows on narrow screens.
+- **Navigation and settings.** Added space between actions in the library, editor, export tools and Settings. The Sync deck picker fits shorter lists and scrolls above the keyboard. The Welcome Tour gives theme choices more room at larger text sizes.
+- **Windows.** This matching build keeps the features and installer behavior from 26.12.60.
+
 ## 26.12.60 (2026-12-20)
 
 - **Windows setup.** New installations default to `%LOCALAPPDATA%\Programs\Lock On`. Updates and repairs keep your current folder. If you reinstall and your decks are still in `Lock On Native`, setup can suggest that folder so you can pick up where you left off.

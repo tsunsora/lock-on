@@ -383,18 +383,20 @@ final class SyncTools {
             if(rows==null||rows.length()==0){a.notice("Create a deck first.");return;}
             LinkedHashSet<String> draft=new LinkedHashSet<>(chosen);
             LinearLayout form=EditorPages.column(a),list=EditorPages.column(a);
-            form.setPadding(a.dp(18),0,a.dp(18),0);
-            EditText field=new EditText(a);field.setSingleLine();
+            form.setPadding(a.dp(18),0,a.dp(18),a.dp(8));
+            EditText field=new EditText(a);field.setSingleLine();field.setMinHeight(a.dp(48));
             a.searchHint(field,"Search decks and folders","Search decks");
             form.addView(field,-1,-2);
             LinearLayout controls=a.box(false);
             TextView count=a.text("",13,a.SUB,true);
             controls.addView(count,a.flex());
             TextView all=a.button("All",null),clear=a.button("Clear",null);
-            controls.addView(all);controls.addView(clear);
-            form.addView(controls,-1,-2);
+            EditorPages.addSpaced(controls,all);EditorPages.addSpaced(controls,clear);
+            EditorPages.add(form,controls,8);
             ScrollView choices=new MobileScroll.Panel(a);choices.addView(list,-1,-2);
-            form.addView(choices,new LinearLayout.LayoutParams(-1,0,1));
+            LinearLayout.LayoutParams results=new LinearLayout.LayoutParams(a.F,a.W,1);
+            results.topMargin=a.dp(8);
+            form.addView(choices,results);
             AlertDialog dialog=a.alert(peer==null?"Choose decks":"Send to "+peer.optString("name"))
                 .setView(form).setPositiveButton(peer==null?"Done":"Continue",null)
                 .setNegativeButton("Cancel",null).create();
@@ -418,7 +420,7 @@ final class SyncTools {
                     CheckBox folder=check(group.getKey().isEmpty()?"No folder":group.getKey(),true);
                     boolean checked=true;
                     for(JSONObject deck:decks)checked&=draft.contains(deck.optString("id"));
-                    folder.setChecked(checked);list.addView(folder,-1,-2);
+                    folder.setChecked(checked);EditorPages.add(list,folder,8);
                     List<CheckBox> boxes=new ArrayList<>();
                     for(JSONObject deck:decks){
                         String id=deck.optString("id");
@@ -431,7 +433,8 @@ final class SyncTools {
                             folder.setChecked(full);
                             selection.run();
                         });
-                        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMarginStart(a.dp(14));
+                        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
+                        lp.setMarginStart(a.dp(14));lp.topMargin=a.dp(8);
                         list.addView(tick,lp);
                     }
                     folder.setOnClickListener(v->{
@@ -458,7 +461,7 @@ final class SyncTools {
             });
             clear.setOnClickListener(v->{draft.clear();refresh.run();});
             dialog.show();
-            dialog.getWindow().setLayout(-1,(int)(a.getResources().getDisplayMetrics().heightPixels*.82f));
+            dialog.getWindow().setLayout(a.F,a.W);
             dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
                 chosen.clear();chosen.addAll(draft);
@@ -526,14 +529,18 @@ final class SyncTools {
     }
 
     private void manual(String value) {
-        LinearLayout form = a.box(true);
-        form.setPadding(a.dp(20),a.dp(8),a.dp(20),0);
+        ScrollView scroll=new MobileScroll.Panel(a);
+        LinearLayout form = EditorPages.column(a);
+        form.setPadding(a.dp(20),0,a.dp(20),a.dp(8));
+        scroll.addView(form,a.F,a.W);
+        EditorPages.add(form,a.text("Paste a pairing link or enter the address and code shown on your computer.",14,a.SUB,false),0);
         EditText addr = new EditText(a), code = new EditText(a);
-        addr.setHint("192.168.1.5:53340 or pairing link");
-        addr.setSingleLine(); addr.setText(value);
-        code.setHint("Pairing code for manual address"); code.setSingleLine();
-        form.addView(addr); form.addView(code);
-        a.alert("Connect to Windows").setView(form)
+        a.styleInput(addr,a.MINT);a.styleInput(code,a.MINT);
+        addr.setHint("Address or link");addr.setText(value);
+        addr.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_NEXT);
+        code.setHint("Pairing code");
+        EditorPages.add(form,addr,12);EditorPages.add(form,code,8);
+        a.alert("Connect to Windows").setView(scroll)
                 .setPositiveButton("Connect",(d,i)-> {
                     try {
                         String raw = addr.getText().toString().trim();

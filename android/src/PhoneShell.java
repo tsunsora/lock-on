@@ -77,7 +77,7 @@ final class PhoneShell {
             updateDock();
             boolean showDock=!rail&&!keyboard&&dock.getVisibility()==View.VISIBLE;
             int dockInset=showDock?bottom:0;
-            if(!rail)dock.setPadding(a.dp(4),a.dp(4),a.dp(4),a.dp(4)+dockInset);
+            if(!rail)dock.setPadding(a.dp(4),a.dp(8),a.dp(4),a.dp(4)+dockInset);
             v.setPadding(w.getSystemWindowInsetLeft(),w.getSystemWindowInsetTop(),
                 w.getSystemWindowInsetRight(),bottom-dockInset);
             return w.consumeSystemWindowInsets();
@@ -457,7 +457,13 @@ final class PhoneShell {
                     }else ((MainActivity.PressButton)item).symbol(a.icon(icons[i],a.SUB));
                     new SelectionMark(a,item,true,labels);
                     item.setTag(icons[i]);
-                    row.addView(item,rail?new LinearLayout.LayoutParams(a.F,0,1):new LinearLayout.LayoutParams(0,a.dp(labels?56:48),1));
+                    LinearLayout.LayoutParams slot=rail?new LinearLayout.LayoutParams(a.F,0,1)
+                        :new LinearLayout.LayoutParams(0,a.dp(labels?56:48),1);
+                    if(i>0){
+                        if(rail)slot.topMargin=a.dp(8);
+                        else slot.setMarginStart(a.dp(8));
+                    }
+                    row.addView(item,slot);
                 }
             }
             for(int i=0;i<ids.length;i++){
