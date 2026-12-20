@@ -784,7 +784,10 @@ public final class MainActivity extends Activity {
         execute("configure","",0,success,prefs,catalog);
     }
     void execute(String op,String arg,int n,Runnable success,JSONObject prefs,JSONObject file){
-        boolean init=op.equals("init"), step=op.equals("step"), searchOnly=op.equals("view");
+        // A catalog side edit may return only counts. Keep earlier queued
+        // search results and main-deck edits in order so it patches the right rows.
+        boolean step=op.equals("step") || (op.equals("side") && !inDeck);
+        boolean init=op.equals("init"), searchOnly=op.equals("view");
         boolean change=!init&&!step&&!searchOnly&&!op.equals("export");
         boolean switching=op.equals("switch");
         boolean focus=switching||op.equals("new")||op.equals("duplicate")||op.equals("importFile")
