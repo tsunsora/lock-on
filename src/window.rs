@@ -123,24 +123,29 @@ pub(super) fn bind(
                 WindowEvent::RedrawRequested if previous.is_none() => {
                     window.with_winit_window(|w| placement.first_frame(w));
                 }
-                WindowEvent::Resized(_) | WindowEvent::CloseRequested => {
+                WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::CloseRequested => {
                     window.with_winit_window(|w| placement.observe(w));
                 }
                 _ => (),
             }
         }
         // A deliberate action finishes the reveal without consuming the input.
-        if matches!(
-            event,
+        // The key used to start the app can still be down when it gets focus.
+        let deliberate = match event {
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,
                 ..
-            } | WindowEvent::MouseWheel { .. }
-                | WindowEvent::KeyboardInput {
-                    is_synthetic: false,
-                    ..
-                }
-        ) && let Some(a) = app_weak.upgrade()
+            }
+            | WindowEvent::MouseWheel { .. } => true,
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } => event.state == ElementState::Pressed && !event.repeat,
+            _ => false,
+        };
+        if deliberate
+            && let Some(a) = app_weak.upgrade()
             && a.get_show_launch()
         {
             a.set_show_launch(false);

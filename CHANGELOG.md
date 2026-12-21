@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.12.63 (2026-12-21)
+
+- **Window placement on Windows.** Lock On remembers where you closed it, including on a second monitor. If that display is disconnected, the window opens on an available screen. After updating, move the window to your preferred spot and close it once to save the position.
+- **Windows startup.** The launch screen stays visible for a moment before fading into your workspace. Releasing Enter after opening the app keeps the animation playing. A new keypress, click or scroll skips it. Reduced motion still opens your workspace immediately.
+- **Android.** This build keeps the same features and startup timing as 26.12.62.
+
 ## 26.12.62 (2026-12-20)
 
 - **Windows and Android.** Lock On now opens with the same centered mark and a soft glow that fades into the first screen over 320 ms. The navigation stays in place, and you can start using the app during the transition.

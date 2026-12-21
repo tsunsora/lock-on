@@ -497,13 +497,17 @@ pub(super) fn launch_review(app: &App, timer: &Timer, dir: PathBuf) {
                 if a.get_show_launch() {
                     if initial {
                         capture("start");
-                    } else if !middle && elapsed >= Duration::from_millis(112) {
+                    } else if !middle && elapsed >= Duration::from_millis(410) {
                         capture("reveal");
                         middle = true;
                     }
                     return;
                 }
                 assert!(middle, "Launch ended before a transition frame");
+                assert!(
+                    elapsed >= Duration::from_millis(620),
+                    "Desktop launch skipped the hold or cut the fade short"
+                );
                 capture("end");
             }
             slint::quit_event_loop().unwrap();

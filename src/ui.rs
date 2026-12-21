@@ -245,10 +245,18 @@ component Arrival inherits Rectangle {
 component Launch inherits Rectangle {
     in property <bool> painted;
     callback done();
-    property <duration> duration: 320ms;
-    property <float> progress: painted ? 1 : 0;
+    // Windows has no system splash. Let the first frame stay visible through
+    // the native window entrance before starting the same reveal as Android.
+    property <bool> revealing;
+    Timer {
+        interval: 260ms;
+        running: root.painted && !root.revealing;
+        triggered => { root.revealing = true; }
+    }
+    property <duration> duration: 420ms;
+    property <float> progress: revealing ? 1 : 0;
     animate progress { duration: root.duration; easing: cubic-bezier(0.4, 0, 0.2, 1); }
-    Timer { interval: root.duration; running: root.painted; triggered => { root.done(); } }
+    Timer { interval: root.duration; running: root.revealing; triggered => { root.done(); } }
     property <length> glow: 120px + 104px * progress;
     opacity: 1 - progress;
     background: @radial-gradient(circle root.glow, Palette.surface.mix(Palette.accent, 84%), Palette.surface);
