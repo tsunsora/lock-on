@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.12.65 (2026-12-21)
+
+- **Card details on Android.** Abilities now have the same headings, turn limits and costs as on Windows. On narrow screens the limit and cost move together below the heading. Traits, zones, link and set information follow the rules.
+- **Artwork and stats.** Preview alternate printings beside the card and see Cost, Level, AP and HP at a glance. The deck editor keeps separate artwork choices for Main and Side.
+- **Windows.** Both platforms now use the same code to format abilities and corrections. The Windows layout is unchanged.
+
 ## 26.12.64 (2026-12-21)
 
 - **Card details on Windows.** Each ability has its own heading. Turn limits and activation costs appear alongside the ability they apply to. The Cards browser and deck editor use the same layout for rules.

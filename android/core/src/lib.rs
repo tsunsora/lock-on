@@ -1,5 +1,7 @@
 // Android evaluates device colors in the view layer. The shared catalog has no desktop theme here.
 type CatalogColors = ();
+#[path = "../../../src/abilities.rs"]
+mod abilities;
 mod catalog_tools;
 mod editor;
 mod exchange;

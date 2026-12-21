@@ -15,132 +15,6 @@ const TYPE_LABELS: [&str; 10] = [
     "EX Resource",
 ];
 
-// Normalize only presentation. Imported text also feeds rules and search.
-fn readable_effect(raw: &str) -> String {
-    let mut text = String::with_capacity(raw.len());
-    let mut previous = None;
-    for ch in raw.chars() {
-        if matches!(previous, Some('】' | ']' | '>'))
-            && (ch.is_alphanumeric() || matches!(ch, '【' | '[' | '<' | '('))
-        {
-            text.push(' ');
-        }
-        text.push(ch);
-        previous = Some(ch);
-    }
-    text
-}
-
-fn abilities(raw: &str) -> Vec<Ability> {
-    if raw.trim() == "-" {
-        return Vec::new();
-    }
-    raw.lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(ability)
-        .collect()
-}
-
-// Only promote prefixes. Inline keywords and bracketed card names are part
-// of the sentence, and an incomplete prefix must remain readable as text.
-fn ability(mut body: &str) -> Ability {
-    let mut titles = Vec::new();
-    while let Some((tag, rest)) = body.strip_prefix('【').and_then(|s| s.split_once('】')) {
-        if tag.trim().is_empty() || tag.contains('【') {
-            break;
-        }
-        titles.push(tag.trim());
-        body = rest.trim_start();
-    }
-    let limit = if titles.len() > 1 && titles.last() == Some(&"Once per Turn") {
-        titles.pop().unwrap()
-    } else {
-        ""
-    };
-    if let Some((keyword, rest)) = body.strip_prefix('<').and_then(|s| s.split_once('>'))
-        && !keyword.trim().is_empty()
-        && !keyword.contains('<')
-    {
-        titles.push(keyword.trim());
-        body = rest.trim_start();
-        if let Some(reminder) = body.strip_prefix('(').and_then(|s| s.strip_suffix(')'))
-            && !reminder.contains(['(', ')'])
-        {
-            body = reminder;
-        }
-    }
-    // Keep combined costs such as "①, rest 1 Unit：" together in the body.
-    let mut cost = String::new();
-    if !titles.is_empty()
-        && let Some(n @ '①'..='⑳') = body.chars().next()
-        && let Some(rest) = body[n.len_utf8()..].trim_start().strip_prefix(['：', ':'])
-        && !rest.trim().is_empty()
-    {
-        cost = (n as u32 - '①' as u32 + 1).to_string();
-        body = rest.trim_start();
-    }
-    Ability {
-        title: titles.join(" · ").replace(['･', '・'], " · ").into(),
-        limit: limit.into(),
-        cost: cost.into(),
-        body: readable_effect(body).into(),
-    }
-}
-
-#[cfg(test)]
-mod display_tests {
-    #[test]
-    fn sumo_silver_type_separates_timing_limit_and_cost() {
-        let rows = super::abilities(
-            "<Blocker> (Rest this Unit to change the attack target to it.)\n\
-             【Activate･Action】【Once per Turn】①：Choose 1 of your damaged (Dianna Counter) Units. It recovers 1 HP.",
-        );
-        assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0].title, "Blocker");
-        assert_eq!(
-            rows[0].body,
-            "Rest this Unit to change the attack target to it."
-        );
-        assert_eq!(rows[1].title, "Activate · Action");
-        assert_eq!(rows[1].limit, "Once per Turn");
-        assert_eq!(rows[1].cost, "1");
-        assert_eq!(
-            rows[1].body,
-            "Choose 1 of your damaged (Dianna Counter) Units. It recovers 1 HP."
-        );
-    }
-
-    #[test]
-    fn clauses_inline_references_and_nonstandard_text_survive() {
-        let rows = super::abilities(
-            "【During Link】【Activate・Main】【Once per Turn】①, rest 1 Unit：Choose one.\r\n\r\n\
-             ■Deploy 1 [Gundam] Unit token. It gains <Blocker>.\n(Rest it.)\n【unfinished",
-        );
-        assert_eq!(rows.len(), 4);
-        assert_eq!(rows[0].title, "During Link · Activate · Main");
-        assert_eq!(rows[0].limit, "Once per Turn");
-        assert!(rows[0].cost.is_empty());
-        assert_eq!(rows[0].body, "①, rest 1 Unit：Choose one.");
-        assert_eq!(
-            rows[1].body,
-            "■Deploy 1 [Gundam] Unit token. It gains <Blocker>."
-        );
-        assert_eq!(rows[2].body, "(Rest it.)");
-        assert_eq!(rows[3].body, "【unfinished");
-        assert!(super::abilities(" - ").is_empty());
-    }
-
-    #[test]
-    fn adjacent_effect_keywords_keep_punctuation_and_line_breaks() {
-        let raw = "【Deploy】【Once per Turn】Choose [Clan].\n<Blocker>(Rest.) 【End】, then draw.";
-        assert_eq!(
-            super::readable_effect(raw),
-            "【Deploy】 【Once per Turn】 Choose [Clan].\n<Blocker> (Rest.) 【End】, then draw."
-        );
-    }
-}
-
 impl Card {
     pub(super) fn browser_tile(&self, art: Image) -> Tile {
         let number = |n: Option<i32>| n.map(|v| v.to_string().into()).unwrap_or_default();
@@ -229,16 +103,18 @@ impl State {
         );
         a.set_print_index(index as i32);
         a.set_print_count(c.variants.len() as i32);
-        a.set_card_abilities(items(abilities(c.display())));
-        a.set_card_errata(if c.corrected_text.is_some() {
-            format!(
-                "Shows corrected text. Printed: {}",
-                readable_effect(&c.text)
-            )
-            .into()
-        } else {
-            Default::default()
-        });
+        a.set_card_abilities(items(
+            abilities::parse(c.display())
+                .into_iter()
+                .map(|row| Ability {
+                    title: row.title.into(),
+                    limit: row.limit.into(),
+                    cost: row.cost.into(),
+                    body: row.body.into(),
+                })
+                .collect(),
+        ));
+        a.set_card_errata(abilities::errata(c).into());
         a.set_card_numbers(items(
             [
                 ("Cost", c.cost),

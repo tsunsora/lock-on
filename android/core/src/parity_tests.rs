@@ -232,12 +232,35 @@ fn prepare_skips_tiles_until_profile_loaded_and_details_are_lazy() {
     assert_eq!(page["deck"]["name"], "Saved");
     let tile = &page["cards"][0];
     assert!(tile.get("text").is_none());
+    assert!(tile.get("abilities").is_none());
     let id = tile["id"].as_str().unwrap();
     let detail = request(&mut s, "cardInfo", id, 0);
     assert_eq!(
         detail["text"],
         s.catalog.as_ref().unwrap().card(id).unwrap().display()
     );
+}
+
+#[test]
+fn card_info_groups_corrected_abilities_and_keeps_printed_text() {
+    let mut s = start();
+    let card = &mut s.catalog.as_mut().unwrap().cards[0];
+    let id = card.card_number.clone();
+    card.text = "【Deploy】Draw 1 card.".into();
+    let corrected = "【Activate･Action】【Once per Turn】①：Draw 1 card.";
+    card.corrected_text = Some(corrected.into());
+    card.zones = vec!["Space".into(), "Earth".into()];
+    let info = request(&mut s, "cardInfo", &id, 0);
+    assert_eq!(info["text"], corrected);
+    assert_eq!(
+        info["abilities"],
+        json!([{"title":"Activate · Action","limit":"Once per Turn","cost":"1","body":"Draw 1 card."}])
+    );
+    assert_eq!(
+        info["errata"],
+        "Shows corrected text. Printed: 【Deploy】 Draw 1 card."
+    );
+    assert_eq!(info["zones"], json!(["Space", "Earth"]));
 }
 
 #[test]

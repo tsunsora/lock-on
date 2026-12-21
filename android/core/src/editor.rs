@@ -77,6 +77,7 @@ pub fn card_info(cat: &Catalog, d: &Deck, id: &str) -> Result<String> {
     Ok(
         json!({"number":id,"main":entry(false),"side":entry(true),"variants":c.variants,
         "labels":c.variants.iter().map(|(id,_)| cat.printing_labels.get(id)).collect::<Vec<_>>(),
+        "abilities":crate::abilities::parse(c.display()),"errata":crate::abilities::errata(c),"zones":c.zones,
         "text":c.display(),"kind":c.kind,"colors":c.colors,"ap":c.ap,"hp":c.hp,"level":c.level,"cost":c.cost,
         "traits":c.traits,"link":c.link,"set":c.set_code,"rarity":c.rarity,"playable":c.playable()})
         .to_string(),
