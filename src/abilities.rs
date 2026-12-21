@@ -6,6 +6,7 @@ pub struct Ability {
     pub title: String,
     pub limit: String,
     pub cost: String,
+    pub payment: String,
     pub body: String,
 }
 
@@ -27,13 +28,65 @@ fn readable_effect(raw: &str) -> String {
     for ch in raw.chars() {
         if matches!(previous, Some('】' | ']' | '>'))
             && (ch.is_alphanumeric() || matches!(ch, '【' | '[' | '<' | '('))
+            || ch == '<' && previous.is_some_and(char::is_alphanumeric)
         {
             text.push(' ');
         }
-        text.push(ch);
+        if let Some(amount) = resource_amount(ch) {
+            text.push_str(&amount.to_string());
+        } else {
+            text.push(ch);
+        }
         previous = Some(ch);
     }
     text
+}
+
+fn resource_amount(ch: char) -> Option<u32> {
+    match ch {
+        '①'..='⑳' => Some(ch as u32 - '①' as u32 + 1),
+        '⓪' => Some(0),
+        _ => None,
+    }
+}
+
+// A payment ends at the colon preceding the effect. A colon introducing a
+// list, or a reference to an amount paid elsewhere, is not an activation cost.
+fn activation_cost(body: &str, activated: bool) -> Option<(String, String, &str)> {
+    let (prefix, effect) = body.split_once(['：', ':'])?;
+    let effect = effect.trim_start();
+    if effect.is_empty() {
+        return None;
+    }
+    let prefix = prefix.trim();
+    let first = prefix.chars().next()?;
+    let (cost, action) = if let Some(amount) = resource_amount(first) {
+        let rest = prefix[first.len_utf8()..].trim_start();
+        if rest.is_empty() {
+            return Some((amount.to_string(), String::new(), effect));
+        }
+        (
+            amount.to_string(),
+            rest.strip_prefix([',', '，'])?.trim_start(),
+        )
+    } else {
+        (String::new(), prefix)
+    };
+    if action.is_empty()
+        || (cost.is_empty()
+            && (!activated
+                || !matches!(
+                    action.split_whitespace().next()?,
+                    "Rest" | "Exile" | "Discard" | "Destroy" | "Return"
+                )))
+    {
+        return None;
+    }
+    let mut payment = readable_effect(action);
+    if let Some(initial) = payment.get_mut(..1) {
+        initial.make_ascii_uppercase();
+    }
+    Some((cost, payment, effect))
 }
 
 pub fn parse(raw: &str) -> Vec<Ability> {
@@ -50,24 +103,38 @@ pub fn parse(raw: &str) -> Vec<Ability> {
 // Only promote prefixes. Inline keywords and bracketed card names are part
 // of the sentence, and an incomplete prefix must remain readable as text.
 fn ability(mut body: &str) -> Ability {
-    let mut titles = Vec::new();
-    while let Some((tag, rest)) = body.strip_prefix('【').and_then(|s| s.split_once('】')) {
+    let mut title = String::new();
+    let mut limit = "";
+    let mut activated = false;
+    loop {
+        let alternative = !title.is_empty() && body.starts_with("/【");
+        let prefix = if alternative { &body[1..] } else { body };
+        let Some((tag, rest)) = prefix.strip_prefix('【').and_then(|s| s.split_once('】')) else {
+            break;
+        };
         if tag.trim().is_empty() || tag.contains('【') {
             break;
         }
-        titles.push(tag.trim());
+        let tag = tag.trim();
+        activated |= tag.split(['･', '・', ' ']).next() == Some("Activate");
+        if !title.is_empty() && tag == "Once per Turn" && !alternative && limit.is_empty() {
+            limit = tag;
+        } else {
+            if !title.is_empty() {
+                title.push_str(if alternative { " / " } else { " · " });
+            }
+            title.push_str(tag);
+        }
         body = rest.trim_start();
     }
-    let limit = if titles.len() > 1 && titles.last() == Some(&"Once per Turn") {
-        titles.pop().unwrap()
-    } else {
-        ""
-    };
     if let Some((keyword, rest)) = body.strip_prefix('<').and_then(|s| s.split_once('>'))
         && !keyword.trim().is_empty()
         && !keyword.contains('<')
     {
-        titles.push(keyword.trim());
+        if !title.is_empty() {
+            title.push_str(" · ");
+        }
+        title.push_str(keyword.trim());
         body = rest.trim_start();
         if let Some(reminder) = body.strip_prefix('(').and_then(|s| s.strip_suffix(')'))
             && !reminder.contains(['(', ')'])
@@ -75,21 +142,23 @@ fn ability(mut body: &str) -> Ability {
             body = reminder;
         }
     }
-    // Keep combined costs such as "①, rest 1 Unit：" together in the body.
-    let mut cost = String::new();
-    if !titles.is_empty()
-        && let Some(n @ '①'..='⑳') = body.chars().next()
-        && let Some(rest) = body[n.len_utf8()..].trim_start().strip_prefix(['：', ':'])
-        && !rest.trim().is_empty()
-    {
-        cost = (n as u32 - '①' as u32 + 1).to_string();
-        body = rest.trim_start();
+    let (cost, payment, body) = if title.is_empty() {
+        None
+    } else {
+        activation_cost(body, activated)
     }
+    .unwrap_or_else(|| (String::new(), String::new(), body));
+    let body = if let Some(item) = body.strip_prefix('■') {
+        format!("• {}", readable_effect(item.trim_start()))
+    } else {
+        readable_effect(body)
+    };
     Ability {
-        title: titles.join(" · ").replace(['･', '・'], " · "),
+        title: title.replace(['･', '・'], " · "),
         limit: limit.into(),
         cost,
-        body: readable_effect(body),
+        payment,
+        body,
     }
 }
 
@@ -125,11 +194,12 @@ mod display_tests {
         assert_eq!(rows.len(), 4);
         assert_eq!(rows[0].title, "During Link · Activate · Main");
         assert_eq!(rows[0].limit, "Once per Turn");
-        assert!(rows[0].cost.is_empty());
-        assert_eq!(rows[0].body, "①, rest 1 Unit：Choose one.");
+        assert_eq!(rows[0].cost, "1");
+        assert_eq!(rows[0].payment, "Rest 1 Unit");
+        assert_eq!(rows[0].body, "Choose one.");
         assert_eq!(
             rows[1].body,
-            "■Deploy 1 [Gundam] Unit token. It gains <Blocker>."
+            "• Deploy 1 [Gundam] Unit token. It gains <Blocker>."
         );
         assert_eq!(rows[2].body, "(Rest it.)");
         assert_eq!(rows[3].body, "【unfinished");

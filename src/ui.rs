@@ -31,7 +31,7 @@ export struct Bar {label:string, count:int, fraction:float, offset:float, tint:c
 export struct HistoryRow {title:string,sub:string,local:bool}
 export struct Delta {title:string,sub:string,change:string,added:bool}
 export struct DeckGroup {label:string, count:int, start:int, size:int}
-export struct Ability { title: string, limit: string, cost: string, body: string }
+export struct Ability { title: string, limit: string, cost: string, payment: string, body: string }
 export struct OptionRow { label: string, action: string }
 export struct SendChoice { label: string, count: int, selected: bool }
 export struct ColorDot { letter: string, tint: color }
@@ -865,26 +865,43 @@ component FilterChoice inherits Action {
 component CardAbility inherits Rectangle {
     in property <Ability> ability;
     property <bool> titled: ability.title != "";
+    property <bool> stacked: qualifier.text != "" && timing.preferred-width + qualifier.preferred-width + 30px > root.width;
     height: description.y + description.height;
     badge := Rectangle {
         x: 0px; y: 0px; visible: root.titled;
         width: timing.width + 18px; height: max(24px, timing.preferred-height + 6px);
         border-radius: 6px; background: Palette.accent.with-alpha(Palette.light ? 0.10 : 0.13);
         timing := Text {
-            width: min(self.preferred-width, root.width - qualifier.width - 30px);
+            width: min(self.preferred-width, root.width - 18px);
             height: self.preferred-height; wrap: word-wrap;
             color: Palette.accent; font-size: 13px; font-weight: 600;
             text: root.ability.title;
         }
     }
     qualifier := Text {
-        x: parent.width - self.width; y: 0px; width: self.preferred-width; height: badge.height;
+        x: root.stacked ? 0px : parent.width - self.width;
+        y: root.stacked ? badge.height + 6px : 0px;
+        width: self.preferred-width; height: root.stacked ? self.preferred-height : badge.height;
         color: Palette.muted; font-size: 13px; font-weight: 500; vertical-alignment: center;
         text: root.ability.limit + (root.ability.cost == "" ? "" :
             (root.ability.limit == "" ? "" : "   ·   ") + "Cost " + root.ability.cost);
     }
+    payment := Rectangle {
+        x: 0px; y: root.titled ? qualifier.y + qualifier.height : 0px;
+        visible: root.ability.payment != "";
+        height: self.visible ? 7px + max(label.preferred-height, action.preferred-height) : 0px;
+        label := Text {
+            x: 0px; y: 7px; width: self.preferred-width; height: self.preferred-height;
+            text: root.ability.cost == "" ? "Cost" : "Additional cost";
+            color: Palette.muted; font-size: 13px; font-weight: 600;
+        }
+        action := Text {
+            x: label.width + 10px; y: 7px; width: parent.width - self.x; height: self.preferred-height;
+            text: root.ability.payment; wrap: word-wrap; color: Palette.ink; font-size: 14px;
+        }
+    }
     description := Text {
-        x: 0px; y: root.titled ? badge.height + (self.text == "" ? 0px : 6px) : 0px;
+        x: 0px; y: payment.y + payment.height + (root.titled && self.text != "" ? 6px : 0px);
         width: parent.width; height: self.text == "" ? 0px : self.preferred-height;
         wrap: word-wrap; text: root.ability.body; color: Palette.ink; font-size: 16px;
     }

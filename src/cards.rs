@@ -110,6 +110,7 @@ impl State {
                     title: row.title.into(),
                     limit: row.limit.into(),
                     cost: row.cost.into(),
+                    payment: row.payment.into(),
                     body: row.body.into(),
                 })
                 .collect(),

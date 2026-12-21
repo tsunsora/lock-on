@@ -247,20 +247,103 @@ fn card_info_groups_corrected_abilities_and_keeps_printed_text() {
     let card = &mut s.catalog.as_mut().unwrap().cards[0];
     let id = card.card_number.clone();
     card.text = "【Deploy】Draw 1 card.".into();
-    let corrected = "【Activate･Action】【Once per Turn】①：Draw 1 card.";
+    let corrected = "【Activate･Action】【Once per Turn】①, rest this Unit：Draw 1 card.";
     card.corrected_text = Some(corrected.into());
     card.zones = vec!["Space".into(), "Earth".into()];
     let info = request(&mut s, "cardInfo", &id, 0);
     assert_eq!(info["text"], corrected);
     assert_eq!(
         info["abilities"],
-        json!([{"title":"Activate · Action","limit":"Once per Turn","cost":"1","body":"Draw 1 card."}])
+        json!([{"title":"Activate · Action","limit":"Once per Turn","cost":"1","payment":"Rest this Unit","body":"Draw 1 card."}])
     );
     assert_eq!(
         info["errata"],
         "Shows corrected text. Printed: 【Deploy】 Draw 1 card."
     );
     assert_eq!(info["zones"], json!(["Space", "Earth"]));
+}
+
+#[test]
+fn card_details_distinguish_required_costs_from_optional_payments_and_choices() {
+    let rows = abilities::parse(
+        "【Activate･Main】Rest this Base：Draw 1.\n\
+         【Activate･Action】【Once per Turn】②, return this Unit to the deck: Draw 2.\n\
+         【Attack】You may pay ①. If you do, draw 1.\n\
+         【Main】/【Action】Choose one of the following effects：\n\
+         ■Choose 1 Unit with<Blocker>.",
+    );
+    assert_eq!(rows[0].payment, "Rest this Base");
+    assert!(rows[0].cost.is_empty());
+    assert_eq!(rows[0].body, "Draw 1.");
+    assert_eq!(rows[1].cost, "2");
+    assert_eq!(rows[1].payment, "Return this Unit to the deck");
+    assert_eq!(rows[1].body, "Draw 2.");
+    assert!(
+        rows[2..]
+            .iter()
+            .all(|row| row.cost.is_empty() && row.payment.is_empty())
+    );
+    assert_eq!(rows[2].body, "You may pay 1. If you do, draw 1.");
+    assert_eq!(rows[3].title, "Main / Action");
+    assert_eq!(rows[4].body, "• Choose 1 Unit with <Blocker>.");
+}
+
+#[test]
+#[ignore = "requires the 1,300-card release catalog in local/catalog.json"]
+fn all_card_details_preserve_rules_and_separate_activation_costs() {
+    // Check the public cardInfo payload against the catalog independently of
+    // the parser. Ignore layout punctuation, but preserve text and number order.
+    fn content(text: &str) -> String {
+        text.chars()
+            .filter(|c| c.is_alphanumeric())
+            .map(|c| match c {
+                '①' => '1',
+                '②' => '2',
+                '③' => '3',
+                '④' => '4',
+                _ => c.to_ascii_lowercase(),
+            })
+            .collect()
+    }
+    let data = std::fs::read_to_string("../../local/catalog.json").unwrap();
+    let mut s = Session::default();
+    let catalog = request(&mut s, "init", &data, 0);
+    let cards = catalog["cards"].as_array().unwrap();
+    assert_eq!(cards.len(), 1300);
+    let mut counts = [0; 4];
+    for card in cards {
+        let id = card["id"].as_str().unwrap();
+        let info = request(&mut s, "cardInfo", id, 0);
+        let rows = info["abilities"].as_array().unwrap();
+        let lines: Vec<_> = info["text"]
+            .as_str()
+            .unwrap()
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && *line != "-")
+            .collect();
+        assert_eq!(lines.len(), rows.len(), "{id}");
+        for (line, row) in lines.into_iter().zip(rows) {
+            let field = |name: &str| row[name].as_str().unwrap();
+            let shown = ["title", "limit", "cost", "payment", "body"]
+                .map(field)
+                .concat();
+            assert_eq!(content(line), content(&shown), "{id}");
+            let cost = !field("cost").is_empty();
+            let action = !field("payment").is_empty();
+            let split = line
+                .split_once(['：', ':'])
+                .filter(|(_, effect)| !effect.trim().is_empty());
+            assert_eq!(split.is_some(), cost || action, "{id}: {line}");
+            if let Some((prefix, effect)) = split {
+                assert_eq!(content(field("body")), content(effect), "{id}");
+                assert_eq!(cost, prefix.contains(['①', '②', '③', '④']), "{id}");
+            }
+            counts[usize::from(cost) + 2 * usize::from(action)] += 1;
+        }
+    }
+    // No activation cost, resource only, action only, both.
+    assert_eq!(counts, [1786, 17, 31, 5]);
 }
 
 #[test]

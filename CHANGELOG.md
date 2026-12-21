@@ -1,5 +1,10 @@
 # Changelog
 
+## 26.12.66 (2026-12-21)
+
+- **Card costs on Windows and Android.** Card details now separate required actions from the effect. For example, GFreD (GD06-051) shows Cost 2 beside Once per Turn and lists Rest this Unit as an additional cost. Optional payments stay in the sentence that explains when they apply.
+- **Easier reading.** Long costs wrap, alternative timings share a heading, and bullet points and inline keywords have clearer spacing. We checked all 1,300 cards in the included catalog.
+
 ## 26.12.65 (2026-12-21)
 
 - **Card details on Android.** Abilities now have the same headings, turn limits and costs as on Windows. On narrow screens the limit and cost move together below the heading. Traits, zones, link and set information follow the rules.

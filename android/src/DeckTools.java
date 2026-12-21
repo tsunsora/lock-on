@@ -2,7 +2,10 @@ package app.lockon.rustlab;
 
 import android.app.AlertDialog;
 import android.app.Dialog;
+import android.graphics.Typeface;
 import android.text.*;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.view.*;
 import android.widget.*;
 import java.text.DateFormat;
@@ -314,6 +317,19 @@ final class DeckTools {
                     }
                 }
                 EditorPages.add(body,line,16);
+            }
+            String payment=value(ability,"payment");
+            if(!payment.isEmpty()){
+                // Use one selectable line so longer costs can wrap across the full sheet.
+                String label=cost.isEmpty()?"Cost":"Additional cost";
+                SpannableString row=new SpannableString(label+"   "+payment);
+                row.setSpan(new ForegroundColorSpan(a.SUB),0,label.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                row.setSpan(new StyleSpan(Typeface.BOLD),0,label.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                TextView action=a.text("",14,a.INK,false);
+                action.setText(row);
+                action.setLineSpacing(a.dp(3),1);
+                action.setTextIsSelectable(true);
+                EditorPages.add(body,action,8);
             }
             if(!description.isEmpty()){
                 TextView text=a.text(description,16,a.INK,false);
