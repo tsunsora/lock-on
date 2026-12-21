@@ -31,6 +31,7 @@ export struct Bar {label:string, count:int, fraction:float, offset:float, tint:c
 export struct HistoryRow {title:string,sub:string,local:bool}
 export struct Delta {title:string,sub:string,change:string,added:bool}
 export struct DeckGroup {label:string, count:int, start:int, size:int}
+export struct Ability { title: string, limit: string, cost: string, body: string }
 export struct OptionRow { label: string, action: string }
 export struct SendChoice { label: string, count: int, selected: bool }
 export struct ColorDot { letter: string, tint: color }
@@ -859,28 +860,56 @@ component FilterChoice inherits Action {
     }
 }
 
-// Identical reading order in the browser and the deck inspector.
-component CardFacts inherits VerticalLayout {
-    in property <string> effect;
-    in property <string> errata;
-    in property <[OptionRow]> metadata;
-    spacing: 12px;
-    if root.effect != "": Rectangle {
-        height: rules.preferred-height + 24px;
-        background: Palette.accent.with-alpha(Palette.light ? 0.075 : 0.065);
-        border-radius: 10px;
-        rules := Text {
-            x: 14px; y: 12px; width: parent.width - 28px; height: self.preferred-height;
-            wrap: word-wrap; text: root.effect; color: Palette.ink; font-size: 16px;
+// Keep timing, restrictions and the text they govern together. Body-only
+// effects use the same text measure without reserving an empty heading.
+component CardAbility inherits Rectangle {
+    in property <Ability> ability;
+    property <bool> titled: ability.title != "";
+    height: description.y + description.height;
+    badge := Rectangle {
+        x: 0px; y: 0px; visible: root.titled;
+        width: timing.width + 18px; height: max(24px, timing.preferred-height + 6px);
+        border-radius: 6px; background: Palette.accent.with-alpha(Palette.light ? 0.10 : 0.13);
+        timing := Text {
+            width: min(self.preferred-width, root.width - qualifier.width - 30px);
+            height: self.preferred-height; wrap: word-wrap;
+            color: Palette.accent; font-size: 13px; font-weight: 600;
+            text: root.ability.title;
         }
     }
+    qualifier := Text {
+        x: parent.width - self.width; y: 0px; width: self.preferred-width; height: badge.height;
+        color: Palette.muted; font-size: 13px; font-weight: 500; vertical-alignment: center;
+        text: root.ability.limit + (root.ability.cost == "" ? "" :
+            (root.ability.limit == "" ? "" : "   ·   ") + "Cost " + root.ability.cost);
+    }
+    description := Text {
+        x: 0px; y: root.titled ? badge.height + (self.text == "" ? 0px : 6px) : 0px;
+        width: parent.width; height: self.text == "" ? 0px : self.preferred-height;
+        wrap: word-wrap; text: root.ability.body; color: Palette.ink; font-size: 16px;
+    }
+}
+
+// Identical reading order in the browser and the deck inspector.
+component CardFacts inherits VerticalLayout {
+    in property <[Ability]> abilities;
+    in property <string> errata;
+    in property <[OptionRow]> metadata;
+    spacing: 14px;
+    for rule in root.abilities: CardAbility { ability: rule; }
     if root.errata != "": Text {
         text: root.errata; color: Palette.muted; wrap: word-wrap; font-size: 13px;
     }
-    for line in root.metadata: Rectangle {
-        height: max(20px, description.preferred-height);
-        Label {x: 0px; width: 65px; text: line.label; color: Palette.muted; font-weight: 600; vertical-alignment: top;}
-        description := Text {x: 74px; width: parent.width - 74px; text: line.action; color: Palette.ink; font-size: 14px; wrap: word-wrap;}
+    if root.metadata.length > 0 && (root.abilities.length > 0 || root.errata != ""): Rectangle {
+        height: 1px; background: Palette.line;
+    }
+    if root.metadata.length > 0: VerticalLayout {
+        spacing: 6px;
+        for line in root.metadata: Rectangle {
+            height: max(20px, description.preferred-height);
+            Label {x: 0px; width: 65px; text: line.label; color: Palette.muted; font-size: 13px; font-weight: 600; height: 20px;}
+            description := Text {x: 74px; y: 0px; width: parent.width - 74px; text: line.action; color: Palette.ink; font-size: 14px; wrap: word-wrap;}
+        }
     }
 }
 
@@ -889,7 +918,7 @@ component BrowserDetails inherits Rectangle {
     in property <image> thumbnail;
     in property <[OptionRow]> numbers;
     in property <[OptionRow]> metadata;
-    in property <string> effect;
+    in property <[Ability]> abilities;
     in property <string> errata;
     in property <[Tile]> printings;
     in property <int> chosen;
@@ -940,7 +969,7 @@ component BrowserDetails inherits Rectangle {
                     }
                 }
             }
-            CardFacts { effect: root.effect; errata: root.errata; metadata: root.metadata; }
+            CardFacts { abilities: root.abilities; errata: root.errata; metadata: root.metadata; }
             if root.printings.length > 1: print-grid := Rectangle {
                 property <int> fit: max(1, floor((self.width + 8px) / 84px));
                 property <int> rows: ceil(root.printings.length / self.fit);
@@ -965,7 +994,7 @@ component BrowserDetails inherits Rectangle {
                     border-radius: 8px; border-width: 1px; border-color: i == root.chosen ? Palette.accent : Palette.line;
                     Art {item: printing; y: 8px; width: 56px; height: 78px; thumbnail: true;}
                     Label {x: 4px; width: parent.width - 8px; y: 89px; height: 30px;
-                        text: printing.caption; font-size: 11px; horizontal-alignment: center; wrap: word-wrap;}
+                        text: printing.tag; font-size: 11px; horizontal-alignment: center; wrap: word-wrap;}
                     hover := TouchArea {
                         mouse-cursor: pointer; clicked => { parent.choose(); }
                     }
@@ -1687,7 +1716,7 @@ export component App inherits Window {
     in property <[OptionRow]> card-metadata;
     in property <[OptionRow]> card-numbers;
     in property <[Tile]> card-prints;
-    in property <string> card-effect;
+    in property <[Ability]> card-abilities;
     in property <string> card-errata;
     in property <Tile> preview-item;
     in-out property <int> preview-slot: -1;
@@ -2885,7 +2914,7 @@ export component App inherits Window {
         opacity: 1 - self.reveal;
         x: parent.width - self.width - 12px + root.page-drift + Motion.snap(self.reveal * 12px); y: 64px; width: root.detail-width; height: root.height - 76px;
         card: root.detail; thumbnail: root.detail-thumbnail; metadata: root.card-metadata; numbers: root.card-numbers;
-        effect: root.card-effect; errata: root.card-errata;
+        abilities: root.card-abilities; errata: root.card-errata;
         printings: root.card-prints; chosen: root.print-index;
         close => {root.show-detail = false; root.move-grid(-1);}
         inspect => {root.card-menu = 5;}
@@ -4182,8 +4211,8 @@ export component App inherits Window {
             y:(parent.height - self.height)/2 + self.rise;
             cache-rendering-hint: root.card-menu == 5;
             property <bool> adding-folder;
-            width: root.dialog == 1 ? 520px : root.dialog == 32 ? 440px : root.dialog == 3 ? 775px : root.dialog >= 5 ? 660px : 420px;
-            height: root.dialog == 1 ? (self.adding-folder ? 334px : 282px) : root.dialog == 32 ? 210px : root.dialog == 11 ? 310px : root.dialog == 3 ? 547px : root.dialog >= 5 ? 560px : 205px;
+            width: root.dialog == 1 ? 520px : root.dialog == 32 ? 440px : root.dialog == 3 ? (root.card-prints.length > 1 ? 944px : 840px) : root.dialog >= 5 ? 660px : 420px;
+            height: root.dialog == 1 ? (self.adding-folder ? 334px : 282px) : root.dialog == 32 ? 210px : root.dialog == 11 ? 310px : root.dialog == 3 ? 575px : root.dialog >= 5 ? 560px : 205px;
             border-radius: 16px; background:Palette.panel; border-width:1px; border-color:Palette.line;
             TouchArea {}
             Heading {x:24px; y:18px; height:40px; width:parent.width - 145px; font-size:19px;
@@ -4216,61 +4245,71 @@ export component App inherits Window {
                 Action {in-modal:true; x:282px;y:parent.height - 62px;width:94px;label:"Cancel";fire=>{root.dialog=0;}}
                 Action {in-modal:true; x:386px;y:parent.height - 62px;width:110px;label:"Create";prominent:true;fire=>{root.edit-name(root.draft-name,true);}}
             }
-            if root.dialog == 3: Rectangle {x: 24px; y: 76px; width: parent.width - 48px; height: 446px;
-                Art {x: 0px; width: 319px; item: root.detail;
-                    TouchArea {mouse-cursor: pointer; clicked => {root.card-menu = 5;}}
-                }
-                Rectangle {
-                    x: 343px; y: 0px; width: 380px; height: 32px;
-                    Rectangle { x: 0px; width: 12px; height: 12px; border-radius: 6px; background: root.detail.tint; }
-                    Label { x: 20px; width: parent.width - code.width - 32px; font-size: 16px; font-weight: 600;
-                        text: root.detail.colors + (root.detail.colors == "" ? "" : " ") + root.detail.kind; }
-                    code := Label { x: parent.width - self.width; width: min(190px, self.preferred-width);
-                        text: root.detail.info; color: Palette.accent; font-weight: 600; }
-                }
-                for number[i] in root.card-numbers: Rectangle {
-                    width: Motion.snap(388px / max(1, root.card-numbers.length)) - 8px;
-                    x: 343px + i * (self.width + 8px); y: 42px; height: 54px;
-                    border-radius: 9px; background: Palette.surface;
-                    Label {y: 4px; height: 18px; text: number.label; font-size: 12px; color: Palette.muted; horizontal-alignment: center;}
-                    Heading {y: 21px; height: 26px; text: number.action; font-size: 19px; horizontal-alignment: center;}
-                }
-                ScrollView {
-                    x: 343px; width: 392px; y: root.card-numbers.length > 0 ? 110px : 42px;
-                    height: (root.card-prints.length > 1 ? 234px : 380px) - self.y;
-                    content-width: self.visible-width; content-height: facts.preferred-height;
-                    facts := CardFacts {
-                        x: 0px; y: 0px; width: parent.visible-width - Layout.scroll-gutter;
-                        height: self.preferred-height;
-                        metadata: root.card-metadata; effect: root.card-effect; errata: root.card-errata;
-                    }
-                }
-                if root.card-prints.length>1: printing-strip := ScrollView {
-                    x:343px;y:248px;width:380px;height:118px + Layout.scroll-gutter;content-width:root.card-prints.length*90px;content-height:118px;
+            if root.dialog == 3: Rectangle {
+                x: 24px; y: 76px; width: parent.width - 48px; height: 475px;
+                // The print selector shares the artwork column, never the rules viewport.
+                if root.card-prints.length > 1: printing-strip := ScrollView {
+                    x: 0px; width: 100px; content-width: self.visible-width;
+                    content-height: root.card-prints.length * 120px - 8px;
+                    init => { self.reveal-row(root.print-index * 120px, 112px); }
                     for print[i] in root.card-prints: Rectangle {
-                        x:i*90px;y:0px;width:84px;height:118px;border-radius:8px;
+                        x: 0px; y: i * 120px; width: 82px; height: 112px; border-radius: 10px;
                         background: root.print-index == i ? Palette.selected : print-touch.has-hover ? Palette.control : transparent;
                         animate background { duration: Motion.short; }
-                        accessible-role: button; accessible-label: print.caption;
+                        accessible-role: button; accessible-label: print.caption; accessible-checked: root.print-index == i;
                         accessible-action-default => {root.act("printing",i);}
                         print-key := ButtonKeys {
-                            in-modal:true; activate=>{root.act("printing",i);}
+                            in-modal: true; activate => {root.act("printing",i);}
                             changed has-focus => {
-                                if self.has-focus {
-                                    printing-strip.content-x = clamp(printing-strip.content-x, -parent.x,
-                                        min(0px, printing-strip.visible-width - parent.x - parent.width));
-                                }
+                                if self.has-focus { printing-strip.reveal-row(parent.y, parent.height); }
                             }
                         }
                         if print-key.has-focus: FocusLine {}
-                        border-color:root.print-index==i ? Palette.accent : Palette.line;border-width:root.print-index==i ? 2px : 1px;
-                        Art {y:5px;width:60px;height:84px;item:print;}
-                        Label {y:90px;height:22px;x:4px;width:76px;font-size:11px;horizontal-alignment:center;text:print.caption;}
-                        print-touch := TouchArea {mouse-cursor:pointer;clicked=>{root.act("printing",i);}}
+                        border-color: root.print-index == i ? Palette.accent : Palette.line;
+                        border-width: root.print-index == i ? 2px : 1px;
+                        Art {y: 6px; width: 58px; height: 81px; item: print;}
+                        Label {y: 87px; height: 21px; x: 4px; width: 74px; font-size: 11px; horizontal-alignment: center; text: print.tag;}
+                        print-touch := TouchArea {mouse-cursor: pointer; clicked => {root.act("printing",i);}}
                     }
                 }
-                Action {in-modal:true; x:343px;y:396px;width:182px;label:"Use as deck cover";fire=>{root.act("cover",0);}}
-                Action {in-modal:true; x:533px;y:396px;width:190px;label:root.detail.in-side ? "Move 1 to deck" : "Move 1 to side deck";available:root.detail.count > 0;fire=>{root.act("move",0);}}
+                inspector-face := Art {
+                    x: root.card-prints.length > 1 ? 104px : 0px; y: 0px; width: 340px; item: root.detail;
+                    TouchArea {mouse-cursor: pointer; clicked => {root.card-menu = 5;}}
+                }
+                Rectangle {
+                    x: inspector-face.x + inspector-face.width + 24px; y: 0px; width: parent.width - self.x;
+                    Rectangle {
+                        y: 0px; height: 32px;
+                        Rectangle { x: 0px; width: 12px; height: 12px; border-radius: 6px; background: root.detail.tint; border-color: Palette.line; border-width: 1px; }
+                        Label { x: 20px; width: parent.width - code.width - 32px; font-size: 16px; font-weight: 600;
+                            text: root.detail.colors + (root.detail.colors == "" ? "" : " ") + root.detail.kind; }
+                        code := Label { x: parent.width - self.width; width: min(190px, self.preferred-width);
+                            text: root.detail.info; color: Palette.accent; font-weight: 600; }
+                    }
+                    for number[i] in root.card-numbers: Rectangle {
+                        width: (parent.width + 8px) / max(1, root.card-numbers.length) - 8px;
+                        x: i * (self.width + 8px); y: 42px; height: 54px;
+                        border-radius: 9px; background: Palette.surface;
+                        Label {y: 4px; height: 18px; text: number.label; font-size: 12px; color: Palette.muted; horizontal-alignment: center;}
+                        Heading {y: 21px; height: 26px; text: number.action; font-size: 19px; horizontal-alignment: center;}
+                    }
+                    ScrollView {
+                        x: 0px; width: parent.width + 16px; y: root.card-numbers.length > 0 ? 114px : 46px;
+                        height: actions.y - self.y - 18px;
+                        content-width: self.visible-width; content-height: facts.preferred-height;
+                        facts := CardFacts {
+                            x: 0px; y: 0px; width: parent.visible-width - Layout.scroll-gutter;
+                            height: self.preferred-height;
+                            metadata: root.card-metadata; abilities: root.card-abilities; errata: root.card-errata;
+                        }
+                    }
+                    actions := Rectangle {
+                        y: parent.height - self.height; height: 38px;
+                        Action {x: 0px; width: (parent.width - 10px)/2; in-modal: true; label: "Use as deck cover"; fire => {root.act("cover",0);}}
+                        Action {x: parent.width - self.width; width: (parent.width - 10px)/2; in-modal: true; label: root.detail.in-side ? "Move 1 to deck" : "Move 1 to side deck";
+                            available: root.detail.count > 0; fire => {root.act("move",0);}}
+                    }
+                }
             }
             if root.dialog >= 5: Rectangle {x:24px;y:78px;width:parent.width - 48px;height:parent.height - self.y - 20px;
                 if root.dialog == 32: Rectangle {

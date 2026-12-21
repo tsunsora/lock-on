@@ -2322,6 +2322,9 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
     } else if review && flag("--motion-review") {
         sweep::motion_review(&a, &tick, base.to_owned());
     } else if review {
+        let review_card = args
+            .iter()
+            .find_map(|arg| arg.strip_prefix("--review-card=").map(str::to_owned));
         let mut step = if flag("--desktop-review") { 31 } else { 0 };
         let mut preview_ticks = 0;
         let mut original_print = None;
@@ -2525,11 +2528,22 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                     .width;
                 let view_x = width - 16. - (408.0_f32.min(width * 0.41) + 8.) - 76.;
                 match step {
-                    0 => click(152., 28.),
+                    0 => {
+                        click(152., 28.);
+                        if let Some(id) = &review_card {
+                            a.invoke_inspect(id.as_str().into());
+                            assert_eq!(a.get_detail().id, id.as_str());
+                        }
+                    }
                     1 => a.invoke_open_deck("prototype-0".into()),
                     2 => {
                         assert!(a.get_deck_grid(), "New profiles open decks in grid view");
-                        a.invoke_inspect(a.get_rows().row_data(0).unwrap().id);
+                        a.invoke_inspect(
+                            review_card
+                                .as_deref()
+                                .map(Into::into)
+                                .unwrap_or_else(|| a.get_rows().row_data(0).unwrap().id),
+                        );
                     }
                     3 => {
                         let cx = width / 2.;
@@ -2541,16 +2555,40 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                             / 2.;
                         if a.get_print_count() > 1 {
                             let current = a.get_print_index();
-                            let next = original_print.unwrap_or(if current == 0 { 1 } else { 0 });
-                            click(cx + 22. + next as f32 * 90., cy + 110.);
+                            // In targeted reviews also exercise a reprint, when available.
+                            let candidate = if review_card.is_some() && a.get_print_count() > 2 {
+                                2
+                            } else {
+                                1
+                            };
+                            let next =
+                                original_print.unwrap_or(if current == 0 { candidate } else { 0 });
+                            click(cx - 407., cy - 156. + next as f32 * 120.);
                             assert_eq!((a.get_dialog(), a.get_print_index()), (3, next));
                             if original_print.take().is_none() {
                                 original_print = Some(current);
+                                if review_card.is_some() {
+                                    a.window().dispatch_event(
+                                        slint::platform::WindowEvent::PointerScrolled {
+                                            position: slint::LogicalPosition::new(
+                                                cx + 160.,
+                                                cy + 20.,
+                                            ),
+                                            delta_x: 0.,
+                                            delta_y: -700.,
+                                        },
+                                    );
+                                }
                                 return;
                             }
                         }
-                        click(cx + 329., cy - 235.);
+                        let half = if a.get_print_count() > 1 { 472. } else { 420. };
+                        click(cx + half - 59., cy - 248.);
                         assert_eq!(a.get_dialog(), 0);
+                        if review_card.is_some() {
+                            slint::quit_event_loop().unwrap();
+                            return;
+                        }
                         a.set_query("Gundam".into());
                         a.invoke_refresh();
                     }

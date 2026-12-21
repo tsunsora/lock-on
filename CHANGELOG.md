@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.12.64 (2026-12-21)
+
+- **Card details on Windows.** Each ability has its own heading. Turn limits and activation costs appear alongside the ability they apply to. The Cards browser and deck editor use the same layout for rules.
+- **Alternate artwork.** The deck editor now puts printings beside the card, leaving more room for rules and traits. Select a reprint to see its full edition name. Switching artwork keeps the details open.
+- **Android.** This build matches the desktop release number. The Android interface is unchanged.
+
 ## 26.12.63 (2026-12-21)
 
 - **Window placement on Windows.** Lock On remembers where you closed it, including on a second monitor. If that display is disconnected, the window opens on an available screen. After updating, move the window to your preferred spot and close it once to save the position.

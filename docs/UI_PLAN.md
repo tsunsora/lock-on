@@ -28,6 +28,7 @@ To check window restoration, launch without arguments in one scratch profile. Re
 | --- | --- |
 | `--verify` | Text lists, editor, artwork after rapid navigation and printing changes, preferences, tabs, imports, backups, folder Undo, history, match records, export and sync selection. Look for `native-review/checks.txt` and a zero exit code. |
 | `--review` | Capture the 1320 × 828 desktop walkthrough. Includes a simulated app download, resting and hovered cards in the first row, deck grid hover and the purple filter. |
+| `--review --review-card=GD06-069` | With the full catalog, compare the Cards sidebar and deck inspector. Both abilities, the once-per-turn restriction and the cost should be readable. Check that switching printings keeps the dialog open. Repeat with GD06-018 for long rules, EB01-007 for no rules and ST01-001 for a long print list. |
 | `--review --wide` | Capture the same screens at 1909 × 1010. Inspect the library header, rounded corners and spacing in the gallery. |
 | `--review --small` | Capture the 990 × 680 compact layout in light mode. Set `SLINT_SCALE_FACTOR=1.5` to test 150% display scaling. |
 | `--review --settings-review` | Start with a clean scratch profile. Check pointer and keyboard choices, Escape, rename validation, light and dark themes, the custom color field, zoom, motion, deck defaults, update switches, backup files and reset cancellation. Look for `settings-checks.txt`. The review supplies file destinations in the scratch directory. Add `--check-release` to check GitHub for updates without installing anything. |
