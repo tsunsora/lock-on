@@ -27,7 +27,7 @@ The footer stays in place. Use **Back**, **Next**, the step markers or the left 
 
 Search by deck or card, browse folders and check which lists are legal. On Windows, the sidebar shows library and folder counts. Each gallery tile shows one cover with the deck colors beside the name. The menu holds actions for that deck.
 
-Open a deck to work on it. Switch tabs to return to a different deck without reopening it. Closing a tab leaves the saved deck in the library. On Android, long-press an inactive tab to close it.
+Windows keeps open decks in tabs. Closing a tab leaves the saved deck in the library. Android opens one deck at a time. Return to Decks to choose another.
 
 ### Deck editor (level 2)
 

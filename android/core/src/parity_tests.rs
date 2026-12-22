@@ -454,9 +454,11 @@ fn switch_builds_only_the_destination_view_without_mutating_history() {
     let page = request(&mut s, "switch", &view.to_string(), 0);
     assert_eq!(page["deck"]["name"], "First");
     assert_eq!(page["cards"].as_array().unwrap().len(), 2);
-    assert_eq!(page["cards"][0]["id"], "SMP-002");
-    assert_eq!(page["cards"][1]["qty"], 1);
-    assert_eq!(page["cards"][1]["side"], 1);
+    assert_eq!(page["cards"][0]["id"], "SMP-001");
+    assert_eq!(page["cards"][0]["qty"], 1);
+    assert_eq!(page["cards"][0]["side"], 1);
+    assert_eq!(page["cards"][1]["id"], "SMP-002");
+    assert_eq!(page["sideOrder"], json!([0, 1]));
     assert!(s.deck_only && s.pending_history.is_none());
     assert_eq!(s.take_history().unwrap(), previous);
 }

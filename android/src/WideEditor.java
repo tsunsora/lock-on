@@ -32,7 +32,7 @@ final class WideEditor {
     private Boolean gridIcon;
     boolean side;
     private int request;
-    private JSONArray cards=new JSONArray();
+    private JSONArray cards=new JSONArray(), sideCards=new JSONArray();
     private final BaseAdapter adapter=new BaseAdapter(){
         public int getCount(){return shown.size();}
         public int getViewTypeCount(){return 2;}
@@ -166,12 +166,19 @@ final class WideEditor {
     }
     void refreshDeck(){
         if(!section.equals("DECK"))return;
+        // The header already names the new deck. Keep the old rows out of
+        // sight and out of reach until their replacement arrives.
+        if(!a.editorState.key.equals(displayedDeck))deck.setVisibility(View.INVISIBLE);
         int serial=++request;
         a.query("deckPane","",0,reply->{
-            if(serial!=request||!reply.optString("id").equals(a.openDecks.key))return;
+            if(serial!=request||!reply.optString("id").equals(a.editorState.key))return;
             boolean swapped=!reply.optString("id").equals(displayedDeck);
             boolean wasEmpty=shown.isEmpty();
-            cards=reply.optJSONArray("cards");showCards();
+            cards=reply.optJSONArray("cards");
+            sideCards=BrowserPage.sideCards(reply);
+            showCards();
+            if(swapped)list.setSelection(0);
+            deck.setVisibility(View.VISIBLE);
             if(deck.isShown()&&!displayedDeck.isEmpty()&&(swapped||wasEmpty!=shown.isEmpty()))showResults();
             displayedDeck=reply.optString("id");
         });
@@ -185,8 +192,9 @@ final class WideEditor {
         for(int i=0;i<cards.length();i++){
             JSONObject c=cards.optJSONObject(i);
             count+=c.optInt("qty");other+=c.optInt("side");
-            if(c.optInt(side?"side":"qty")>0)shown.add(c);
+            if(!side&&c.optInt("qty")>0)shown.add(c);
         }
+        if(side)for(int i=0;i<sideCards.length();i++)shown.add(sideCards.optJSONObject(i));
         for(int i=0;i<2;i++){
             boolean selected=side==(i==1);
             targets[i].setText(i==1?"Side  "+other:"Main  "+count);

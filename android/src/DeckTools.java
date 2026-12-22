@@ -163,7 +163,7 @@ final class DeckTools {
         Printings(MainActivity owner,JSONObject row,JSONObject info,ImageView picture,String tint,
                   LinearLayout choices,LinearLayout body,boolean editable,boolean standalone,boolean fromSide){
             a=owner;card=row;id=row.optString("id");color=tint;art=picture;writable=editable;
-            deck=a.openDecks.key;
+            deck=a.editorState.key;
             variants=info.optJSONArray("variants");
             labels=info.optJSONArray("labels");
             boolean images=a.enabled("showArtwork",true);
@@ -244,7 +244,7 @@ final class DeckTools {
         String printing(int index){return index==0?"":variants.optJSONArray(index).optString(0);}
         void show(int index,boolean tapped){
             if(tapped&&writable){
-                if(!deck.equals(a.openDecks.key)||!a.editable||!a.ready&&!saving)return;
+                if(!deck.equals(a.editorState.key)||!a.editable||!a.ready&&!saving)return;
                 for(int i=0;i<2;i++)if(scope==2||scope==i){
                     selected[i]=index;
                     if(!present[i])a.choosePrinting(id,i==1,printing(index));
@@ -278,7 +278,7 @@ final class DeckTools {
             }
         }
         void flush(){
-            if(!a.ready||!deck.equals(a.openDecks.key)||!a.editable)return;
+            if(!a.ready||!deck.equals(a.editorState.key)||!a.editable)return;
             boolean main=present[0]&&selected[0]!=saved[0],side=present[1]&&selected[1]!=saved[1];
             if(!main&&!side)return;
             int part=main&&side&&selected[0]==selected[1]?2:main?0:1;
@@ -387,10 +387,10 @@ final class DeckTools {
     }
     static void detail(MainActivity a,JSONObject card,boolean fromSide){
         String id=card.optString("id");
-        String origin=a.currentPage(),deck=a.openDecks.key;
+        String origin=a.currentPage(),deck=a.editorState.key;
         boolean standalone=origin.equals("CARDS");
         a.query("cardInfo",id,0,c->{
-            if(!origin.equals(a.currentPage())||!deck.equals(a.openDecks.key))return;
+            if(!origin.equals(a.currentPage())||!deck.equals(a.editorState.key))return;
             String kind=c.optString("kind");
             Dialog dialog=new Dialog(a);
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);

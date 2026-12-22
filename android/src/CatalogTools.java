@@ -284,7 +284,7 @@ final class CatalogTools {
 
         panel.group(2,"Deck editor");
         if(!a.phone.wide())editorSettings(panel);
-        toggle(panel,"Open decks as card images","Use grid view for new deck tabs.","settings.deckAsCards",true,false);
+        toggle(panel,"Open decks as card images","Use grid view when opening a deck.","settings.deckAsCards",true,false);
         toggle(panel,"Deck colors only","Filter available cards when a deck reaches its color limit.","settings.autoDeckColors",true,false);
         panel.item("Ruleset","cards",this::ruleName,this::chooseRules);
 

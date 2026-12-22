@@ -35,12 +35,12 @@ public final class MainActivity extends Activity {
         MINT=0xffb1c7ed, GOLD=0xffffcf70, BLUE=0xff303c4d, DANGER=0xffffaca5;
     static final int F=-1, W=-2;
     CardGrid list;
-    DeckTabs openDecks;
+    EditorState editorState;
     PhoneShell phone;
     private boolean freshProfile;
     private WelcomeTour tour;
     private Bundle savedTour;
-    private DeckTabs.Position initialView;
+    private EditorState.Position initialView;
     private boolean initialDeck;
     FrameLayout dropZone;
     FilterButton filterButton;
@@ -290,7 +290,7 @@ public final class MainActivity extends Activity {
     final Runnable filter=this::refreshResults;
     void refreshResults(){
         search.removeCallbacks(filter);
-        DeckTabs.Position p=new DeckTabs.Position(openDecks.key,tools.currentFilters());
+        EditorState.Position p=new EditorState.Position(editorState.key,tools.currentFilters());
         p.query=search.getText().toString();
         int before=phone.browser.size();
         apply("view",p.view(),inDeck?1:0,()->phone.browser.resultsChanged(before));
@@ -456,7 +456,7 @@ public final class MainActivity extends Activity {
             savedTour=state.getBundle("tour");
         }
         phone=new PhoneShell(this,state);
-        openDecks.retain((DeckTabs.Saved)getLastNonConfigurationInstance());
+        editorState.retain((EditorState.Saved)getLastNonConfigurationInstance());
         setContentView(phone.root);
         if(state==null)launch=new LaunchScreen(this);
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,this::onBackPressed);
@@ -482,7 +482,7 @@ public final class MainActivity extends Activity {
     void showPage(String page){phone.show(page,true);}
     void openSection(String section){phone.showEditor(section,true);}
     void navigationChanged(){phone.navigationChanged();}
-    void browserDefaultsChanged(){openDecks.defaultsChanged();}
+    void browserDefaultsChanged(){editorState.defaultsChanged();}
     void filtersChanged(){if(phone!=null)phone.browser.filtersChanged();}
     void showTour(){
         if(isFinishing()||isDestroyed()||!ready||tour!=null)return;
@@ -508,7 +508,6 @@ public final class MainActivity extends Activity {
         if(!ready||!e.isCtrlPressed())return super.onKeyShortcut(key,e);
         switch(key){
             case KeyEvent.KEYCODE_F:phone.focusSearch();return true;
-            case KeyEvent.KEYCODE_TAB:openDecks.cycle(e.isShiftPressed()?-1:1);return true;
             case KeyEvent.KEYCODE_E:if(phone.editor())DeckTools.menu(this);return true;
             case KeyEvent.KEYCODE_L:showPage("DECKS");return true;
             default:return super.onKeyShortcut(key,e);
@@ -533,7 +532,7 @@ public final class MainActivity extends Activity {
     // Keep the page under Settings across palette, text size and orientation changes.
     // Queries and filters stay in memory instead of inflating Android’s saved-state bundle.
     @Override public Object onRetainNonConfigurationInstance(){
-        return openDecks.save();
+        return editorState.save();
     }
     protected void onSaveInstanceState(Bundle state){
         state.putString("selectedArchive",selectedArchive);
@@ -712,7 +711,7 @@ public final class MainActivity extends Activity {
         String selected=current?getPreferences(0).getString("resumeDeck",""):"";
         String launch=phone.launchPage();
         initialDeck=!launch.equals("CARDS")&&!(launch.equals("EDITOR")&&phone.startsInAdd());
-        initialView=openDecks.initial(selected,initialDeck,launch.equals("CARDS"));
+        initialView=editorState.initial(selected,initialDeck,launch.equals("CARDS"));
         JSONObject result=call("startView",initialView.view(),initialDeck?1:0);
         if(!current)save(result.getInt("active"));
         storageReady=true;
@@ -732,7 +731,7 @@ public final class MainActivity extends Activity {
             file.finishWrite(stream);
         }catch(Exception e){file.failWrite(stream);throw e;}
         // Full saves commit the selected index and history together, including
-        // after import, deletion or sync. An older tab hint must not override it.
+        // after import, deletion or sync. An older selection must not override it.
         if(getPreferences(0).contains("resumeDeck"))getPreferences(0).edit().remove("resumeDeck").apply();
     }
     void query(String op,String arg,int n,java.util.function.Consumer<JSONObject> callback){
@@ -748,15 +747,15 @@ public final class MainActivity extends Activity {
         });
     }
     private String printingKey(String number,boolean side){
-        return openDecks.key+":"+(side?"side:":"main:")+number;
+        return editorState.key+":"+(side?"side:":"main:")+number;
     }
     String preferredPrinting(String number,boolean side){
-        return openDecks.printings.getOrDefault(printingKey(number,side),"");
+        return editorState.printings.getOrDefault(printingKey(number,side),"");
     }
     void choosePrinting(String number,boolean side,String id){
         String key=printingKey(number,side);
-        if(id.isEmpty())openDecks.printings.remove(key);
-        else openDecks.printings.put(key,id);
+        if(id.isEmpty())editorState.printings.remove(key);
+        else editorState.printings.put(key,id);
     }
     void send(String op,String arg,int n){
         boolean side=op.equals("side");
@@ -766,7 +765,7 @@ public final class MainActivity extends Activity {
                 String key=printingKey(arg,side);
                 String value=DeckTools.obj("id",arg,"printing",printing).toString();
                 apply("addPrinting",value,side?1:0,()->{
-                    openDecks.printings.remove(key);
+                    editorState.printings.remove(key);
                     copyFeedback(arg,1);
                 });
                 return;
@@ -792,8 +791,8 @@ public final class MainActivity extends Activity {
         boolean switching=op.equals("switch");
         boolean focus=switching||op.equals("new")||op.equals("duplicate")||op.equals("importFile")
             ||op.equals("paste")||op.equals("receiveCopies")||op.equals("archive")||op.equals("undoDelete");
-        if(change){openDecks.remember();ready=false;search.removeCallbacks(filter);search.setEnabled(false);}
-        DeckTabs.Position target=switching?openDecks.destination(n):null;
+        if(change){editorState.remember();ready=false;search.removeCallbacks(filter);search.setEnabled(false);}
+        EditorState.Position target=switching?editorState.destination(n):null;
         final int selected=active;
         final int id=(searchOnly||change)?++generation:generation;
         calls.execute(()->{
@@ -856,9 +855,9 @@ public final class MainActivity extends Activity {
                     if(id==generation){
                         int previousTotal=snapshot==null?0:total;
                         boolean legal=snapshot!=null&&issues.length()==0;
-                        Runnable restore=switching?openDecks.bind(target,true):null;
+                        Runnable restore=switching?editorState.bind(target,true):null;
                         if(init){
-                            restore=openDecks.bind(initialView,initialDeck);
+                            restore=editorState.bind(initialView,initialDeck);
                             initialView=null;
                         }
                         render(page,searchOnly||focus);
@@ -868,12 +867,8 @@ public final class MainActivity extends Activity {
                             if(launch!=null)launch.ready(welcome);
                             else if(welcome)showTour();
                         }
-                        else if(switching&&success==null){
-                            boolean swapping=phone.editor()&&phone.section().equals("DECK");
-                            phone.showEditor("DECK",false);
-                            if(swapping&&!phone.wide())phone.browser.showResults();
-                        }
-                        else if(!switching&&focus){phone.showEditor("DECK",false);if(!phone.wide())openDecks.restore(true);}
+                        else if(switching&&success==null)phone.showEditor("DECK",false);
+                        else if(!switching&&focus){phone.showEditor("DECK",false);if(!phone.wide())editorState.restore(true);}
                         else if(change&&!switching)phone.changed(op);
                         if(restore!=null)restore.run();
                         if(step&&phone.editor()&&phone.wide())phone.browser.refreshSection();
@@ -906,7 +901,7 @@ public final class MainActivity extends Activity {
                         label.setText("Library unavailable");
                         show("Could not open or save library",ex.getMessage()+"\nReopen Lock On to recover the last saved library.");
                     }else{
-                        if(previous!=null){render(previous,true);openDecks.restore(inDeck);}
+                        if(previous!=null){render(previous,true);editorState.restore(inDeck);}
                         else if(change)filter.run();
                         notice(ex.getMessage());
                     }
@@ -952,7 +947,7 @@ public final class MainActivity extends Activity {
         boolean full=reply.has("cards");
         if(full){
             active=reply.optInt("active");
-            openDecks.update(reply);
+            editorState.update(reply);
             editable=reply.optBoolean("editable");cards=reply.optJSONArray("cards");
         }else for(int i=0;i<cards.length();i++){
             JSONObject c=cards.optJSONObject(i);
@@ -1120,7 +1115,7 @@ public final class MainActivity extends Activity {
             setOnClickListener(v->{if(ready)DeckTools.detail(MainActivity.this,card,side());});
             setOnLongClickListener(v->{
                 if(!phone.editor()||!editable||companion)return false;
-                openDecks.drag(v,card);return true;
+                editorState.drag(v,card);return true;
             });
         }
         private void details(){

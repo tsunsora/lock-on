@@ -28,7 +28,14 @@ final class BrowserPage {
     private final ScrollView toolPane;
     private boolean narrow,inlineTools;
     private final int[] totals=new int[KINDS.length];
-    private JSONArray visible=new JSONArray();
+    private JSONArray visible=new JSONArray(), sideCards=new JSONArray();
+
+    static JSONArray sideCards(JSONObject page){
+        JSONArray order=page.optJSONArray("sideOrder"), cards=page.optJSONArray("cards");
+        JSONArray result=new JSONArray();
+        if(order!=null)for(int i=0;i<order.length();i++)result.put(cards.optJSONObject(order.optInt(i)));
+        return result;
+    }
     private Boolean gridIcon;
     private int fillTint;
     private ValueAnimator tintChange;
@@ -103,7 +110,7 @@ final class BrowserPage {
             hero.addView(a.iconButton("more","Manage deck",v->DeckTools.menu(a)),more);
         }
         root.addView(hero,wide());
-        a.openDecks=new DeckTabs(a,root);
+        a.editorState=new EditorState(a);
         content=a.box(true);content.setGravity(Gravity.TOP);root.addView(content,stretch());
         gridPage=a.box(true);gridPage.setGravity(Gravity.TOP);
         toolbar=a.box(false);
@@ -119,7 +126,7 @@ final class BrowserPage {
             targets[i]=chip(which?"Side":"Main",v->{
                 if(side==which||!a.ready)return;
                 side=which;category="";
-                if(split==null)a.openDecks.selectSide(side);
+                if(split==null)a.editorState.selectSide(side);
                 filtersChanged();
                 if(deckPage()){update(true);showResults();}
                 else{resultCount();a.adapter.notifyDataSetChanged();}
@@ -425,7 +432,7 @@ final class BrowserPage {
         columns();a.adapter.notifyDataSetChanged();a.list.setSelection(Math.max(first,0));
         a.arrive(a.list);
     }
-    void bind(DeckTabs.Position p){
+    void bind(EditorState.Position p){
         side=p.side;category=p.category;a.grid=p.grid;columns();
     }
     private void searchInsets(){
@@ -437,7 +444,6 @@ final class BrowserPage {
         if(typing==compact)return;
         typing=compact;searchInsets();
         hero.setVisibility(editor&&!typing?View.VISIBLE:View.GONE);
-        a.openDecks.visible(editor&&!typing);
         toolbar.setVisibility(typing?View.GONE:View.VISIBLE);
         quick.setVisibility(typing||deckPage()?View.GONE:View.VISIBLE);
         types.setVisibility(typing?View.GONE:View.VISIBLE);
@@ -448,7 +454,6 @@ final class BrowserPage {
         boolean entering=!editor||a.inDeck;
         editor=isEditor;section=target;typing=false;searchInsets();
         hero.setVisibility(editor?View.VISIBLE:View.GONE);
-        a.openDecks.visible(editor);
         boolean wide=editor&&a.phone.wide();
         boolean deck=target.equals("DECK")&&!wide;
         if(gridPage.getParent()!=null&&gridPage.getParent()!=content&&!wide)
@@ -488,11 +493,12 @@ final class BrowserPage {
                 content.removeAllViews();content.addView(split.root,a.F,a.F);
                 entering=true;
             }
+            if(!split.deckId.equals(a.editorState.key))split.side=false;
             split.show(target);
             columns();filtersChanged();
-            if(entering||!split.deckId.equals(a.openDecks.key)){
-                split.deckId=a.openDecks.key;
-                a.openDecks.restore(false);
+            if(entering||!split.deckId.equals(a.editorState.key)){
+                split.deckId=a.editorState.key;
+                a.editorState.restore(false);
             }
             return;
         }
@@ -584,6 +590,7 @@ final class BrowserPage {
         if(editor&&split!=null&&!top)
             split.refreshDeck();
         if(full){
+            sideCards=sideCards(reply);
             boolean wasEmpty=visible.length()==0;
             update(top);
             if(!top&&deckPage()&&wasEmpty!=(visible.length()==0))showResults();
@@ -606,8 +613,9 @@ final class BrowserPage {
         visible=a.cards;
         if(deck){
             visible=new JSONArray();Arrays.fill(totals,0);
-            for(int i=0;i<a.cards.length();i++){
-                JSONObject card=a.cards.optJSONObject(i);
+            JSONArray rows=side?sideCards:a.cards;
+            for(int i=0;i<rows.length();i++){
+                JSONObject card=rows.optJSONObject(i);
                 String kind=card.optString("kind");
                 for(int k=0;k<KINDS.length;k++)if(KINDS[k].equals(kind)){
                     totals[k]+=card.optInt(side?"side":"qty");break;
@@ -617,8 +625,8 @@ final class BrowserPage {
             if(at<0||totals[at]==0)category="";
             categoryMenu.setText(category.isEmpty()?"All types":pretty(category));
             paintChip(categoryMenu,!category.isEmpty());
-            for(int i=0;i<a.cards.length();i++){
-                JSONObject card=a.cards.optJSONObject(i);
+            for(int i=0;i<rows.length();i++){
+                JSONObject card=rows.optJSONObject(i);
                 if(card.optInt(side?"side":"qty")>0&&(category.isEmpty()||category.equals(card.optString("kind"))))
                     visible.put(card);
             }

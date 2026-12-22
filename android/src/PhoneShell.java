@@ -201,13 +201,13 @@ final class PhoneShell {
             return;
         }
         boolean transition=!page.isEmpty();
-        a.openDecks.remember();
+        a.editorState.remember();
         closeInput();
         page=target;
         switch(target){
             case "CARDS":
                 browser.page(false,"CARDS",restore);
-                if(restore)a.openDecks.restore(false);
+                if(restore)a.editorState.restore(false);
                 mount(browser.root,transition);break;
             case "SYNC":
                 mount(SyncTools.page(a),transition);break;
@@ -229,14 +229,13 @@ final class PhoneShell {
             if(!wide()&&(target.equals("DECK")||target.equals("ADD")))MobileScroll.toTop(a,a.list);
             return;
         }
-        if(restore)a.openDecks.remember();
+        if(restore)a.editorState.remember();
         closeInput();
         if(entering&&!page.isEmpty())previous=page;
         page="EDITOR";section=target;
-        a.openDecks.openActive();
         browser.page(true,target,restore);
         boolean isGrid=target.equals("DECK")||target.equals("ADD");
-        if(!wide()&&isGrid&&restore)a.openDecks.restore(target.equals("DECK"));
+        if(!wide()&&isGrid&&restore)a.editorState.restore(target.equals("DECK"));
         mount(browser.root,transition);
         if(!wide()&&!entering&&!before.equals(target))
             a.enterSection(browser.content,pages.indexOf(target)-pages.indexOf(before));

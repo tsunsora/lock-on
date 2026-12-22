@@ -426,11 +426,11 @@ final class DeckLibrary {
         if(!a.ready)return;
         String id=item.optString("id");
         if(id.isEmpty())return;
-        if(id.equals(a.openDecks.key)){action.run();return;}
+        if(id.equals(a.editorState.key)){action.run();return;}
         for(JSONObject row:rows){
             if(!id.equals(row.optString("id")))continue;
             a.apply("switch","",row.optInt("index"),()->{
-                if(id.equals(a.openDecks.key))action.run();
+                if(id.equals(a.editorState.key))action.run();
                 else a.notice("The deck list changed. Select the deck again.");
             });
             return;

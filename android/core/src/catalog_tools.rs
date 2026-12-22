@@ -98,17 +98,7 @@ pub fn results<'a>(
     let mut list = if let Some(entries) = deck
         && empty
     {
-        // Deck and side share an index. Resolve only those cards and preserve
-        // catalog order as the tiebreaker when sorting by name.
-        let mut ids: Vec<_> = entries
-            .keys()
-            .filter_map(|id| cat.by_id.get(*id))
-            .copied()
-            .collect();
-        if f.sort == 3 {
-            ids.sort_unstable();
-        }
-        ids.into_iter().map(|i| &cat.cards[i]).collect()
+        entries.keys().filter_map(|id| cat.card(id)).collect()
     } else if ordered {
         cat.by_release.iter().map(|&i| &cat.cards[i]).collect()
     } else {
@@ -121,6 +111,10 @@ pub fn results<'a>(
     list.retain(|c| {
         (!f.deck_colors || !crate::rules::outside(colors, cat, c)) && f.matches(c, &needle)
     });
+    if deck.is_some() {
+        list.sort_by_key(|c| crate::model::editor_key(Some(c), &c.card_number, false));
+        return list;
+    }
     match f.sort {
         0 if ordered => (),
         1 => list.sort_by_key(|c| (c.level.unwrap_or(99), c.cost.unwrap_or(99), &c.card_number)),

@@ -22,7 +22,7 @@ use theme::Colors as CatalogColors;
 use view_art::{Batch, Slot};
 mod deck_ui;
 mod desktop;
-use model::{Card, Catalog, Deck, Game};
+use model::{Card, Catalog, Deck, Game, TYPES};
 mod practice;
 mod release;
 mod reset;
@@ -45,18 +45,6 @@ use std::{
 use store::{Library, Record, Result, Store, Version};
 use ui::{App, OptionRow, Palette, Tile, ToastKind};
 
-const TYPES: [&str; 10] = [
-    "*",
-    "UNIT",
-    "PILOT",
-    "COMMAND",
-    "BASE",
-    "RESOURCE",
-    "UNIT_TOKEN",
-    "BASE_TOKEN",
-    "EX_BASE",
-    "EX_RESOURCE",
-];
 const COLORS: [&str; 6] = ["*", "BLUE", "GREEN", "RED", "WHITE", "PURPLE"];
 mod catalog_format;
 use catalog_format::release_rank;
@@ -635,22 +623,10 @@ impl State {
             .filter(|e| e.section == "MAIN" || e.section == "CONSIDERING")
             .collect();
         rows.sort_by_key(|e| {
-            let c = self.catalog.card(&e.card_number);
-            let side = e.section == "CONSIDERING";
-            (
-                if side {
-                    99
-                } else {
-                    c.and_then(|c| TYPES.iter().position(|t| t == &c.kind))
-                        .unwrap_or(98)
-                },
-                c.and_then(|c| c.level).unwrap_or(99),
-                if side {
-                    0
-                } else {
-                    c.and_then(|c| c.cost).unwrap_or(99)
-                },
+            model::editor_key(
+                self.catalog.card(&e.card_number),
                 &e.card_number,
+                e.section == "CONSIDERING",
             )
         });
         rows

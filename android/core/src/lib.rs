@@ -90,8 +90,8 @@ struct Screen<'a> {
     #[serde(flatten)]
     status: DeckStatus<'a>,
     ids: Vec<&'a str>,
-    names: Vec<&'a str>,
-    cards: Vec<Tile<'a>>,
+    #[serde(flatten)]
+    rows: Tiles<'a>,
     editable: bool,
 }
 
@@ -107,6 +107,14 @@ struct Step<'a> {
 #[derive(Serialize)]
 struct DeckPane<'a> {
     id: &'a str,
+    #[serde(flatten)]
+    rows: Tiles<'a>,
+}
+
+#[derive(Serialize)]
+struct Tiles<'a> {
+    #[serde(rename = "sideOrder", skip_serializing_if = "Vec::is_empty")]
+    side_order: Vec<usize>,
     cards: Vec<Tile<'a>>,
 }
 
@@ -125,7 +133,7 @@ fn tiles<'a>(
     filters: &catalog_tools::Filters,
     colors: &BTreeSet<&str>,
     deck_only: bool,
-) -> Vec<Tile<'a>> {
+) -> Tiles<'a> {
     let mut entries = Entries::with_capacity(deck.entries.len());
     for e in &deck.entries {
         let Some(c) = cat.card(&e.card_number) else {
@@ -137,7 +145,17 @@ fn tiles<'a>(
             entries.entry(&e.card_number).or_default().side = Some(e);
         }
     }
-    catalog_tools::results(cat, query, filters, colors, deck_only.then_some(&entries))
+    let rows = catalog_tools::results(cat, query, filters, colors, deck_only.then_some(&entries));
+    // A card can belong to both sections. Reuse the same tile and its two
+    // printings while letting Side switch instantly to its own order.
+    let mut side_order = Vec::new();
+    if deck_only {
+        side_order.extend(
+            (0..rows.len()).filter(|&i| entries[rows[i].card_number.as_str()].side.is_some()),
+        );
+        side_order.sort_by_key(|&i| model::editor_key(Some(rows[i]), &rows[i].card_number, true));
+    }
+    let cards = rows
         .into_iter()
         .map(|c| {
             let Sections { main, side } = entries
@@ -159,7 +177,8 @@ fn tiles<'a>(
                 art: editor::artwork(c, main.or(side)).unwrap_or(""),
             }
         })
-        .collect()
+        .collect();
+    Tiles { cards, side_order }
 }
 
 fn encode_reply(value: impl Serialize) -> Result<String, String> {
@@ -247,7 +266,7 @@ impl Session {
             // Wide view needs only the selected deck, independent of the catalog pane.
             "deckPane"=>return encode_reply(DeckPane {
                 id:key,
-                cards:tiles(cat,deck,"",&catalog_tools::Filters::default(),&BTreeSet::new(),true),
+                rows:tiles(cat,deck,"",&catalog_tools::Filters::default(),&BTreeSet::new(),true),
             }),
             "syncId"=>return Ok(json!({"deviceId":self.history.device_id,"count":self.history.revisions.len()}).to_string()),
             "syncState"=>return Ok(self.history.state(&self.library).to_string()),
@@ -359,8 +378,7 @@ impl Session {
         }
         encode_reply(Screen {
             ids: self.library.iter().map(|(id, _)| id.as_str()).collect(),
-            names: self.library.iter().map(|(_, d)| d.name.as_str()).collect(),
-            cards: tiles(
+            rows: tiles(
                 cat,
                 deck,
                 &self.query,
@@ -537,28 +555,58 @@ mod mobile_tests {
     }
 
     #[test]
-    fn deck_rows_match_the_catalog_for_each_sort_and_section() {
+    fn phone_and_wide_decks_follow_windows_order_for_every_catalog_sort() {
         let mut s = Session::default();
         let mut source: Value = serde_json::from_str(catalog::SAMPLE).unwrap();
-        source["cards"][0]["name"] = source["cards"][7]["name"].clone();
+        // Same level, lower cost. Side must ignore both type and cost.
+        source["cards"][7]["cost"] = json!(1);
         run(&mut s, "init", &source.to_string(), 0);
-        run(&mut s, "side", "SMP-008", 1);
-        run(&mut s, "step", "SMP-019", 1);
-        run(&mut s, "step", "SMP-001", 1);
-        run(&mut s, "side", "SMP-001", 1);
+        for id in [
+            "019", "007", "006", "005", "002", "003", "015", "008", "009",
+        ] {
+            run(&mut s, "step", &format!("SMP-{id}"), 1);
+        }
+        for id in ["008", "005", "003", "006", "002", "014"] {
+            run(&mut s, "side", &format!("SMP-{id}"), 1);
+        }
+        let wide = run(&mut s, "deckPane", "", 0);
+        let cards = wide["cards"].as_array().unwrap();
+        let main: Vec<_> = cards
+            .iter()
+            .filter(|c| c["qty"] != 0)
+            .map(|c| &c["id"])
+            .collect();
+        assert_eq!(
+            main,
+            [
+                "SMP-009", "SMP-008", "SMP-003", "SMP-015", "SMP-002", "SMP-005", "SMP-006",
+                "SMP-007", "SMP-019"
+            ]
+        );
+        let side: Vec<_> = wide["sideOrder"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| &cards[i.as_u64().unwrap() as usize]["id"])
+            .collect();
+        assert_eq!(
+            side,
+            [
+                "SMP-006", "SMP-014", "SMP-003", "SMP-008", "SMP-002", "SMP-005"
+            ]
+        );
         for sort in 0..=6 {
             let view = json!({"filters":{"sort":sort}}).to_string();
             let catalog = run(&mut s, "view", &view, 0);
-            let expected: Vec<_> = catalog["cards"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .filter(|c| c["qty"] != 0 || c["side"] != 0)
-                .collect();
-            assert_eq!(expected.len(), 3);
-            assert_eq!(run(&mut s, "view", &view, 1)["cards"], json!(expected));
+            assert!(catalog.get("sideOrder").is_none());
             if sort == 0 {
-                assert_eq!(run(&mut s, "deckPane", "", 0)["cards"], json!(expected));
+                assert_eq!(catalog["cards"][0]["id"], "SMP-001");
+            }
+            let phone = run(&mut s, "view", &view, 1);
+            assert_eq!(phone["cards"], wide["cards"]);
+            assert_eq!(phone["sideOrder"], wide["sideOrder"]);
+            for tile in cards {
+                assert!(catalog["cards"].as_array().unwrap().contains(tile));
             }
         }
     }
@@ -651,7 +699,13 @@ mod mobile_tests {
         run(&mut s, "restore", legacy, 0);
         let page = run(&mut s, "import", &backup(), 0);
         assert_eq!(page["active"], 1);
-        assert_eq!(page["names"], json!(["My deck", "空", "Missing card"]));
+        assert_eq!(
+            s.library
+                .iter()
+                .map(|(_, d)| d.name.as_str())
+                .collect::<Vec<_>>(),
+            ["My deck", "空", "Missing card"]
+        );
         assert_eq!(page["editable"], true);
         let mut expected = page["deck"].clone();
         expected["entries"][0]["quantity"] = json!(3);

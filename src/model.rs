@@ -9,6 +9,40 @@ use std::{
     time::Instant,
 };
 
+pub const TYPES: [&str; 10] = [
+    "*",
+    "UNIT",
+    "PILOT",
+    "COMMAND",
+    "BASE",
+    "RESOURCE",
+    "UNIT_TOKEN",
+    "BASE_TOKEN",
+    "EX_BASE",
+    "EX_RESOURCE",
+];
+
+// Both editors group Main by type. Side mixes all types at the same level.
+pub fn editor_key<'a>(
+    card: Option<&Card>,
+    number: &'a str,
+    side: bool,
+) -> (usize, i32, i32, &'a str) {
+    let group = if side {
+        99
+    } else {
+        card.and_then(|c| TYPES.iter().position(|t| t == &c.kind))
+            .unwrap_or(98)
+    };
+    let level = card.and_then(|c| c.level).unwrap_or(99);
+    let cost = if side {
+        0
+    } else {
+        card.and_then(|c| c.cost).unwrap_or(99)
+    };
+    (group, level, cost, number)
+}
+
 #[derive(Deserialize)]
 pub struct Catalog {
     pub cards: Vec<Card>,

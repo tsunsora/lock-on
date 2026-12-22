@@ -1,5 +1,10 @@
 # Changelog
 
+## 26.12.67 (2026-12-22)
+
+- **One deck at a time on Android.** Return to Decks to choose another deck. The new deck replaces the previous one, leaving more room for cards on phones and tablets. Windows keeps its deck tabs.
+- **Matching card order on Android and Windows.** Main groups cards by type, then sorts by level, cost and card number. Side sorts by level and card number. Changing the catalog sort leaves both sections in place.
+
 ## 26.12.66 (2026-12-21)
 
 - **Card costs on Windows and Android.** Card details now separate required actions from the effect. For example, GFreD (GD06-051) shows Cost 2 beside Once per Turn and lists Rest this Unit as an additional cost. Optional payments stay in the sentence that explains when they apply.
