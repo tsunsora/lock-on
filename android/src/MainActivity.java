@@ -1100,7 +1100,7 @@ public final class MainActivity extends Activity {
         // A gallery cell needs only its artwork. Text and editing controls are
         // created on demand and retained when GridView recycles a row.
         TextView name,meta,qty,minus,plus,add;
-        LinearLayout info,step;
+        LinearLayout info,step,caption;
         ValueAnimator controlChange;
         JSONObject card;
         Row(boolean asTile,boolean inPane){
@@ -1132,8 +1132,15 @@ public final class MainActivity extends Activity {
             meta.setMaxLines(2);meta.setEllipsize(TextUtils.TruncateAt.END);
             meta.setPadding(0,dp(5),0,0);
             if(tile){
-                name.setLines(2);name.setTextSize(13*fontScale);name.setGravity(Gravity.CENTER);
-                meta.setGravity(Gravity.CENTER);meta.setLines(2);meta.setTextSize(11*fontScale);
+                name.setTextSize(13*fontScale);name.setGravity(Gravity.CENTER);
+                meta.setGravity(Gravity.CENTER);meta.setMaxLines(1);meta.setTextSize(11*fontScale);
+                // Reserve three lines so the buttons align, without a gap between
+                // a short name and its number.
+                caption=box(true);caption.setGravity(Gravity.TOP);
+                caption.addView(name,F,W);caption.addView(meta,F,W);
+                caption.setMinimumHeight(2*name.getLineHeight()+meta.getLineHeight()+dp(9));
+                info.addView(caption,0,new LinearLayout.LayoutParams(F,W));
+                return;
             }
             info.addView(name,0,new LinearLayout.LayoutParams(F,W));
             info.addView(meta,1,new LinearLayout.LayoutParams(F,W));
@@ -1221,9 +1228,10 @@ public final class MainActivity extends Activity {
             if(describe){
                 labels();
                 name.setText(title);
-                meta.setText(number+" · "+item.optString("kind")+(item.optInt("cost")<0?"":" · Cost "+item.optInt("cost")));
+                meta.setText(number+(tile?"":" · "+item.optString("kind"))+(item.optInt("cost")<0?"":" · Cost "+item.optInt("cost")));
             }
             if(name!=null){
+                if(caption!=null)caption.setVisibility(describe?VISIBLE:GONE);
                 name.setVisibility(describe?VISIBLE:GONE);
                 meta.setVisibility(describe?VISIBLE:GONE);
             }

@@ -18,7 +18,7 @@ fn validate(d: &Deck) -> Result<()> {
 
 #[path = "../../../src/lists.rs"]
 #[allow(dead_code)]
-mod lists;
+pub(crate) mod lists;
 #[path = "../../../src/poster_data.rs"]
 mod poster_data;
 

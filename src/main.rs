@@ -248,7 +248,7 @@ impl State {
         let other = self.deck().copies(&c.card_number, c.section(!self.side));
         Tile {
             other_section: if other > 0 {
-                format!("{} {other}", if self.side { "Deck" } else { "Side" }).into()
+                format!("{} {other}", if self.side { "Main" } else { "Side" }).into()
             } else {
                 Default::default()
             },
@@ -523,7 +523,7 @@ impl State {
         if screen == 0 {
             self.grid.borrow_mut().reset(a);
 
-            self.library(a, &a.get_query().trim().to_lowercase());
+            self.library(a, &model::fold(a.get_query().trim()));
         } else {
             self.render_results(a, distance);
         }
@@ -675,13 +675,13 @@ impl State {
             slint::TimerMode::SingleShot,
             Duration::from_millis(350),
             move || {
-                let _ = fs::write(&path, &data);
+                let _ = store::replace_file(&path, &data);
             },
         );
     }
     fn save_tabs(&self) -> Result<()> {
         let data = serde_json::to_vec(&self.prefs).map_err(store::err)?;
-        fs::write(self.profile.join("tabs.json"), data)
+        store::replace_file(&self.profile.join("tabs.json"), &data)
             .map_err(|e| format!("Could not save deck preferences. {e}"))?;
         // A successful explicit change supersedes any queued navigation.
         self.tab_save.stop();
@@ -2239,7 +2239,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
         _ => state.render(&a, 0),
     }
     if !testing {
-        state.weekly_check(&a)?;
+        state.weekly_check()?;
         state.welcome(&a)?;
     }
     if launch_review {

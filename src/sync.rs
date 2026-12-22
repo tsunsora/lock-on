@@ -113,7 +113,7 @@ struct Host {
 pub struct Sync {
     host: Host,
     pub port: u16,
-    pub addresses: Vec<String>,
+    addresses: Option<Mutex<(std::time::Instant, Vec<String>)>>,
     mdns: Option<ServiceDaemon>,
     _runtime: tokio::runtime::Runtime,
 }
@@ -186,7 +186,13 @@ impl Sync {
         };
         rt.spawn(async move {
             let permits = Arc::new(tokio::sync::Semaphore::new(32));
-            while let Ok((socket, _)) = tcp.accept().await {
+            loop {
+                // One aborted connection or a brief shortage of handles must
+                // not end sync until the next launch.
+                let Ok((socket, _)) = tcp.accept().await else {
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    continue;
+                };
                 let Ok(permit) = permits.clone().try_acquire_owned() else {
                     continue;
                 };
@@ -208,19 +214,8 @@ impl Sync {
                 });
             }
         });
-        let mut addresses: Vec<_> = if_addrs::get_if_addrs()
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|i| match i.ip() {
-                std::net::IpAddr::V4(ip) if ip.is_private() && !local => Some(ip.to_string()),
-                _ => None,
-            })
-            .collect();
-        addresses.sort();
-        addresses.dedup();
-        if addresses.is_empty() {
-            addresses.push("127.0.0.1".into())
-        }
+        let addresses =
+            (!local).then(|| Mutex::new((std::time::Instant::now(), local_addresses())));
         let mdns = if local {
             None
         } else {
@@ -264,10 +259,23 @@ impl Sync {
             live.nearby.values().cloned().collect(),
         )
     }
+    /// Private addresses of this computer, the one used for its network first.
+    /// Never empty. Wi-Fi can connect or change after the app has started.
+    pub fn addresses(&self) -> Vec<String> {
+        let Some(known) = &self.addresses else {
+            return vec!["127.0.0.1".into()];
+        };
+        let mut known = known.lock().unwrap();
+        if known.0.elapsed() >= Duration::from_secs(5) {
+            *known = (std::time::Instant::now(), local_addresses());
+        }
+        known.1.clone()
+    }
     pub fn uri(&self, index: usize) -> String {
+        let addresses = self.addresses();
+        let address = &addresses[index % addresses.len()];
         format!(
-            "lockon://pair?host={}&port={}&code={}&fp={}",
-            self.addresses[index % self.addresses.len()],
+            "lockon://pair?host={address}&port={}&code={}&fp={}",
             self.port,
             self.status().0,
             self.host.fp
@@ -352,6 +360,34 @@ impl Sync {
         .into();
         Ok(())
     }
+}
+fn local_addresses() -> Vec<String> {
+    let found = if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|i| match i.ip() {
+            std::net::IpAddr::V4(ip) if ip.is_private() => Some(ip),
+            _ => None,
+        })
+        .collect();
+    // Connecting a UDP socket only selects a route. It sends nothing.
+    let routed = std::net::UdpSocket::bind(("0.0.0.0", 0))
+        .and_then(|s| s.connect(("192.0.2.1", 9)).and_then(|_| s.local_addr()))
+        .ok()
+        .map(|a| a.ip());
+    order_addresses(found, routed)
+}
+// Virtual adapters also have private addresses, and a phone cannot reach them.
+fn order_addresses(
+    mut found: Vec<std::net::Ipv4Addr>,
+    routed: Option<std::net::IpAddr>,
+) -> Vec<String> {
+    found.sort_by_key(|ip| (Some(std::net::IpAddr::V4(*ip)) != routed, *ip));
+    found.dedup();
+    if found.is_empty() {
+        found.push(std::net::Ipv4Addr::LOCALHOST)
+    }
+    found.iter().map(ToString::to_string).collect()
 }
 fn announce(h: &Host, port: u16) -> Result<ServiceDaemon> {
     let daemon = ServiceDaemon::new().map_err(err)?;
@@ -789,6 +825,18 @@ async fn route(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pairing_prefers_the_routed_address_and_always_has_one() {
+        let ip = |s: &str| s.parse::<std::net::Ipv4Addr>().unwrap();
+        let found = vec![ip("192.168.1.20"), ip("172.24.0.1"), ip("192.168.1.20")];
+        assert_eq!(
+            order_addresses(found.clone(), Some(ip("192.168.1.20").into())),
+            ["192.168.1.20", "172.24.0.1"]
+        );
+        assert_eq!(order_addresses(found, None), ["172.24.0.1", "192.168.1.20"]);
+        assert_eq!(order_addresses(vec![], None), ["127.0.0.1"]);
+    }
     #[test]
     fn cancelled_invite_cannot_pair_or_consume_its_replacement() {
         let db = Store::open(&std::env::temp_dir().join(id()), &[], None).unwrap();

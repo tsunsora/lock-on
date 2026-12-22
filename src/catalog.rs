@@ -141,7 +141,9 @@ pub fn install(db: &Store, file: &Value) -> Result<()> {
 fn client() -> ureq::Agent {
     ureq::AgentBuilder::new()
         .https_only(true)
-        .timeout(Duration::from_secs(30))
+        // Limit a stalled connection, not a large card list on a slow one.
+        .timeout_connect(Duration::from_secs(15))
+        .timeout_read(Duration::from_secs(30))
         .build()
 }
 fn read(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>> {
@@ -215,7 +217,7 @@ pub fn art(file: &Value, dir: &Path) -> Result<String> {
         if let Ok(bytes) = read(&agent, url, 4 * 1024 * 1024)
             && image::guess_format(&bytes).is_ok()
         {
-            fs::write(&path, bytes).map_err(err)?;
+            crate::store::replace_file(&path, &bytes).map_err(err)?;
             loaded += 1;
         } else {
             failed += 1

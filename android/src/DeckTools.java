@@ -48,8 +48,13 @@ final class DeckTools {
         l.addView(input,-1,-2);return input;
     }
     static void prompt(MainActivity a,String title,String label,String initial,Consumer<String> done){
+        prompt(a,title,label,initial,done,null,null);
+    }
+    static void prompt(MainActivity a,String title,String label,String initial,Consumer<String> done,String other,Consumer<String> instead){
         LinearLayout l=panel(a);EditText input=field(a,l,label,initial,false);
-        AlertDialog d=form(a,title,l).setPositiveButton("Save",null).show();
+        AlertDialog.Builder form=form(a,title,l).setPositiveButton("Save",null);
+        if(other!=null)form.setNeutralButton(other,(dialog,i)->instead.accept(input.getText().toString().trim()));
+        AlertDialog d=form.show();
         d.getButton(-1).setOnClickListener(v->{
             String name=input.getText().toString().trim();
             if(name.isEmpty()){input.setError("Enter a name");return;}

@@ -692,6 +692,34 @@ mod mobile_tests {
     }
 
     #[test]
+    fn folder_names_ignore_case_like_windows() {
+        let mut s = Session::default();
+        run(&mut s, "init", catalog::SAMPLE, 0);
+        run(&mut s, "import", &backup(), 0);
+        let folder = |s: &Session, i: usize| s.library[i].1.folder.clone();
+        let all = |s: &Session| s.library_info()["folders"].clone();
+        let group = s
+            .library
+            .iter()
+            .position(|(_, d)| d.folder.is_some())
+            .unwrap();
+        run(&mut s, "folder", r#"{"name":"group"}"#, 0);
+        assert_eq!(all(&s), json!(["Group"]));
+        run(&mut s, "switch", "", group as i32);
+        run(
+            &mut s,
+            "metadata",
+            r#"{"name":"A","notes":"","tags":[],"folder":"GROUP"}"#,
+            0,
+        );
+        assert_eq!(folder(&s, group).as_deref(), Some("Group"));
+        // Renaming can still correct a folder's own capitalization.
+        run(&mut s, "folder", r#"{"old":"Group","name":"GROUP"}"#, 0);
+        assert_eq!(folder(&s, group).as_deref(), Some("GROUP"));
+        assert_eq!(all(&s), json!(["GROUP"]));
+    }
+
+    #[test]
     fn import_preserves_legacy_deck_metadata_and_active_selection() {
         let mut s = Session::default();
         run(&mut s, "init", catalog::SAMPLE, 0);
@@ -793,6 +821,61 @@ mod mobile_tests {
         assert_eq!(card["sideArt"], card["art"]);
         assert_eq!(card["qty"], 1);
         assert_eq!(card["side"], 1);
+    }
+
+    #[test]
+    #[ignore = "requires the 1,300-card release catalog in local/catalog.json"]
+    fn every_catalog_card_imports_from_each_list_style() {
+        let data = std::fs::read_to_string("../../local/catalog.json").unwrap();
+        let mut s = Session::default();
+        run(&mut s, "init", &data, 0);
+        let cat = s.catalog.as_ref().unwrap();
+        let cards: Vec<_> = cat.cards.iter().filter(|c| c.playable()).collect();
+        let check = |cards: &[&model::Card], style: &str, count: i32| {
+            let list: Vec<_> = cards
+                .iter()
+                .map(|c| style.replace("ID", &c.card_number).replace("NAME", &c.name))
+                .collect();
+            let decks = exchange::lists::import(&list.join("\n"), cat, "").expect(style);
+            let entries = &decks[0].entries;
+            assert_eq!(entries.len(), cards.len(), "{style}");
+            for (e, c) in entries.iter().zip(cards) {
+                assert_eq!(
+                    (&e.card_number, e.quantity),
+                    (&c.card_number, count),
+                    "{style}"
+                );
+            }
+        };
+        for (style, count) in [
+            ("3 ID", 3),
+            ("3 ID NAME", 3),
+            ("3 NAME (ID)", 3),
+            ("3x NAME [ID]", 3),
+            ("ID", 1),
+            ("ID NAME", 1),
+            ("ID x3", 3),
+            ("ID NAME x3", 3),
+            ("ID NAME 3", 3),
+        ] {
+            check(&cards, style, count);
+        }
+        // A name shared by several cards must ask for the number, never guess.
+        let same = |c: &model::Card| {
+            let name = model::fold(&c.name);
+            cards
+                .iter()
+                .filter(|v| model::fold(&v.name) == name)
+                .count()
+        };
+        let (unique, shared): (Vec<_>, Vec<_>) = cards.iter().partition(|c| same(c) == 1);
+        assert!(!unique.is_empty() && !shared.is_empty());
+        check(&unique, "3 NAME", 3);
+        check(&unique, "NAME x3", 3);
+        let error = exchange::lists::import(&shared[0].name, cat, "")
+            .err()
+            .unwrap();
+        assert!(error.contains("Use a card number"), "{error}");
     }
 
     #[test]

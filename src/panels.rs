@@ -48,6 +48,8 @@ enum Work {
     Catalog(Value, String),
     Poster(SharedPixelBuffer<Rgba8Pixel>, SharedPixelBuffer<Rgba8Pixel>),
     Checked(String),
+    // An automatic check has nothing to say when it fails or finds no update.
+    Quiet,
     Artwork(String),
 }
 #[derive(Default)]
@@ -59,6 +61,7 @@ pub struct Panels {
     download: Option<(Value, String)>,
     preview: Option<Value>,
     incoming: Vec<Deck>,
+    archive: Option<String>,
     catalog_origin: String,
     poster: Option<SharedPixelBuffer<Rgba8Pixel>>,
     order: i32,
@@ -77,6 +80,36 @@ fn bitmap(a: &App, img: image::RgbImage) {
     a.set_picture(Image::from_rgba8(
         SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(b.as_raw(), b.width(), b.height()),
     ));
+}
+fn plural(n: usize, noun: &str) -> String {
+    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
+}
+fn review_import(a: &App, decks: &[Deck], summary: String) {
+    let mut rows = vec![
+        row(summary, "Import copies"),
+        row("Return to the import form", "Back"),
+    ];
+    rows.extend(decks.iter().map(|d| {
+        row(
+            format!(
+                "{}  ·  {} main  ·  {} side  ·  {} matches",
+                d.name,
+                d.count("MAIN"),
+                d.count("CONSIDERING"),
+                d.matches.len()
+            ),
+            "",
+        )
+    }));
+    lines(a, rows);
+    a.set_import_archive(false);
+    show(a, "Review import", 29)
+}
+fn newer_catalog(db: &store::Store, current: u64) -> Result<bool> {
+    let changed = catalog::newer(current)?;
+    db.set("catalogChecked", &store::now().to_string())?;
+    db.set("catalogUpdate", if changed { "true" } else { "false" })?;
+    Ok(changed)
 }
 fn save(path: &str, bytes: impl AsRef<[u8]>, a: &App) -> Result<()> {
     if let Some(dest) = rfd::FileDialog::new().set_file_name(path).save_file() {
@@ -107,14 +140,17 @@ impl State {
         if self.panels.job.is_some() {
             return Err("Another task is running.".into());
         }
+        self.start_job(job);
+        a.invoke_show_toast("Working…".into(), ToastKind::Working);
+        a.set_dialog(0);
+        Ok(())
+    }
+    fn start_job(&mut self, job: impl FnOnce() -> Result<Work> + Send + 'static) {
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let _ = tx.send(job());
         });
         self.panels.job = Some(rx);
-        a.invoke_show_toast("Working…".into(), ToastKind::Working);
-        a.set_dialog(0);
-        Ok(())
     }
     fn refresh_data(&mut self, a: &App) -> Result<()> {
         // Sample the generation before reading the associated data. A change
@@ -178,6 +214,7 @@ impl State {
                             }
                             a.invoke_show_toast(note.into(), ToastKind::Info)
                         }
+                        Work::Quiet => (),
                         Work::Artwork(note) => {
                             self.images.borrow_mut().clear();
                             self.refresh_view(a);
@@ -341,11 +378,8 @@ impl State {
     fn check_catalog(&mut self, a: &App, current: u64) -> Result<()> {
         let db = self.db.clone();
         self.work(a, move || {
-            let changed = catalog::newer(current)?;
-            db.set("catalogChecked", &store::now().to_string())?;
-            db.set("catalogUpdate", if changed { "true" } else { "false" })?;
             Ok(Work::Checked(
-                if changed {
+                if newer_catalog(&db, current)? {
                     "New card list in Settings"
                 } else {
                     "Card list up to date"
@@ -354,14 +388,20 @@ impl State {
             ))
         })
     }
-    pub(super) fn weekly_check(&mut self, a: &App) -> Result<()> {
+    pub(super) fn weekly_check(&mut self) -> Result<()> {
         let last = self.db.get("catalogChecked", "0")?.parse().unwrap_or(0_i64);
         if catalog::prefs(&self.db)?["settings.catalogChecks"] != "false"
             && store::now().saturating_sub(last) >= 604800000
         {
             let v = catalog::raw(&self.db)?;
             if v["catalogId"] == "gcg-api-en" {
-                self.check_catalog(a, v["version"].as_u64().unwrap_or(0))?;
+                let (db, current) = (self.db.clone(), v["version"].as_u64().unwrap_or(0));
+                self.start_job(move || {
+                    Ok(match newer_catalog(&db, current) {
+                        Ok(true) => Work::Checked("New card list in Settings".into()),
+                        _ => Work::Quiet,
+                    })
+                });
             }
         }
         Ok(())
@@ -653,8 +693,10 @@ impl State {
             return Ok(());
         };
         let (code, notice, _, _) = s.status();
-        let i = self.panels.address % s.addresses.len();
-        let uri = s.uri(i);
+        let addresses = s.addresses();
+        let address = &addresses[self.panels.address % addresses.len()];
+        let uri = s.uri(self.panels.address);
+        a.set_address_count(addresses.len() as i32);
         if self.panels.link != uri {
             let qr = exchange::qr(&uri, 600)?;
             a.set_pair_image(Image::from_rgb8(
@@ -665,9 +707,8 @@ impl State {
                 ),
             ));
             self.panels.link = uri;
-            a.set_pair_address(format!("{}:{}", s.addresses[i], s.port).into());
+            a.set_pair_address(format!("{address}:{}", s.port).into());
             a.set_pair_code(code.into());
-            a.set_address_count(s.addresses.len() as i32);
         }
         self.panels.notice = notice.clone();
         a.set_sync_notice(notice.into());
@@ -806,10 +847,13 @@ impl State {
                     s.new_code();
                 }
                 if cmd == "address" {
-                    self.panels.address = (self.panels.address + 1) % s.addresses.len();
+                    self.panels.address = (self.panels.address + 1) % s.addresses().len();
                 }
                 self.sync_panel(a)?;
-                show(a, "Pair a phone", 40);
+                // The code is already on the page when no device has been found.
+                if cmd == "sync-address" {
+                    show(a, "Pair a phone", 40);
+                }
             }
             "sync" | "send" => {
                 if cmd == "send" {
@@ -1140,36 +1184,47 @@ impl State {
                     }
                     return Ok(());
                 }
+                self.panels.archive = None;
+                let count = plural(decks.len(), "deck");
+                review_import(
+                    a,
+                    &decks,
+                    format!("{count} · Originals will stay unchanged"),
+                );
                 self.panels.incoming = decks;
-                let mut rows = vec![
-                    row(
-                        format!(
-                            "{} {} · Originals will stay unchanged",
-                            self.panels.incoming.len(),
-                            if self.panels.incoming.len() == 1 {
-                                "deck"
-                            } else {
-                                "decks"
-                            }
-                        ),
-                        "Import copies",
+            }
+            "restore-archive" => {
+                let text = match &self.panels.review_exports {
+                    Some(dir) => {
+                        Some(fs::read_to_string(dir.join("private-archive.json")).map_err(err)?)
+                    }
+                    None => file()?,
+                };
+                let Some(text) = text else { return Ok(()) };
+                let (decks, versions) = store::archived_decks(&text)?;
+                review_import(
+                    a,
+                    &decks,
+                    format!(
+                        "{} · {} · Originals will stay unchanged",
+                        plural(decks.len(), "deck"),
+                        plural(versions, "saved version")
                     ),
-                    row("Return to the import form", "Back"),
-                ];
-                rows.extend(self.panels.incoming.iter().map(|d| {
-                    row(
-                        format!(
-                            "{}  ·  {} main  ·  {} side  ·  {} matches",
-                            d.name,
-                            d.count("MAIN"),
-                            d.count("CONSIDERING"),
-                            d.matches.len()
-                        ),
-                        "",
-                    )
-                }));
-                lines(a, rows);
-                show(a, "Review import", 29)
+                );
+                self.panels.incoming.clear();
+                self.panels.archive = Some(text);
+                a.set_import_archive(true);
+            }
+            "choose" if dialog == 29 && a.get_import_archive() => {
+                let archive = self.panels.archive.take();
+                a.set_dialog(0);
+                if i == 0 {
+                    self.db
+                        .restore_archive(&archive.ok_or("Choose the archive again.")?)?;
+                    self.reload(a, self.db.library()?);
+                    self.settings(a)?;
+                    a.invoke_show_toast("Archive restored as copies".into(), ToastKind::Success);
+                }
             }
             "choose" if dialog == 29 => {
                 if i == 0 {
@@ -1294,7 +1349,9 @@ impl State {
                         .set_file_name(format!("{} QR.png", a.get_export_file()))
                         .save_file()
                     {
-                        img.save(dest).map_err(err)?;
+                        img.save_with_format(dest, image::ImageFormat::Png)
+                            .map_err(err)?;
+                        a.invoke_show_toast("Saved QR code".into(), ToastKind::Success);
                     }
                 } else {
                     bitmap(a, img);
@@ -1314,7 +1371,7 @@ impl State {
                 a,
             )?,
             "sheet" => save(
-                "registration.html",
+                &format!("{} registration.html", a.get_export_file()),
                 exchange::sheet(self.deck(), &self.catalog, self.panels.order),
                 a,
             )?,

@@ -45,6 +45,7 @@ fn clear_downloads(base: &Path) -> Result<()> {
                 .map(|url| format!("{:x}", Sha256::digest(url.as_bytes())))
                 .collect();
             clear_cache(&base.join("artwork"), |name| {
+                let name = name.strip_suffix(".tmp").unwrap_or(name);
                 name.len() == 64
                     && name
                         .bytes()

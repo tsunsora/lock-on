@@ -1,5 +1,6 @@
 //! Desktop library, folder rail and editor presentation.
 use super::*;
+use model::fold;
 
 fn win_rate(d: &Deck) -> i32 {
     if d.matches.is_empty() {
@@ -89,6 +90,7 @@ impl Analysis {
             self.links.len() as i32,
         ]));
         a.set_analysis_links(self.links.join("\n").into());
+        a.set_analysis_unlinked(self.unlinked.join("\n").into());
         a.set_analysis_issues(
             self.errors
                 .iter()
@@ -289,14 +291,14 @@ impl State {
         for r in &self.lib.decks {
             let d = &r.deck;
             if !q.is_empty()
-                && !d.name.to_lowercase().contains(q)
-                && !d.tags.iter().any(|t| t.to_lowercase().contains(q))
+                && !fold(&d.name).contains(q)
+                && !d.tags.iter().any(|t| fold(t).contains(q))
                 && !d.entries.iter().any(|e| {
-                    e.card_number.to_lowercase().contains(q)
+                    fold(&e.card_number).contains(q)
                         || self
                             .catalog
                             .card(&e.card_number)
-                            .is_some_and(|c| c.name.to_lowercase().contains(q))
+                            .is_some_and(|c| fold(&c.name).contains(q))
                 })
             {
                 continue;

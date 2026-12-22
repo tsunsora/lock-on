@@ -1,5 +1,15 @@
 # Changelog
 
+## 26.12.68 (2026-12-22)
+
+- **Importing decks.** Deck lists now import with the quantity before or after the card. Names with numbers, such as Gundam NT-1 or Side 7, are read correctly. On Android, **New deck** has **Import a list**, which keeps the name you typed.
+- **Pilot links.** Links now counts every trait a Unit accepts, Command cards with a Pilot effect and Pilots treated as another name. On Windows, select **Links** in Analysis to also see the Units with no matching Pilot in the deck.
+- **Sync on Windows.** When no devices are found, Sync shows the pairing QR code, address and code. The address updates when your network changes, and a failed connection no longer stops other devices from connecting.
+- **Restore a private archive on Windows.** **Settings → Data & updates** adds the decks, folders and history from an archive as copies. Your settings and card list stay the same.
+- **Library search.** Searching decks on Windows and Android ignores accents and matches numerals such as Ⅲ. Android also treats folder names as the same regardless of capitals.
+- **Downloads and saving on Windows.** Large downloads no longer stop after 30 seconds, failed update checks try again after an hour, and artwork is saved only once complete. QR images always save as PNG.
+- **Small changes.** The Windows editor now says **Main** and **Side**. On Android, the Sync instructions sit beside **Scan QR code**, and cards without artwork have shorter captions.
+
 ## 26.12.67 (2026-12-22)
 
 - **One deck at a time on Android.** Return to Decks to choose another deck. The new deck replaces the previous one, leaving more room for cards on phones and tablets. Windows keeps its deck tabs.

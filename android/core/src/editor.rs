@@ -200,6 +200,15 @@ pub fn edit(cat: &Catalog, d: &mut Deck, op: &str, arg: &str, n: i32) -> Result<
 }
 
 impl Session {
+    fn folder_named(&self, name: &str) -> Option<&str> {
+        self.library
+            .iter()
+            .filter_map(|(_, d)| d.folder.as_deref())
+            .chain(self.history.kept_folders.iter().map(String::as_str))
+            .filter(|f| f.eq_ignore_ascii_case(name))
+            // Keep an exact match when an older library already has both.
+            .max_by_key(|f| *f == name)
+    }
     pub fn library_info(&self) -> Value {
         let cat = self.catalog.as_ref().expect("initialized");
         let mut folders = self.history.kept_folders.clone();
@@ -349,6 +358,12 @@ impl Session {
                 let v: Value = serde_json::from_str(arg).map_err(|_| "Invalid folder")?;
                 let old = v["old"].as_str().unwrap_or_default().trim();
                 let name = v["name"].as_str().unwrap_or_default().trim();
+                // Typing "league" means the League folder, as it does on Windows.
+                // Renaming a folder can still change its own capitalization.
+                let name = self
+                    .folder_named(name)
+                    .filter(|f| *f != old)
+                    .unwrap_or(name);
                 if name.is_empty() && old.is_empty() {
                     return Err("Enter a folder name".into());
                 }
@@ -388,6 +403,13 @@ impl Session {
                         return Err("This deck is read-only".into());
                     }
                     edit(cat, &mut next, op, arg, n)?;
+                    if op == "metadata"
+                        && next.folder != d.folder
+                        && let Some(name) =
+                            next.folder.as_deref().and_then(|f| self.folder_named(f))
+                    {
+                        next.folder = Some(name.to_string());
+                    }
                 }
                 // Fold a burst of local quantity taps into one editable version.
                 // An ID made visible to sync is never amended.

@@ -14,6 +14,35 @@ pub fn err(e: impl ToString) -> String {
 pub fn id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
+fn archived(text: &str) -> Result<(crate::transfer::Archive, Vec<Revision>)> {
+    let mut archive = crate::transfer::archive(text)?;
+    let revisions = std::mem::take(&mut archive.revisions)
+        .into_iter()
+        .map(|v| serde_json::from_value(v).map_err(err))
+        .collect::<Result<_>>()?;
+    Ok((archive, revisions))
+}
+/// The decks an archive would show in the library, and its revision count.
+pub fn archived_decks(text: &str) -> Result<(Vec<Deck>, usize)> {
+    let (_, revisions) = archived(text)?;
+    let parents: HashSet<_> = revisions.iter().flat_map(|r| &r.parents).collect();
+    let mut shown = HashSet::new();
+    let decks = revisions
+        .iter()
+        .rev()
+        .filter(|r| {
+            !parents.contains(&r.revision_id) && !r.snapshot.deleted && shown.insert(&r.deck_id)
+        })
+        .map(|r| r.snapshot.clone())
+        .collect();
+    Ok((decks, revisions.len()))
+}
+/// Never leave a shortened file behind when the app closes during a write.
+pub fn replace_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    let pending = path.with_extension("tmp");
+    std::fs::write(&pending, bytes)?;
+    std::fs::rename(&pending, path)
+}
 pub fn now() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
@@ -512,6 +541,41 @@ impl Store {
                 return Err("No active decks found".into());
             }
             Ok(key)
+        })
+    }
+    /// Add an archive beside the current library, as Android does. A deck that
+    /// is already here gets a new identity instead of joining its history.
+    pub fn restore_archive(&self, text: &str) -> Result<()> {
+        let (archive, mut revisions) = archived(text)?;
+        self.tx(|c| {
+            let mut keys: HashMap<String, String> = HashMap::new();
+            for r in &revisions {
+                let known: bool = c
+                    .query_row(
+                        "select exists(select 1 from rev where deck=? or rid=?)",
+                        [&r.deck_id, &r.revision_id],
+                        |row| row.get(0),
+                    )
+                    .map_err(err)?;
+                if known {
+                    keys.entry(r.deck_id.clone()).or_insert_with(id);
+                }
+            }
+            let mut moved: HashMap<String, String> = HashMap::new();
+            for r in &mut revisions {
+                if let Some(key) = keys.get(&r.deck_id) {
+                    r.deck_id = key.clone();
+                    for p in &mut r.parents {
+                        *p = moved.get(p).cloned().ok_or("Missing archived parent")?;
+                    }
+                    let next = id();
+                    moved.insert(std::mem::replace(&mut r.revision_id, next.clone()), next);
+                }
+                insert(c, r, true)?;
+            }
+            let mut names = folders(c)?;
+            names.extend(archive.kept_folders.iter().cloned());
+            set(c, "folders", &json!(names).to_string())
         })
     }
     pub fn undo(&self, r: &Record) -> Result<Library> {
@@ -1029,6 +1093,55 @@ mod tests {
         assert_eq!(reverted.folder_layout(), before);
         assert_eq!(reverted.decks[0].deck.name, "Two");
         assert!(db.set_folders(&after, &before).is_err());
+    }
+    #[test]
+    fn restoring_an_archive_adds_copies_and_keeps_this_library() {
+        let deck = |name: &str, folder: Option<&str>| Deck {
+            name: name.into(),
+            folder: folder.map(Into::into),
+            ..Default::default()
+        };
+        let source = db();
+        source.set("catalog", crate::catalog::SAMPLE).unwrap();
+        let key = source.import(&[deck("First", Some("League"))]).unwrap();
+        let first = source.library().unwrap().decks.remove(0);
+        source.pull(0, 10).unwrap();
+        source
+            .save(&first, &deck("Second", Some("League")), true)
+            .unwrap();
+        let text = source.private_archive().unwrap();
+        let (decks, versions) = archived_decks(&text).unwrap();
+        assert_eq!((decks.len(), versions), (1, 2));
+        assert_eq!(decks[0].name, "Second");
+
+        // An empty computer keeps the original identities, so sync still matches.
+        let clean = db();
+        clean
+            .set("settings", r#"{"settings.theme":"DARK"}"#)
+            .unwrap();
+        clean.restore_archive(&text).unwrap();
+        let lib = clean.library().unwrap();
+        assert_eq!(lib.decks.len(), 1);
+        assert_eq!(lib.decks[0].id, key);
+        assert!(lib.folders.contains(&"League".into()));
+        assert_eq!(clean.versions(&key, false).unwrap().len(), 1);
+        assert_eq!(
+            clean.get("settings", "").unwrap(),
+            r#"{"settings.theme":"DARK"}"#
+        );
+
+        // Restoring beside the same deck adds a copy and leaves the original alone.
+        source.restore_archive(&text).unwrap();
+        let lib = source.library().unwrap();
+        assert_eq!(lib.decks.len(), 2);
+        assert!(lib.decks.iter().all(|r| !r.conflict));
+        let copy = lib.decks.iter().find(|r| r.id != key).unwrap();
+        assert_eq!(source.versions(&copy.id, false).unwrap().len(), 1);
+        assert_eq!(source.versions(&key, false).unwrap().len(), 1);
+
+        let before = source.library().unwrap().decks.len();
+        assert!(source.restore_archive("{}").is_err());
+        assert_eq!(source.library().unwrap().decks.len(), before);
     }
     #[test]
     fn private_archive_preserves_history_without_sharing_edits_or_secrets() {

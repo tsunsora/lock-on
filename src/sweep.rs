@@ -1297,20 +1297,49 @@ pub(super) fn settings_review(
                     a.invoke_dismiss();
                 }
                 43 => {
-                    row(size.height - 160.);
+                    row(size.height - 218.);
                     assert!(dir.join("private-archive.json").is_file());
-                    row(size.height - 286.);
+                    row(size.height - 338.);
                     assert!(dir.join("backup.json").is_file());
-                    row(size.height - 234.);
+                    row(size.height - 278.);
                     assert_eq!(a.get_dialog(), 18);
                     a.invoke_dismiss();
+                    row(size.height - 158.);
+                    assert_eq!(a.get_dialog(), 29);
+                    assert!(a.get_import_archive());
+                }
+                44 => {
+                    capture("restore");
+                    let before = state.borrow().lib.decks.len();
+                    a.invoke_act("choose".into(), 0);
+                    assert_eq!(a.get_dialog(), 0);
+                    assert!(state.borrow().lib.decks.len() > before);
+                }
+                45 => {
+                    a.invoke_dismiss_toast();
+                    a.invoke_open_deck("prototype-0".into());
+                }
+                46 => {
+                    let pane = (size.width * 0.375).max(386.);
+                    click(size.width - pane - 16. + 1.5 * (pane - 24.) / 5., 172.);
+                }
+                47 => {
+                    assert_eq!(a.get_editor_section(), 1);
+                    assert!(!a.get_analysis_unlinked().is_empty());
+                    click(size.width - 80., 257.);
+                }
+                48 => (),
+                49 => {
+                    capture("links");
+                    a.invoke_act("settings".into(), 0);
+                    section(3);
                     scroll(5000.);
                 }
-                44 if online => {
+                50 if online => {
                     row(150.);
                     assert!(a.get_update_busy());
                 }
-                45 if online => {
+                51 if online => {
                     let mut s = state.borrow_mut();
                     let State { updates, db, .. } = &mut *s;
                     updates.poll(db, &a).unwrap();
@@ -1320,7 +1349,7 @@ pub(super) fn settings_review(
                     capture("checked");
                     eprintln!("Update response {}", a.get_update_status());
                 }
-                44 | 45 => (),
+                50 | 51 => (),
                 _ => {
                     assert!(a.get_error().is_empty());
                     fs::write(

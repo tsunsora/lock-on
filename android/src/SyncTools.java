@@ -496,7 +496,8 @@ final class SyncTools {
                         ||known.optInt("port")!=info.getPort()||!known.optString("pin").equals(attr(info,"fp")))visible.add(info);
             }
             boolean first=visible.isEmpty()&&paired.isEmpty();
-            nearby.setGravity(first&&!sending?Gravity.CENTER_VERTICAL:Gravity.TOP);
+            // Keep the instructions beside the pairing buttons they describe.
+            nearby.setGravity(first&&!sending?Gravity.BOTTOM:Gravity.TOP);
             if(visible.isEmpty()){
                 if(first){
                     section(nearby,sending?"No paired computers":"Connect a computer");

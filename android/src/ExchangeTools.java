@@ -33,7 +33,10 @@ final class ExchangeTools {
     }
 
     static void importDeck(MainActivity a) {
-        paste(a,"");
+        importDeck(a,"");
+    }
+    static void importDeck(MainActivity a,String name) {
+        paste(a,name.isEmpty()?"":"# "+name+"\n");
     }
     private static void openFile(MainActivity a) {
         pick(a,new Intent(Intent.ACTION_OPEN_DOCUMENT)
@@ -248,6 +251,7 @@ final class ExchangeTools {
     private static void paste(MainActivity a, String input) {
         EditText field = new EditText(a);
         field.setText(input);
+        field.setSelection(field.length());
         field.setHint("# Deck name\n4 GD01-001\n// Side deck\n2 GD01-002");
         field.setMinLines(5);
         field.setMaxLines(12);

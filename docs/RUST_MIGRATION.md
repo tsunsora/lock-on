@@ -14,7 +14,7 @@ On Windows, close the app and back up your existing folder. If you installed wit
 
 Finish edits and let any sync complete. Save the archive outside the app.
 
-- On Windows, choose **Settings → Data & updates → Private migration archive → Save**.
+- On Windows, choose **Settings → Data & updates → Private migration archive → Save archive**.
 - On Android, choose **Settings → Backups & migration → Save library with history**.
 
 Keep archives private. They are unencrypted and can include deleted decks, prior versions, conflicting revisions, folders, synced preferences and the catalog. Artwork files, local layout, open tabs and pairing credentials stay on the device.
@@ -23,7 +23,9 @@ Keep archives private. They are unencrypted and can include deleted decks, prior
 
 ### Windows
 
-Extract the Windows portable ZIP and open PowerShell in the extracted folder. Choose a new destination whose parent already exists. This example reads the archive from Downloads and creates a separate installation.
+Choose **Settings → Data & updates → Restore private archive → Restore**, review the decks and select **Restore copies**. Windows adds the decks, folders and revision history beside your current library. Your settings and card list stay the same.
+
+To start a separate installation that also uses the archived settings and catalog, extract the Windows portable ZIP and open PowerShell in the extracted folder. Choose a new destination whose parent already exists. This example reads the archive from Downloads and creates a separate installation.
 
 ```powershell
 & ".\Lock On.exe" --migrate "$HOME\Downloads\lock-on-archive.json" "$HOME\Lock On Migrated" | Out-Null

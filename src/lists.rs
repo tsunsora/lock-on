@@ -8,7 +8,7 @@ use crate::{
 use base64::{Engine, engine::general_purpose::STANDARD};
 use regex::Regex;
 use serde_json::Value;
-use std::sync::LazyLock;
+use std::{cell::LazyCell, collections::HashMap, sync::LazyLock};
 pub fn sorted<'a>(d: &'a Deck, c: &'a Catalog, order: i32) -> Vec<&'a Entry> {
     let mut entries: Vec<_> = d.entries.iter().collect();
     entries.sort_by_key(|e| {
@@ -266,7 +266,7 @@ fn parse(input: &str, c: &Catalog, name: &str, allow_backup: bool) -> Result<(Ve
         let v: Value = serde_json::from_str(raw).map_err(err)?;
         if v["format"] == "lock-on-archive" {
             return Err(
-                "Use --migrate with a new profile to restore this archive and its history.".into(),
+                "This is a private archive. Restore it from the backup options in Settings.".into(),
             );
         }
         if v["format"] == "lock-on-backup" || v.get("decks").is_some() {
@@ -297,6 +297,45 @@ fn parse(input: &str, c: &Catalog, name: &str, allow_backup: bool) -> Result<(Ve
         LazyLock::new(|| Regex::new(r"(?i)\b[A-Z]{1,6}\d*-\d+[a-z0-9_]*(?:-p\d+)?\b").unwrap());
     static COUNT: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^([+-]?\d+(?:\.\d+)?)(?:\s*[xX×]\s+|[xX×]|\s+)").unwrap());
+    static MARKED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[xX×](\d+)\s+").unwrap());
+    // A count can follow the card. A plain number only counts after its ID or
+    // full name, because names such as "Side 7" also end in a number.
+    static AFTER_ID: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)^([A-Z]{1,6}\d*-\d+(?:[_-]p\d+)?)(?:\s*[x×]\s*|\s*[,;:]\s*|\s+)(\d+)$")
+            .unwrap()
+    });
+    static AFTER: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^(.*\S)\s+([xX×]?)(\d+)$").unwrap());
+    let names = LazyCell::new(|| {
+        let mut names: HashMap<String, Vec<_>> = HashMap::new();
+        for card in c.cards.iter().filter(|v| v.playable()) {
+            names
+                .entry(crate::model::fold(&card.name))
+                .or_default()
+                .push(card);
+        }
+        names
+    });
+    let resolve = |id: &str| -> Option<(String, Option<String>)> {
+        if c.card(id).is_some() {
+            return Some((id.into(), None));
+        }
+        if let Some((card, p)) = c.cards.iter().find_map(|v| {
+            v.variants
+                .iter()
+                .find(|p| p.0.eq_ignore_ascii_case(id))
+                .map(|p| (v, p))
+        }) {
+            return Some((card.card_number.clone(), Some(p.0.clone())));
+        }
+        let (base, _) = id.split_once('_')?;
+        c.card(base).map(|_| (base.to_string(), None))
+    };
+    let find_ids = |text: &str| -> Vec<String> {
+        CARD.find_iter(text)
+            .map(|m| m.as_str().to_ascii_uppercase().replace("-P", "_P"))
+            .collect()
+    };
     let mut zone = "MAIN";
     for raw in raw.lines() {
         let line = raw.trim();
@@ -313,6 +352,12 @@ fn parse(input: &str, c: &Catalog, name: &str, allow_backup: bool) -> Result<(Ve
             .trim_start_matches(['/', '#', '[', '=', '-'])
             .trim()
             .to_lowercase();
+        // "Side 7" is a card, while a lone "Resource" is a heading.
+        let named = line.contains(' ') && names.contains_key(&crate::model::fold(line));
+        let card = named
+            || AFTER.captures(line).is_some_and(|m| {
+                !m[2].is_empty() && names.contains_key(&crate::model::fold(&m[1]))
+            });
         if lower.starts_with("tags:") {
             d.tags = line
                 .split_once(':')
@@ -323,57 +368,92 @@ fn parse(input: &str, c: &Catalog, name: &str, allow_backup: bool) -> Result<(Ve
                 .collect();
             continue;
         }
-        if lower.starts_with("side")
-            || lower.starts_with("considering")
-            || lower.starts_with("maybe")
+        if !card
+            && (lower.starts_with("side")
+                || lower.starts_with("considering")
+                || lower.starts_with("maybe"))
         {
             zone = "CONSIDERING";
             continue;
         }
-        if lower.starts_with("resource") {
+        if !card && lower.starts_with("resource") {
             zone = "RESOURCE";
             continue;
         }
-        if lower.starts_with("main") || lower.starts_with("deck") {
+        if !card && (lower.starts_with("main") || lower.starts_with("deck")) {
             zone = "MAIN";
             continue;
         }
         if line.starts_with("//") || line.starts_with('#') {
             continue;
         }
-        let quantity = COUNT.captures(line);
-        let n = quantity
-            .as_ref()
-            .map_or(Ok(1), |v| v[1].parse::<i32>())
-            .map_err(err)?;
+        let leading = if card {
+            None
+        } else {
+            COUNT.captures(line).or_else(|| MARKED.captures(line))
+        };
+        let (mut label, mut count) = match &leading {
+            Some(m) => (&line[m[0].len()..], m.get(1).map(|v| v.as_str())),
+            None => (line, None),
+        };
+        if count.is_none() && !named {
+            if let Some(m) = AFTER_ID.captures(line) {
+                label = m.get(1).unwrap().as_str();
+                count = m.get(2).map(|v| v.as_str());
+            } else if let Some(m) = AFTER.captures(line) {
+                let head = m.get(1).unwrap().as_str();
+                // Only trust a bare number when "ID name" is already complete.
+                let complete = || {
+                    let (id, name) = head.split_once(char::is_whitespace)?;
+                    let (number, _) = resolve(find_ids(id).first()?)?;
+                    let card = c.card(&number)?;
+                    (crate::model::fold(name.trim()) == crate::model::fold(&card.name))
+                        .then_some(())
+                };
+                if !m[2].is_empty() || complete().is_some() {
+                    label = head;
+                    count = m.get(3).map(|v| v.as_str());
+                }
+            }
+        }
+        let n = count.map_or(Ok(1), str::parse::<i32>).map_err(err)?;
         if !(1..=1000).contains(&n) {
             return Err("Invalid copy count".into());
         }
-        let label = quantity.as_ref().map_or(line, |m| &line[m[0].len()..]);
-        let mut ids: Vec<String> = CARD
-            .find_iter(label)
-            .map(|m| m.as_str().to_ascii_uppercase().replace("-P", "_P"))
+        let mut ids = find_ids(label);
+        // Names such as "Gundam NT-1" contain text shaped like a card number.
+        // Prefer a known number, then a name, then keep a number this catalog lacks.
+        let known: Vec<_> = ids
+            .iter()
+            .filter(|id| resolve(id).is_some())
+            .cloned()
             .collect();
-        if ids.is_empty() {
-            let key = crate::model::fold(label.trim());
-            let mut choices = c
-                .cards
-                .iter()
-                .filter(|v| v.playable() && crate::model::fold(&v.name) == key);
-            let card = choices.next().ok_or_else(|| {
-                format!(
-                    "Unrecognized line: {}",
-                    line.chars().take(55).collect::<String>()
-                )
-            })?;
-            if let Some(other) = choices.next() {
-                return Err(format!(
-                    "{} matches {} and {}. Use a card number.",
-                    card.name, card.card_number, other.card_number
-                ));
+        if !known.is_empty() {
+            if known.len() < ids.len() && count.is_some() {
+                ids = known;
             }
-            ids.push(card.card_number.clone())
-        } else if quantity.is_some()
+        } else {
+            match names
+                .get(&crate::model::fold(label.trim()))
+                .map(Vec::as_slice)
+            {
+                Some([card]) => ids = vec![card.card_number.clone()],
+                Some([card, other, ..]) => {
+                    return Err(format!(
+                        "{} matches {} and {}. Use a card number.",
+                        card.name, card.card_number, other.card_number
+                    ));
+                }
+                _ if ids.is_empty() => {
+                    return Err(format!(
+                        "Unrecognized line: {}",
+                        line.chars().take(55).collect::<String>()
+                    ));
+                }
+                _ => (),
+            }
+        }
+        if count.is_some()
             || !CARD
                 .replace_all(line, "")
                 .chars()
@@ -382,22 +462,7 @@ fn parse(input: &str, c: &Catalog, name: &str, allow_backup: bool) -> Result<(Ve
             ids.truncate(1)
         }
         for id in ids {
-            let (number, printing) = if c.card(&id).is_some() {
-                (id, None)
-            } else if let Some((card, p)) = c.cards.iter().find_map(|v| {
-                v.variants
-                    .iter()
-                    .find(|p| p.0.eq_ignore_ascii_case(&id))
-                    .map(|p| (v, p))
-            }) {
-                (card.card_number.clone(), Some(p.0.clone()))
-            } else if let Some((base, _)) = id.split_once('_')
-                && c.card(base).is_some()
-            {
-                (base.to_string(), None)
-            } else {
-                (id, None)
-            };
+            let (number, printing) = resolve(&id).unwrap_or((id, None));
             let section = if zone == "MAIN" && c.card(&number).is_some_and(|v| v.kind == "RESOURCE")
             {
                 "RESOURCE"

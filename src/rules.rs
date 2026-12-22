@@ -84,6 +84,8 @@ pub struct Analysis {
     pub types: BTreeMap<String, i32>,
     pub colors: BTreeMap<String, i32>,
     pub links: Vec<String>,
+    /// Units with a link condition that no pilot in the deck meets.
+    pub unlinked: Vec<String>,
 }
 impl Analysis {
     pub fn new(cat: &Catalog, d: &Deck) -> Self {
@@ -183,28 +185,62 @@ impl Analysis {
                 r.max_colors
             ))
         }
+        // Command cards with a Pilot effect pair as the pilot they name, and
+        // some pilots state that they also count as another name.
+        let bracketed = |c: &'_ Card, marker: &str| -> Vec<String> {
+            c.display()
+                .split(marker)
+                .skip(1)
+                .filter_map(|t| t.trim_start().strip_prefix('[')?.split_once(']'))
+                .map(|(name, _)| name.trim().to_string())
+                .collect()
+        };
+        let pilots: Vec<_> = cards
+            .iter()
+            .filter_map(|c| {
+                let names = match c.kind.as_str() {
+                    "PILOT" => {
+                        let mut names = vec![c.name.clone()];
+                        names.extend(bracketed(c, "name is also treated as"));
+                        names
+                    }
+                    "COMMAND" => bracketed(c, "【Pilot】"),
+                    _ => vec![],
+                };
+                let label = names.first()?.clone();
+                let names: Vec<_> = names.iter().map(|n| n.to_lowercase()).collect();
+                let traits: Vec<_> = c.traits.iter().map(|t| t.to_lowercase()).collect();
+                Some((label, names, traits))
+            })
+            .collect();
         for u in cards.iter().filter(|c| c.kind == "UNIT") {
             let Some(link) = &u.link else { continue };
+            let condition = link;
             let link = link.to_lowercase();
-            let tr = link
-                .split_once("trait")
-                .and_then(|(_, v)| v.trim().strip_prefix('('))
-                .and_then(|v| v.split_once(')'))
-                .map(|(t, _)| t.trim());
-            let pilots: Vec<_> = cards
-                .iter()
-                .filter(|p| {
-                    p.kind == "PILOT"
-                        && match tr {
-                            Some(t) => p.traits.iter().any(|v| v.to_lowercase() == t),
-                            None => link.contains(&p.name.to_lowercase()),
-                        }
-                })
-                .map(|c| c.name.as_str())
-                .collect();
-            if !pilots.is_empty() {
+            let mut matching: Vec<&str> = vec![];
+            for (label, names, traits) in &pilots {
+                let linked = link.split(" / ").any(|choice| {
+                    match choice
+                        .split_once("trait")
+                        .and_then(|(_, v)| v.trim().strip_prefix('('))
+                        .and_then(|v| v.split_once(')'))
+                    {
+                        Some((t, _)) => traits.iter().any(|v| v == t.trim()),
+                        None => names.iter().any(|n| choice.contains(n.as_str())),
+                    }
+                });
+                if linked && !matching.contains(&label.as_str()) {
+                    matching.push(label);
+                }
+            }
+            if matching.is_empty() {
+                let row = format!("{}   →   {condition}", u.name);
+                if !s.unlinked.contains(&row) {
+                    s.unlinked.push(row)
+                }
+            } else {
                 s.links
-                    .push(format!("{}   →   {}", u.name, pilots.join(", ")))
+                    .push(format!("{}   →   {}", u.name, matching.join(", ")))
             }
         }
         s
@@ -284,6 +320,78 @@ pub fn changes(old: &Deck, now: &Deck) -> Vec<String> {
 #[cfg(test)]
 mod test {
     use super::*;
+    #[test]
+    fn links_cover_every_trait_command_pilots_and_name_aliases() {
+        let mut cat: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        cat.cards.truncate(6);
+        for (i, (name, kind, link, traits, text)) in [
+            (
+                "Two traits",
+                "UNIT",
+                Some("Pilot with trait (Teiwaz) / Pilot with trait (Tekkadan)"),
+                "",
+                "",
+            ),
+            ("By command", "UNIT", Some("Lowe Guele"), "", ""),
+            ("By alias", "UNIT", Some("Char Aznable"), "", ""),
+            ("Orga", "PILOT", None, "Tekkadan", ""),
+            (
+                "Red Frame",
+                "COMMAND",
+                None,
+                "",
+                "【Main】Draw 1.\n【Pilot】[Lowe Guele]",
+            ),
+            (
+                "Quattro",
+                "PILOT",
+                None,
+                "",
+                "This card's name is also treated as [Char Aznable].\n",
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let c = &mut cat.cards[i];
+            c.name = name.into();
+            c.kind = kind.into();
+            c.link = link.map(Into::into);
+            c.traits = traits.split_terminator(',').map(Into::into).collect();
+            c.text = text.into();
+            c.corrected_text = None;
+        }
+        cat.prepare();
+        let d = Deck {
+            entries: cat
+                .cards
+                .iter()
+                .map(|c| crate::model::Entry {
+                    card_number: c.card_number.clone(),
+                    section: "MAIN".into(),
+                    quantity: 1,
+                    printing_id: None,
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let full = Analysis::new(&cat, &d);
+        assert!(full.unlinked.is_empty());
+        let mut alone = d.clone();
+        alone.entries.truncate(3);
+        let alone = Analysis::new(&cat, &alone);
+        assert!(alone.links.is_empty());
+        assert_eq!(alone.unlinked.len(), 3);
+        assert_eq!(alone.unlinked[1], "By command   →   Lowe Guele");
+        assert_eq!(
+            full.links,
+            [
+                "Two traits   →   Orga",
+                "By command   →   Lowe Guele",
+                "By alias   →   Quattro"
+            ]
+        );
+    }
     #[test]
     fn validation_keeps_rule_order_and_colors_without_building_charts() {
         let mut cat: Catalog =

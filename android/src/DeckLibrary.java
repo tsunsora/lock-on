@@ -207,8 +207,8 @@ final class DeckLibrary {
                 conflicts|=row.optBoolean("conflict");
                 legal|=row.optBoolean("legal")&&!row.optBoolean("conflict");
                 drafts|=!row.optBoolean("legal")||row.optBoolean("conflict");
-                queries.add((row.optString("name")+" "+f+" "+row.optString("cards")+" "+
-                    row.optString("notes")+" "+join(row.optJSONArray("tags")," ")).toLowerCase(Locale.ROOT));
+                queries.add(fold(row.optString("name")+" "+f+" "+row.optString("cards")+" "+
+                    row.optString("notes")+" "+join(row.optJSONArray("tags")," ")));
             }
             if(folder!=null&&!folders.containsKey(folder))folder=null;
             // A search should never move the library under the user's finger.
@@ -277,7 +277,7 @@ final class DeckLibrary {
         }
     }
     private void filter(boolean top){
-        String query=search.getText().toString().trim().toLowerCase(Locale.ROOT);
+        String query=fold(search.getText().toString().trim());
         Arrays.fill(counts,0);
         displayed.clear();
         for(int i=0;i<rows.size();i++){
@@ -310,6 +310,23 @@ final class DeckLibrary {
             status==1?"No legal decks here yet. Open a draft to see what it needs.":
             status==2?"No drafts here.":status==3?"No conflicts here.":
             "This folder is empty. Create a deck here or move one from another folder.");
+    }
+    /** Match "zaku ii" to "Zaku Ⅱ" and "lodz" to "Łódź", like the card search in Rust. */
+    static String fold(String text){
+        String plain=text.toLowerCase(Locale.ROOT);
+        for(int i=0;i<plain.length();i++)if(plain.charAt(i)>127){
+            plain=java.text.Normalizer.normalize(plain,java.text.Normalizer.Form.NFKD).replaceAll("\\p{M}+","")
+                .replace("ł","l").replace("ø","o").replace("đ","d").replace("ß","ss").replace("æ","ae").replace("œ","oe")
+                .replace("ν","nu").replace("ξ","xi").replace("∀","turn a")
+                .replaceAll("[’‘ʼ]","'").replaceAll("[“”]","\"").replaceAll("[‐‑–—]","-");
+            break;
+        }
+        return plain;
+    }
+    private String existing(String name){
+        String wanted=name.trim();
+        for(String f:folders.keySet())if(f.equalsIgnoreCase(wanted))return f;
+        return wanted;
     }
     private static double winRate(JSONObject row){
         int games=row.optInt("games");return games==0?-1:row.optInt("wins")/(double)games;
@@ -393,11 +410,13 @@ final class DeckLibrary {
             choices.add(new Choice(label+" · "+folders.get(f),f.equals(folder)?"check":"folder",()->select(f)));
         }
         choices.add(new Choice("New folder","folderplus",()->prompt(a,"New folder","Folder name","",name->
-            a.apply("folder",obj("name",name).toString(),0,()->{folder=name;status=0;refresh();}))));
+            a.apply("folder",obj("name",name).toString(),0,()->{folder=existing(name);status=0;refresh();}))));
         if(folder!=null&&!folder.isEmpty()){
             String current=folder;
             choices.add(new Choice("Rename folder","edit",()->prompt(a,"Rename folder","Folder name",current,name->
-                a.apply("folder",obj("old",current,"name",name).toString(),0,()->{folder=name;refresh();}))));
+                a.apply("folder",obj("old",current,"name",name).toString(),0,()->{
+                    folder=name.trim().equalsIgnoreCase(current)?name.trim():existing(name);refresh();
+                }))));
             choices.add(new Choice("Remove folder","trash",()->confirm(a,"Remove folder?",
                 "Decks in "+current+" will become unfiled.","Remove",()->a.send("folder",obj("old",current).toString(),0))));
         }
@@ -412,7 +431,7 @@ final class DeckLibrary {
             status=0;search.setText("");
             if(dest==null||dest.isEmpty())a.send("new",name,0);
             else a.apply("new",name,0,()->saveDetails(name,dest,null));
-        });
+        },"Import a list",name->ExchangeTools.importDeck(a,name));
     }
     private void saveDetails(String name,String dest,Runnable success){
         JSONObject d=a.snapshot;

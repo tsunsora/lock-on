@@ -25,7 +25,7 @@ The footer stays in place. Use **Back**, **Next**, the step markers or the left 
 
 ### Decks (top level)
 
-Search by deck or card, browse folders and check which lists are legal. On Windows, the sidebar shows library and folder counts. Each gallery tile shows one cover with the deck colors beside the name. The menu holds actions for that deck.
+Search by deck or card, browse folders and check which lists are legal. **New deck** starts an empty deck or imports a list. On Windows, the sidebar shows library and folder counts. Each gallery tile shows one cover with the deck colors beside the name. The menu holds actions for that deck.
 
 Windows keeps open decks in tabs. Closing a tab leaves the saved deck in the library. Android opens one deck at a time. Return to Decks to choose another.
 
@@ -33,7 +33,7 @@ Windows keeps open decks in tabs. Closing a tab leaves the saved deck in the lib
 
 - **Build the list.** Search the catalog by name, card number or effect. Pick the main deck or side deck before adding cards. In the grid, quantity controls sit directly below the artwork. Use list view or open the card for its name.
 - **Choose a printing.** Selecting alternate art updates the preview and keeps card details open. Windows can remember a printing for the next copy you add to the selected section. Android lets you pick an artwork for Main, Side or Both before or after adding a card. Set the deck cover from card details.
-- **Check the list.** Review the main deck count, legality and level and cost curves. The side deck stays separate from the main count.
+- **Check the list.** Review the main deck count, legality and level and cost curves. On Windows, open Links in Analysis to see which units have a pilot in the deck and which still need one. The side deck stays separate from the main count.
 - **Practice.** Draw five cards, optionally put the hand on the bottom of the deck and draw five more. Keep the hand to set six shields. Reveal or hide them and practice draws without editing the deck.
 - **Track changes.** Record match results and compare saved versions. Restoring an earlier card list keeps current deck details and match records.
 - **Share.** Export a list or image. The image shows main deck cards in rows of five with a cover, quantities, printing numbers and a level chart. The QR code includes resources. Images are 2,160 pixels wide on Windows and 1,200 on Android.
@@ -48,7 +48,7 @@ Search, sort and filter the catalog. Open a card for its artwork, printings, sta
 
 ### Sync (top level)
 
-1. Connect both devices to the same network. Open **Sync** on Android and choose the phone on Windows. If discovery fails, use the desktop QR code or address.
+1. Connect both devices to the same network. Open **Sync** on Android and choose the phone on Windows. When Windows finds no devices, its Devices page shows a QR code, address and pairing code to use instead.
 2. Compare the six digits on both devices before confirming a pairing. Open **Sync** on Android to check requests and start a manual merge.
 3. Choose the [transfer method](ARCHITECTURE.md#local-network) for the task. **Merge** exchanges revisions. **Send decks** creates separate copies with notes and tags, leaving folders and match history behind. **Mirror** replaces the receiving library. Back up both devices first.
 

@@ -13,6 +13,7 @@ use std::{
 const INSTALLED: &str = env!("CARGO_PKG_VERSION");
 const KEY: &str = "appUpdater";
 const DAY: i64 = 86_400_000;
+const HOUR: i64 = 3_600_000;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -341,9 +342,12 @@ impl Updates {
                 Event::Downloaded(Ok(())) => {
                     self.ready = true;
                 }
-                Event::Downloaded(Err(e)) | Event::Checked(Err(e)) => {
+                Event::Checked(Err(e)) => {
+                    // Being offline once should not postpone the check by a day.
+                    self.next = now() + HOUR;
                     self.problem = Some(e);
                 }
+                Event::Downloaded(Err(e)) => self.problem = Some(e),
                 Event::Progress(_) => unreachable!(),
             }
             self.present(app);

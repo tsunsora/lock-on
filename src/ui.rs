@@ -2223,10 +2223,17 @@ export component App inherits Window {
                     }
                     SettingRow {
                         title: "Private migration archive";
-                        detail: "Includes history, deleted decks, folders, synced settings and the card list. Keep private. Restore with --migrate.";
+                        detail: "Includes history, deleted decks, folders, synced settings and the card list. Keep private.";
                         Action {
                             x: parent.width - self.width; width: 144px; height: 40px;
                             label: "Save archive"; glyph: @image-url("../assets/export.svg"); fire => {root.act("pref-archive",0);}
+                        }
+                    }
+                    SettingRow {
+                        title: "Restore private archive"; detail: "Adds its decks, folders and history as copies. Your settings and card list stay the same.";
+                        Action {
+                            x: parent.width - self.width; width: 144px; height: 40px;
+                            label: "Restore"; glyph: @image-url("../assets/download.svg"); fire => {root.act("restore-archive",0);}
                         }
                     }
                 }
@@ -2262,6 +2269,7 @@ export component App inherits Window {
     in property <string> average-cost;
     in property <[int]> analysis-counts;
     in property <string> analysis-links;
+    in property <string> analysis-unlinked;
     in property <string> analysis-issues;
     in-out property <int> editor-section;
     property <length> right-width: clamp(editor-width > 0px ? editor-width : self.width * 0.375, 386px, max(386px, self.width - 546px));
@@ -2708,7 +2716,7 @@ export component App inherits Window {
             border-radius: 6px; background: Palette.thumb;
             animate x { duration: Motion.medium; easing: cubic-bezier(0.2,0,0,1); }
         }
-        for label[i] in ["Deck", "Side"]: Action {
+        for label[i] in ["Main", "Side"]: Action {
             x:4px + i*73px;y:4px;height:32px;width:73px;label:label;
             glyph:i==0 ? @image-url("../assets/decks.svg") : @image-url("../assets/side.svg");icon-size:16px;type-size:13px;
             selected: root.side == (i == 1); plain: true;
@@ -3222,6 +3230,7 @@ export component App inherits Window {
             content-height:mix.y + mix.height;
             property <bool> level-selected;
             property <bool> show-links;
+            property <bool> has-links:root.analysis-links!="" || root.analysis-unlinked!="";
             property <bool> by-level:root.cost-bars.length==0 || (self.level-selected && root.level-bars.length>0);
             property <[Bar]> bars:self.by-level ? root.level-bars : root.cost-bars;
             graph := DeckCue { length: 190ms; on-entry: true; }
@@ -3238,7 +3247,7 @@ export component App inherits Window {
                     x:i*(self.width + 8px);width:(parent.width - 16px)/3; border-radius:12px;background:Palette.control;
                     Label {x:12px;y:10px;height:22px;text:title;color:Palette.muted;font-size:12px;font-weight:600;}
                     Heading {x:12px;y:32px;height:34px;text:root.analysis-counts[i];font-size:22px;}
-                    if i==2 && root.analysis-links!="": Rectangle {
+                    if i==2 && chart.has-links: Rectangle {
                         border-radius:12px;
                         background:link-hit.has-hover ? Palette.accent.with-alpha(9%) : transparent;
                         animate background {duration:Motion.short;}
@@ -3256,10 +3265,17 @@ export component App inherits Window {
             }
             links := Rectangle {
                 x:0px;y:stats.y + stats.height + 12px;width:issues.width;
-                height:parent.show-links && root.analysis-links!="" ? pilots.preferred-height + 24px : 0px;
+                property <length> linked-height:root.analysis-links=="" ? 0px : pilots.preferred-height;
+                property <length> gap:root.analysis-links=="" || root.analysis-unlinked=="" ? 0px : 14px;
+                height:parent.show-links && chart.has-links ? 24px + self.linked-height + self.gap
+                    + (root.analysis-unlinked=="" ? 0px : 24px + missing.preferred-height) : 0px;
                 animate height {duration:Motion.medium; easing:ease-out;}
                 background:Palette.control;border-radius:12px;clip:true;
                 pilots := Label {x:12px;y:12px;width:parent.width - 24px;text:root.analysis-links;wrap:word-wrap;}
+                if root.analysis-unlinked!="": Label {x:12px;y:12px + parent.linked-height + parent.gap;height:20px;
+                    text:"No pilot in this deck";color:Palette.muted;font-size:12px;font-weight:600;}
+                missing := Label {x:12px;y:36px + parent.linked-height + parent.gap;width:parent.width - 24px;
+                    text:root.analysis-unlinked;color:Palette.muted;wrap:word-wrap;}
             }
             curve := Rectangle {
                 x:0px;y:links.y + links.height + (links.height>0px ? 12px : 0px);width:issues.width;
@@ -3586,9 +3602,10 @@ export component App inherits Window {
             opacity: 1 - 0.30 * sync-page.shift;
             width:parent.width;height:parent.height - sync-footer.height - self.y - 8px;
             property <int> others:root.sync-peers.length - root.paired-count;
+            property <bool> pairing:root.sync-peers.length==0 && !root.sync-sending && root.pair-code!="";
             property <length> paired-height:root.paired-count>0 ? 64px + root.paired-count*84px : 0px;
             property <length> nearby-y:self.paired-height + (root.paired-count>0 && self.others>0 ? 16px : 0px);
-            property <length> nearby-height:self.others>0 ? 64px + self.others*84px : root.paired-count==0 ? 114px : 0px;
+            property <length> nearby-height:self.others>0 ? 64px + self.others*84px : root.paired-count==0 ? (self.pairing ? 316px : 114px) : 0px;
             content-height:self.nearby-y + self.nearby-height + 62px;
             property <length> row-width: Layout.row-width(self.visible-width, self.content-height, self.visible-height);
             content-width:self.visible-width;
@@ -3610,6 +3627,18 @@ export component App inherits Window {
                     }
                     Heading {x:64px;y:14px;height:28px;text:"Looking for devices…";font-size:16px;}
                     Label {x:64px;y:46px;height:24px;width:parent.width - 72px;color:Palette.muted;text:"Open Lock On on the other device and use the same network.";}
+                }
+                if sync-list.pairing: Rectangle {
+                    x:16px;y:108px;width:parent.width - 32px;height:196px;
+                    Rectangle {y:0px;height:1px;background:Palette.line;}
+                    Rectangle {x:0px;y:16px;width:176px;height:176px;border-radius:8px;background:white;
+                        Image {source:root.pair-image;width:164px;height:164px;image-fit:contain;image-rendering:pixelated;}}
+                    Heading {x:200px;y:20px;height:28px;width:parent.width - 200px;text:"Pair a phone";font-size:16px;}
+                    Label {x:200px;y:50px;height:44px;width:parent.width - 200px;wrap:word-wrap;vertical-alignment:top;color:Palette.muted;
+                        text:"Scan this in Sync on your phone, or enter the address and code.";}
+                    Heading {x:200px;y:100px;height:28px;width:parent.width - 200px;font-size:16px;text:root.pair-address + "   ·   " + root.pair-code;}
+                    Action {x:200px;y:148px;width:112px;label:"New code";fire=>{root.act("new-code",0);}}
+                    if root.address-count>1: Action {x:320px;y:148px;width:136px;label:"Next address";fire=>{root.act("address",0);}}
                 }
             }
             for peer[i] in root.sync-peers: Rectangle {
@@ -3636,11 +3665,11 @@ export component App inherits Window {
             Action {x:(sync-list.row-width - self.width)/2;y:parent.content-height - 52px;width:174px;label:"Troubleshoot";glyph:@image-url("../assets/info.svg");plain:true;fire=>{root.act("sync-help",0);}}
         }
         sync-footer := Rectangle {
-            height:root.sync-notice=="" ? 68px : 102px;
+            height:sync-list.pairing ? (root.sync-notice=="" ? 0px : 34px) : root.sync-notice=="" ? 68px : 102px;
             y: min(parent.height - self.height, sync-list.y + sync-list.content-height + 12px);
             Label {x:0px;y:0px;width:parent.width;height:30px;text:root.sync-notice;color:Palette.muted;}
             property <bool> quick:root.paired-count==1 && !root.sync-sending;
-            Action {x:parent.width - self.width - (sync-footer.quick ? 148px : 0px);y:parent.height - 60px;width:256px;height:42px; prominent:root.sync-peers.length==0;
+            if !sync-list.pairing: Action {x:parent.width - self.width - (sync-footer.quick ? 148px : 0px);y:parent.height - 60px;width:256px;height:42px; prominent:root.sync-peers.length==0;
                 label:"Show QR code and address";glyph:@image-url("../assets/qr.svg");fire=>{root.act("sync-address",0);}}
             if self.quick: Action {x:parent.width - 140px;y:parent.height - 60px;width:132px;height:42px;
                 label:root.sync-wait[0] ? "Cancel" : "Sync now";prominent:true;
@@ -3807,7 +3836,7 @@ export component App inherits Window {
             background:Palette.light ? #fff : Palette.panel;border-radius:24px;
             TouchArea {}
             Heading {x:24px;y:16px;height:44px;font-size:24px;
-                text:root.dialog==29 ? "Review import" : root.pasting-list ? "New deck" : "Import decks";}
+                text:root.dialog==29 ? (root.import-archive ? "Restore archive" : "Review import") : root.pasting-list ? "New deck" : "Import decks";}
             if root.dialog==18: Rectangle {
                 x:24px;y:70px;width:parent.width - 48px;height:parent.height - 94px;
                 property <length> form-height:root.import-backup ? 0px : root.pasting-list ? 154px : 56px;
@@ -3860,9 +3889,9 @@ export component App inherits Window {
                         Label {x:12px;width:parent.width - 24px;wrap:word-wrap;text:root.options[n+2].label;}
                     }
                 }
-                Action { in-modal: true; x:parent.width - 250px;y:parent.height - 42px;width:92px;height:42px;plain:true;label:"Back";fire=>{root.act("choose",1);}}
+                Action { in-modal: true; x:parent.width - 250px;y:parent.height - 42px;width:92px;height:42px;plain:true;label:root.import-archive ? "Cancel" : "Back";fire=>{root.act("choose",1);}}
                 Action { in-modal: true; x:parent.width - 150px;y:parent.height - 42px;width:150px;height:42px;
-                    prominent:true;label:"Import copies";fire=>{root.act("choose",0);}}
+                    prominent:true;label:root.import-archive ? "Restore copies" : "Import copies";fire=>{root.act("choose",0);}}
             }
         }
     }
@@ -3959,6 +3988,7 @@ export component App inherits Window {
     in property <bool> pasting-list;
     in property <bool> import-backup;
     in property <string> import-summary;
+    in property <bool> import-archive;
     in property <string> catalog-title;
     in property <string> catalog-version;
     in property <string> catalog-installed;

@@ -73,6 +73,52 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn lists_accept_counts_after_the_card_and_names_that_look_like_numbers() {
+        let mut c: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        c.cards[0].name = "Gundam NT-1".into();
+        c.cards[1].name = "Side 7".into();
+        c.cards[2].name = "0 Gundam".into();
+        c.prepare();
+        let ids: Vec<_> = c.cards[..3].iter().map(|v| v.card_number.clone()).collect();
+        let read = |text: &str| {
+            let deck = import(text, &c, "").unwrap().remove(0);
+            deck.entries
+                .iter()
+                .map(|e| (e.card_number.clone(), e.quantity))
+                .collect::<Vec<_>>()
+        };
+        let (a, b, z) = (&ids[0], &ids[1], &ids[2]);
+        for line in [
+            format!("4 {a}"),
+            format!("x4 {a}"),
+            format!("{a} 4"),
+            format!("{a} x4"),
+            format!("{a}x4"),
+            format!("{a} x 4"),
+            format!("{a},4"),
+            format!("{a}\t4"),
+            format!("{a} Gundam NT-1 x4"),
+            format!("{a} Gundam NT-1 4"),
+            format!("4 Gundam NT-1 ({a})"),
+            "4 Gundam NT-1".into(),
+            "Gundam NT-1 x4".into(),
+        ] {
+            assert_eq!(read(&line), [(a.clone(), 4)], "{line}");
+        }
+        assert_eq!(read(&format!("{a} Gundam NT-1")), [(a.clone(), 1)]);
+        assert_eq!(read("Side 7"), [(b.clone(), 1)]);
+        assert_eq!(read("3 Side 7"), [(b.clone(), 3)]);
+        assert_eq!(read("Side 7 x3"), [(b.clone(), 3)]);
+        assert_eq!(read(&format!("{b} Side 7")), [(b.clone(), 1)]);
+        assert_eq!(read("0 Gundam"), [(z.clone(), 1)]);
+        assert_eq!(read("2 0 Gundam"), [(z.clone(), 2)]);
+        assert_eq!(read(&format!("{a}, {b}")), [(a.clone(), 1), (b.clone(), 1)]);
+        // Cards from a newer catalog stay in the list.
+        assert_eq!(read("GD99-001 x2"), [("GD99-001".into(), 2)]);
+        assert!(import(&format!("{a} x0"), &c, "").is_err());
+    }
+
+    #[test]
     fn backup_detection_distinguishes_deck_lists_from_backup_metadata() {
         let c: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
         let mut data: Value =
