@@ -18,7 +18,22 @@ final class ChoiceMenu {
     private final LinearLayout list;
     private View current;
 
+    static final class Action {
+        final String label,icon,detail;
+        final Runnable invoke;
+        Action(String label,String icon,String detail,Runnable invoke){
+            this.label=label;this.icon=icon;this.detail=detail;this.invoke=invoke;
+        }
+    }
     static void actions(MainActivity a,String title,String note,String[] labels,String[] icons,IntConsumer invoke){
+        Action[] items=new Action[labels.length];
+        for(int i=0;i<labels.length;i++){
+            int id=i;
+            items[i]=new Action(labels[i],icons==null?"folder":icons[i],null,()->invoke.accept(id));
+        }
+        actions(a,title,note,items);
+    }
+    static void actions(MainActivity a,String title,String note,Action... items){
         Dialog dialog=new Dialog(a);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setTitle(title);
@@ -40,17 +55,29 @@ final class ChoiceMenu {
             detail.setPadding(pad,0,pad,pad);
             rows.addView(detail,a.F,a.W);
         }
-        for(int i=0;i<labels.length;i++){
-            int id=i;
-            TextView row=a.text(labels[i],15,a.INK,false);
-            row.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-            row.setCompoundDrawablesRelative(a.inlineIcon(icons==null?"folder":icons[i],a.MINT),null,null,null);
-            row.setCompoundDrawablePadding(a.dp(14));
+        for(int i=0;i<items.length;i++){
+            Action item=items[i];
+            LinearLayout row=a.box(false);
+            ImageView icon=new ImageView(a);
+            icon.setImageDrawable(a.inlineIcon(item.icon,a.MINT));
+            row.addView(icon,a.W,a.W);
+            LinearLayout caption=a.box(true);
+            caption.setPaddingRelative(a.dp(14),0,0,0);
+            TextView label=a.text(item.label,15,a.INK,false);
+            label.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+            caption.addView(label,a.F,a.W);
+            if(item.detail!=null){
+                TextView detail=a.text(item.detail,13,a.SUB,false);
+                detail.setPadding(0,a.dp(4),0,0);
+                caption.addView(detail,a.F,a.W);
+            }
+            row.addView(caption,a.flex());
+            row.setContentDescription(item.detail==null?item.label:item.label+", "+item.detail);
             row.setPadding(a.dp(16),pad,a.dp(16),pad);
             row.setMinimumHeight(a.dp(52));
-            row.setBackground(SettingsPanel.surface(a,a.BG,i==0,i==labels.length-1));
+            row.setBackground(SettingsPanel.surface(a,a.BG,i==0,i==items.length-1));
             row.setClipToOutline(true);row.setFocusable(true);
-            row.setOnClickListener(v->{dialog.dismiss();if(a.ready)invoke.accept(id);});
+            row.setOnClickListener(v->{dialog.dismiss();if(a.ready)item.invoke.run();});
             a.interactive(row,5);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.F,a.W);
             lp.topMargin=a.dp(8);

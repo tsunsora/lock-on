@@ -27,7 +27,7 @@ final class DeckLibrary {
     private final MainActivity.PressButton sort, switcher;
     private final EditText search;
     private final FrameLayout content;
-    private final GridView list;
+    private final MobileScroll.Grid list;
     private final LinearLayout emptySearch;
     private final TextView emptyMessage;
     private final List<JSONObject> displayed=new ArrayList<>();
@@ -127,7 +127,7 @@ final class DeckLibrary {
         root.addView(dropArea,F,dp(52));
 
         content=new FrameLayout(a);
-        list=MobileScroll.grid(a);list.setPadding(dp(16),dp(shortWindow?8:12),dp(16),dp(16));
+        list=new MobileScroll.Grid(a);list.setPadding(dp(16),dp(shortWindow?8:12),dp(16),dp(16));
         list.setHorizontalSpacing(dp(12));
         list.setVerticalScrollbarPosition(View.SCROLLBAR_POSITION_RIGHT);
         list.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
@@ -245,22 +245,20 @@ final class DeckLibrary {
         int count=Math.max(1,(width-dp(20))/dp(minimum+12));
         // A column change resets GridView's attached rows. Request the new layout
         // outside the current layout pass, including on the first tablet frame.
-        if(count!=list.getNumColumns())list.setNumColumns(count);
+        list.setNumColumns(count);
     }
     private void layout(boolean value){
         boolean changed=gallery!=value;
-        int first=list.getFirstVisiblePosition();
-        gallery=value;
+        list.changeLayout(adapter,()->{
+            gallery=value;
+            columns(list.getWidth()>0?list.getWidth():a.getResources().getDisplayMetrics().widthPixels);
+            list.setVerticalSpacing(dp(gallery?16:10));
+        });
         if(changed)a.getPreferences(0).edit().putBoolean("libraryGallery",value).apply();
         switcher.symbol(a.icon(gallery?"list":"grid",a.INK));
         switcher.setContentDescription(gallery?"List view":"Gallery view");
         switcher.setTooltipText(switcher.getContentDescription());
-        columns(list.getWidth()>0?list.getWidth():a.getResources().getDisplayMetrics().widthPixels);
-        list.setVerticalSpacing(dp(gallery?16:10));adapter.notifyDataSetChanged();
-        if(changed){
-            list.setSelection(Math.max(0,first));
-            a.arrive(list);
-        }
+        if(changed)a.arrive(list);
     }
     private void updateTabs(){
         boolean visible=!rows.isEmpty()&&(showTabs||status!=0)&&dropArea.getVisibility()!=VISIBLE;
@@ -718,8 +716,8 @@ final class DeckLibrary {
             colors=a.box(false);line.addView(colors,margin(W,W,6,0));
             body.addView(line,F,W);
             LinearLayout meta=a.box(false);
-            summary=a.text("",12,a.SUB,true);
-            summary.setGravity(Gravity.CENTER);summary.setPadding(dp(8),dp(3),dp(8),dp(3));
+            summary=a.text("",13,a.SUB,false);
+            summary.setGravity(Gravity.CENTER);
             size=a.text("",13,a.SUB,false);size.setSingleLine();size.setFontFeatureSettings("tnum");
             summary.setSingleLine();summary.setEllipsize(TextUtils.TruncateAt.END);
             score=a.text("",12,a.SUB,false);score.setSingleLine();
@@ -748,11 +746,14 @@ final class DeckLibrary {
             initial.setText(name.isEmpty()?"":name.substring(0,name.offsetByCodePoints(0,1)).toUpperCase(Locale.ROOT));
             if(art!=null)a.load(art,value(item,"art"),type==COVER);
             boolean conflict=item.optBoolean("conflict"),legal=item.optBoolean("legal");
-            String state=conflict?"Review":legal?"Legal":"Draft";
-            int tint=conflict?a.GOLD:legal?a.MINT:a.SUB;
+            int issues=item.optInt("issueCount");
+            String state=conflict?"Review":issues>0?BrowserPage.issueLabel(issues):legal?"Legal":"Draft";
             if(!state.contentEquals(summary.getText())){
-                summary.setText(state);summary.setTextColor(tint);
-                summary.setBackground(a.pill((tint&0xffffff)|0x18000000,7));
+                summary.setText(state);summary.setTextColor(conflict?a.GOLD:issues>0?a.DANGER:a.SUB);
+                summary.setBackground(conflict?a.pill((a.GOLD&0xffffff)|0x18000000,7):null);
+                int inset=conflict?dp(8):0;
+                summary.setPadding(inset,dp(3),inset,dp(3));
+                summary.setContentDescription(conflict?"Review conflicting versions":state);
             }
             size.setText(item.optInt("main")+"/"+item.optInt("limit",50));
             time.setText(age(item.optLong("updated")));

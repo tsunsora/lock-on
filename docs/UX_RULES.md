@@ -71,7 +71,7 @@ Lock On is a working tool first. In impeccable's terms every screen is an **Oper
 - **C5. Plain words.**
   - No exclamation marks, no greeting headlines (the welcome tour opens on *Lock On* and what it is), and no words that sell, such as *seamless*, *unlock*, *supercharge* or *magic*. Say what the thing does.
   - Titles, labels, buttons and one-line notices end without a period (*Deck list copied*, *Deleted Blue Red Aggro*); sentences in body text, and status and error lines from sync, rules and the card database, keep theirs.
-  - Short labels: *Search*, not *Search anything…*. A placeholder may carry the result count (S5).
+  - Short labels: *Search*, not *Search anything…*. Keep the result count beside the desktop search field at a fixed width (S5).
   - A change says what it compares to (*+2 wins vs last version*), and a number never stands alone without its label.
   - No *New*, *Beta* or *Pro* badges. Something new is announced once in the changelog.
   - A question in a dialog's title is not asked again underneath: the line under *Delete Blue Red Aggro?* says what happens next.
@@ -100,7 +100,7 @@ Lock On follows the philosophy of Nintendo's recent menus (Switch 2 era) inside 
   - Use consistent buttons, tabs, chips and switches. Preserve the platform’s roles, focus behaviour, states, hit areas and accessibility semantics. Give dialogs a visible way to cancel or close.
   - **Selection.** Highlight the current destination and use a consistent accent for active controls. Combine the tint with an outline or check mark for selected filters.
   - **Selection outline (desktop):** one solid 2 dp line in the theme's accent, flush on the inside of the shape's edge, with no gap and no gradient. Cards, deck tiles, deck rows, printings, chips that are on, focused search fields and open versions all use it; colour dots wear it just outside the dot.
-- **V2. Section headers.** The label in sentence case with its count beside it in the quieter ink, such as `Units 32`. No rules, sparkles or kicker labels above a heading. A count is never a tinted pill, and a tile of one number is its label and the number, with no icon, sparkline or mini chart to fill it (Analysis: Burst, Blockers, Links).
+- **V2. Section headers.** The label in sentence case with its count beside it in the quieter ink, such as `Units 32`. No rules, sparkles or kicker labels above a heading. A count is never a tinted pill, and a single statistic needs just its label and number. In Analysis, group Burst, Blockers and Links with spacing. Use a chevron for Links when it opens details.
 - **V2a. Type.**
   - Set headings and titles in Quicksand 700. Windows uses [Lock On UI](../assets/lock-on-ui-bold.ttf), a desktop variant of the same font with rounded strokes aligned to the baseline. Use bold system text for the centered color initials. Use the platform sans at 500 for labels and buttons and 400 for body copy. Dense toolbars stay quiet while deck names stand out. Use tabular figures for changing counts.
   - Use sentence case except for the short Library and Folders section labels. Nothing is set in capitals with wide tracking. Small text never gets negative tracking; labels may open slightly (0.2 sp).

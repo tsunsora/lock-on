@@ -147,8 +147,14 @@ final class EditorPages {
         }
         TransitionManager.beginDelayedTransition(body,change);
     }
+    private void pilotGroup(LinearLayout list,String title,JSONArray rows){
+        if(rows.length()==0)return;
+        add(list,a.text(title,13,SUB,true),16);
+        for(int i=0;i<rows.length();i++)add(list,a.text(rows.optString(i),14,INK,false),6);
+    }
     private void analysis(JSONObject data) {
-        JSONArray errors=data.optJSONArray("errors"), warnings=data.optJSONArray("warnings"),links=data.optJSONArray("links");
+        JSONArray errors=data.optJSONArray("errors"), warnings=data.optJSONArray("warnings");
+        JSONArray links=data.optJSONArray("links"),unlinked=data.optJSONArray("unlinked");
         int issues=errors.length()+warnings.length();
         if(issues>0){
             LinearLayout check=tile(a);
@@ -177,37 +183,40 @@ final class EditorPages {
             add(body,check,0);
         }
         LinearLayout overview=tile(a),stats=a.box(false);
+        add(overview,stats,0);
         int[] counts={data.optInt("burst"),data.optInt("blocker"),links.length()};
         String[] labels={"Burst","Blockers","Links"};
         for(int i=0;i<3;i++){
             LinearLayout cell=column(a);
             TextView value=a.heading(""+counts[i],24),label=a.text(labels[i],13,SUB,true);
             value.setGravity(Gravity.CENTER);label.setGravity(Gravity.CENTER);
-            if(i==2&&counts[i]>0){
+            if(i==2&&(links.length()>0||unlinked.length()>0)){
                 value.setTextColor(MINT);label.setTextColor(MINT);
+                value.setCompoundDrawablesRelative(null,null,a.inlineIcon("chevd",MINT),null);
                 cell.setBackground(a.pill(BLUE,12));
-                cell.setContentDescription(counts[i]+" links. Show details");
+                String description=counts[i]+(counts[i]==1?" link. ":" links. ")+unlinked.length()
+                    +(unlinked.length()==1?" unit":" units")+" without a matching pilot. ";
+                cell.setContentDescription(description+"Show details");
+                LinearLayout list=column(a);
+                pilotGroup(list,"Missing matching pilots",unlinked);
+                pilotGroup(list,"Matched in this deck",links);
+                list.setVisibility(View.GONE);
+                add(overview,list,14);
+                a.interactive(cell,12);
+                cell.setOnClickListener(v->{
+                    boolean show=list.getVisibility()!=View.VISIBLE;
+                    unfold(overview);
+                    list.setVisibility(show?View.VISIBLE:View.GONE);
+                    value.setCompoundDrawablesRelative(null,null,a.inlineIcon(show?"chevu":"chevd",MINT),null);
+                    v.setSelected(show);
+                    v.setContentDescription(description+(show?"Hide":"Show")+" details");
+                });
             }
             cell.setPadding(0,a.dp(6),0,a.dp(6));
             add(cell,value,0);add(cell,label,2);
             split(stats,cell,6);
         }
-        add(overview,stats,0);add(body,overview,12);
-        if(links.length()>0){
-            LinearLayout list=column(a);
-            for(int i=0;i<links.length();i++)add(list,a.text(links.optString(i),14,INK,false),8);
-            list.setVisibility(View.GONE);
-            add(overview,list,14);
-            View trigger=stats.getChildAt(2);
-            a.interactive(trigger,12);
-            trigger.setOnClickListener(v->{
-                boolean show=list.getVisibility()!=View.VISIBLE;
-                unfold(overview);
-                list.setVisibility(show?View.VISIBLE:View.GONE);
-                v.setSelected(show);
-                v.setContentDescription(counts[2]+" links. "+(show?"Hide":"Show")+" details");
-            });
-        }
+        add(body,overview,12);
         JSONObject cost=data.optJSONObject("costs"),level=data.optJSONObject("levels");
         if(cost.length()+level.length()>0){
             LinearLayout panel=tile(a),header=a.box(false),summary=column(a),bars=a.box(false);

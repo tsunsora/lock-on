@@ -734,7 +734,7 @@ impl Store {
     /// Sync's pull() marks edits shared, which exporting a local file must avoid.
     pub fn private_archive(&self) -> Result<String> {
         let text = self.tx(|c| {
-            let catalog = get(c, "catalog")?.ok_or("No card database installed")?;
+            let catalog = get(c, "catalog")?.ok_or("No card list installed")?;
             let settings: Value =
                 serde_json::from_str(&get(c, "settings")?.unwrap_or_else(|| "{}".into()))
                     .map_err(err)?;

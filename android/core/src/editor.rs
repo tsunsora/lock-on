@@ -235,9 +235,15 @@ impl Session {
                 .join("\n");
             let heads = self.history.heads(id);
             let analysis = rules::Analysis::validation(cat, d);
+            let main = d.count("MAIN");
+            let issues = if crate::underfilled_only(&analysis, main, cat.rules.main_deck_size) {
+                0
+            } else {
+                analysis.errors.len() + analysis.warnings.len()
+            };
             rows.push(json!({
                 "index":i, "id":id, "limit":cat.rules.main_deck_size, "name":d.name, "folder":d.folder, "tags":d.tags, "notes":d.notes,
-                "main":d.count("MAIN"), "side":d.count("CONSIDERING"), "score":rules::score(d.matches.iter()),
+                "main":main, "issueCount":issues, "side":d.count("CONSIDERING"), "score":rules::score(d.matches.iter()),
                 "conflict":heads.len()>1, "art":art, "games":d.matches.len(), "cards":names,
                 "wins":d.matches.iter().filter(|g| g.result=="WIN").count(),
                 "legal":analysis.legal(), "colors":analysis.colors.keys().collect::<Vec<_>>(),

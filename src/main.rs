@@ -128,13 +128,54 @@ impl Default for Prefs {
         }
     }
 }
+#[derive(Clone, Copy, Default)]
+struct DeckAnchor {
+    group: usize,
+    item: i32,
+    // A negative offset is inside the group heading, in logical pixels.
+    // Inside a row, keep the visible fraction across different row heights.
+    offset: f32,
+}
+impl DeckAnchor {
+    fn layout(a: &App, group: usize) -> (f32, f32) {
+        let top = a.get_deck_offsets().row_data(group).unwrap_or_default();
+        let side = group + 1 == a.get_deck_groups().row_count();
+        (
+            top + if group > 0 { 34. } else { 0. },
+            a.get_deck_step() + if side { a.get_side_extra() } else { 0. },
+        )
+    }
+    fn capture(a: &App) -> Self {
+        let y = (-a.get_deck_scroll()).max(0.);
+        let group = a.invoke_current_group(a.get_deck_offsets(), y) as usize;
+        let (top, step) = Self::layout(a, group);
+        let row = (y - top).max(0.) / step;
+        Self {
+            group,
+            item: row.floor() as i32 * a.get_deck_columns(),
+            offset: if y < top { y - top } else { row.fract() },
+        }
+    }
+    fn restore(self, a: &App) {
+        let (top, step) = Self::layout(a, self.group);
+        let row = self.item / a.get_deck_columns().max(1);
+        let y = top
+            + row as f32 * step
+            + if self.offset < 0. {
+                self.offset
+            } else {
+                self.offset * step
+            };
+        a.set_deck_scroll(-y.clamp(0., a.get_deck_limit()));
+    }
+}
 struct TabState {
     list: bool,
     details: bool,
     show_filters: bool,
     selected_card: slint::SharedString,
     printing: usize,
-    deck_scroll: f32,
+    deck_anchor: DeckAnchor,
     query: slint::SharedString,
     color: i32,
     kind: i32,
@@ -699,7 +740,7 @@ impl State {
                     show_filters: a.get_show_filters(),
                     selected_card: a.get_detail().id,
                     printing: a.get_print_index().max(0) as usize,
-                    deck_scroll: a.get_deck_scroll(),
+                    deck_anchor: DeckAnchor::capture(a),
                     query: a.get_query(),
                     color: a.get_color_index(),
                     kind: a.get_type_index(),
@@ -768,7 +809,6 @@ impl State {
             if let Some(tab) = self.views.get(&self.prefs.last) {
                 a.set_card_list(tab.list);
                 a.invoke_restore_filters(tab.show_filters);
-                a.set_deck_scroll(tab.deck_scroll);
                 if screen == 1 {
                     a.set_show_detail(tab.details);
                     if tab.details {
@@ -796,6 +836,11 @@ impl State {
             self.inspect(a, &id, Some(index));
         }
         self.render_at(a, 0, scroll);
+        if screen == 2
+            && let Some(tab) = self.views.get(&self.prefs.last)
+        {
+            tab.deck_anchor.restore(a);
+        }
     }
     fn open(&mut self, a: &App, id: &str) {
         if let Some(i) = self.lib.decks.iter().position(|r| r.id == id) {
@@ -997,7 +1042,7 @@ impl State {
                 d.entries.remove(i);
             }
         } else {
-            return Err("Install a card database containing this card first.".into());
+            return Err("Install a card list containing this card first.".into());
         }
         self.save_change(a, d, quantity)?;
         a.invoke_card_edited(id.into(), side, delta);
@@ -1153,11 +1198,10 @@ impl State {
                     self.prefs.deck_grid = !self.prefs.deck_grid;
                     return Err(e);
                 }
-                for tab in self.views.values_mut() {
-                    tab.deck_scroll = 0.;
-                }
+                let anchor = DeckAnchor::capture(a);
+                a.set_deck_grid(self.prefs.deck_grid);
+                anchor.restore(a);
                 a.set_dialog(0);
-                self.refresh_view(a);
             }
             "organize" => {
                 let d = self.deck();
@@ -1600,6 +1644,18 @@ fn wire(a: &App, state: State) -> Rc<RefCell<State>> {
         }
     });
     wire!(on_adjust, |s, a, id, d| { s.adjust(a, &id, d) });
+    let shared = state.clone();
+    a.on_find_pilots(move |condition| {
+        let state = shared.borrow();
+        items(
+            rules::matching_pilots(&state.catalog, &condition)
+                .map(|c| ui::OptionRow {
+                    label: format!("{} · {}", c.name, c.card_number).into(),
+                    action: c.card_number.as_str().into(),
+                })
+                .collect(),
+        )
+    });
     wire!(on_inspect, |s, a, id| {
         s.inspect(a, &id, None);
         Ok(())

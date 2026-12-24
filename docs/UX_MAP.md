@@ -19,7 +19,7 @@ Use this map to check common tasks against the [Windows guide](../README.md#usin
 
 ### Welcome tour
 
-An empty library opens the tour once on first launch. Replay it from **Settings → General → Welcome tour → Show again**. The six steps introduce Lock On, the offline card library, deck building, card search, device sync and theme selection. Closing **Card database** returns to the library step. The example counter only affects the practice deck. Windows applies theme choices immediately. On Android, Start building applies the chosen theme.
+An empty library opens the tour once on first launch. Replay it from **Settings → General → Welcome tour → Show again**. The six steps introduce Lock On, the offline card library, deck building, card search, device sync and theme selection. Closing **Card list** returns to the library step. The example counter only affects the practice deck. Windows applies theme choices immediately. On Android, Start building applies the chosen theme.
 
 The footer stays in place. Use **Back**, **Next**, the step markers or the left and right arrow keys to move. **Skip tour**, Escape and **Start building** return to Decks. Reduced Motion keeps the same controls without the slide.
 
@@ -33,7 +33,7 @@ Windows keeps open decks in tabs. Closing a tab leaves the saved deck in the lib
 
 - **Build the list.** Search the catalog by name, card number or effect. Pick the main deck or side deck before adding cards. In the grid, quantity controls sit directly below the artwork. Use list view or open the card for its name.
 - **Choose a printing.** Selecting alternate art updates the preview and keeps card details open. Windows can remember a printing for the next copy you add to the selected section. Android lets you pick an artwork for Main, Side or Both before or after adding a card. Set the deck cover from card details.
-- **Check the list.** Review the main deck count, legality and level and cost curves. On Windows, open Links in Analysis to see which units have a pilot in the deck and which still need one. The side deck stays separate from the main count.
+- **Check the list.** Review the main deck count, legality and level and cost curves. Open **Analysis → Links** to see matched units and missing pilots, even when the link count is zero. On Windows, select a unit to find compatible cards and open one for details. Your search and filters stay in place. The side deck stays separate from the main count.
 - **Practice.** Draw five cards, optionally put the hand on the bottom of the deck and draw five more. Keep the hand to set six shields. Reveal or hide them and practice draws without editing the deck.
 - **Track changes.** Record match results and compare saved versions. Restoring an earlier card list keeps current deck details and match records.
 - **Share.** Export a list or image. The image shows main deck cards in rows of five with a cover, quantities, printing numbers and a level chart. The QR code includes resources. Images are 2,160 pixels wide on Windows and 1,200 on Android.
@@ -44,11 +44,11 @@ If two devices edit the same deck independently, review the differences before c
 
 ### Cards (top level)
 
-Search, sort and filter the catalog. Open a card for its artwork, printings, stats, traits and rules text. Enlarge the artwork to inspect the card. Reduced Motion keeps it still. Use Settings to manage the card database and artwork.
+Search, sort and filter the catalog. Open a card for its artwork, printings, stats, traits and rules text. Enlarge the artwork to inspect the card. Reduced Motion keeps it still. Use Settings to manage the card list and artwork.
 
 ### Sync (top level)
 
-1. Connect both devices to the same network. Open **Sync** on Android and choose the phone on Windows. When Windows finds no devices, its Devices page shows a QR code, address and pairing code to use instead.
+1. Connect both devices to the same network. Open **Sync** on Android and choose the phone on Windows. When Windows finds no devices, its Devices page shows a QR code, address and pairing code. On Android, choose **Scan QR code** or **Pair manually**.
 2. Compare the six digits on both devices before confirming a pairing. Open **Sync** on Android to check requests and start a manual merge.
 3. Choose the [transfer method](ARCHITECTURE.md#local-network) for the task. **Merge** exchanges revisions. **Send decks** creates separate copies with notes and tags, leaving folders and match history behind. **Mirror** replaces the receiving library. Back up both devices first.
 
@@ -58,7 +58,7 @@ Windows uses a sidebar for General, Appearance, Deck editor and Data & updates. 
 - **General** includes the launch screen and device name. Windows also offers the welcome tour.
 - **Appearance** controls the theme and animations.
 - **Deck editor** controls deck preferences. On Windows, drag the divider to resize the catalog and deck panes.
-- **Data & updates** includes the card database and artwork. Review catalog changes before installing them. Use the [backup guide](RUST_MIGRATION.md) to save or restore decks.
+- **Data & updates** includes **Card list → Manage** for updates, imports and artwork. Review catalog changes before installing them. Use the [backup guide](RUST_MIGRATION.md) to save or restore decks.
 - **Delete all data** sits below backup and restore in **Data & updates**. Explain what will be lost, require the exact word **DELETE** and a separate confirmation, and allow cancellation without changes. The app closes after confirmation. Reopen it with a fresh profile.
 - **App updates** shows the installed version, checks [GitHub Releases](https://github.com/tsunsora/lock-on/releases/latest) daily or on demand and verifies the download. Windows can install on exit if enabled. Android offers unmetered downloads and shows a system installation prompt.
 

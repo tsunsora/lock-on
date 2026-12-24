@@ -89,8 +89,17 @@ impl Analysis {
             self.blocker,
             self.links.len() as i32,
         ]));
-        a.set_analysis_links(self.links.join("\n").into());
-        a.set_analysis_unlinked(self.unlinked.join("\n").into());
+        a.set_analysis_links(items(
+            self.unlinked
+                .iter()
+                .chain(&self.links)
+                .map(|link| ui::PilotLink {
+                    unit: link.unit.as_str().into(),
+                    condition: link.condition.as_str().into(),
+                    pilots: link.pilots.as_str().into(),
+                })
+                .collect(),
+        ));
         a.set_analysis_issues(
             self.errors
                 .iter()

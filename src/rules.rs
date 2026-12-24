@@ -73,6 +73,84 @@ pub fn outside(current: &BTreeSet<&str>, cat: &Catalog, c: &Card) -> bool {
         .count()
         > remaining
 }
+#[derive(Debug, PartialEq)]
+pub struct Link {
+    pub unit: String,
+    pub condition: String,
+    pub pilots: String,
+}
+impl std::fmt::Display for Link {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let detail = if self.pilots.is_empty() {
+            &self.condition
+        } else {
+            &self.pilots
+        };
+        write!(f, "{}   →   {detail}", self.unit)
+    }
+}
+// Keep the Android analysis payload compatible with existing clients.
+impl serde::Serialize for Link {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+struct Pilot {
+    label: String,
+    names: Vec<String>,
+    traits: Vec<String>,
+}
+
+impl Pilot {
+    fn from_card(c: &Card) -> Option<Self> {
+        let bracketed = |marker: &str| -> Vec<String> {
+            c.display()
+                .split(marker)
+                .skip(1)
+                .filter_map(|t| t.trim_start().strip_prefix('[')?.split_once(']'))
+                .map(|(name, _)| name.trim().to_string())
+                .collect()
+        };
+        let names = match c.kind.as_str() {
+            "PILOT" => {
+                let mut names = vec![c.name.clone()];
+                names.extend(bracketed("name is also treated as"));
+                names
+            }
+            "COMMAND" => bracketed("【Pilot】"),
+            _ => return None,
+        };
+        Some(Self {
+            label: names.first()?.clone(),
+            names: names.iter().map(|n| n.to_lowercase()).collect(),
+            traits: c.traits.iter().map(|t| t.to_lowercase()).collect(),
+        })
+    }
+    fn matches(&self, link: &str) -> bool {
+        link.split(" / ").any(|choice| {
+            match choice
+                .split_once("trait")
+                .and_then(|(_, v)| v.trim().strip_prefix('('))
+                .and_then(|v| v.split_once(')'))
+            {
+                Some((t, _)) => self.traits.iter().any(|v| v == t.trim()),
+                None => self
+                    .names
+                    .iter()
+                    .any(|n| !n.is_empty() && choice.contains(n.as_str())),
+            }
+        })
+    }
+}
+
+pub fn matching_pilots<'a>(cat: &'a Catalog, condition: &str) -> impl Iterator<Item = &'a Card> {
+    let link = condition.to_lowercase();
+    cat.cards
+        .iter()
+        .filter(move |c| Pilot::from_card(c).is_some_and(|pilot| pilot.matches(&link)))
+}
+
 #[derive(Default)]
 pub struct Analysis {
     pub errors: Vec<String>,
@@ -83,9 +161,9 @@ pub struct Analysis {
     pub costs: BTreeMap<i32, i32>,
     pub types: BTreeMap<String, i32>,
     pub colors: BTreeMap<String, i32>,
-    pub links: Vec<String>,
+    pub links: Vec<Link>,
     /// Units with a link condition that no pilot in the deck meets.
-    pub unlinked: Vec<String>,
+    pub unlinked: Vec<Link>,
 }
 impl Analysis {
     pub fn new(cat: &Catalog, d: &Deck) -> Self {
@@ -185,62 +263,28 @@ impl Analysis {
                 r.max_colors
             ))
         }
-        // Command cards with a Pilot effect pair as the pilot they name, and
-        // some pilots state that they also count as another name.
-        let bracketed = |c: &'_ Card, marker: &str| -> Vec<String> {
-            c.display()
-                .split(marker)
-                .skip(1)
-                .filter_map(|t| t.trim_start().strip_prefix('[')?.split_once(']'))
-                .map(|(name, _)| name.trim().to_string())
-                .collect()
-        };
-        let pilots: Vec<_> = cards
-            .iter()
-            .filter_map(|c| {
-                let names = match c.kind.as_str() {
-                    "PILOT" => {
-                        let mut names = vec![c.name.clone()];
-                        names.extend(bracketed(c, "name is also treated as"));
-                        names
-                    }
-                    "COMMAND" => bracketed(c, "【Pilot】"),
-                    _ => vec![],
-                };
-                let label = names.first()?.clone();
-                let names: Vec<_> = names.iter().map(|n| n.to_lowercase()).collect();
-                let traits: Vec<_> = c.traits.iter().map(|t| t.to_lowercase()).collect();
-                Some((label, names, traits))
-            })
-            .collect();
+        let pilots: Vec<_> = cards.iter().filter_map(|c| Pilot::from_card(c)).collect();
         for u in cards.iter().filter(|c| c.kind == "UNIT") {
-            let Some(link) = &u.link else { continue };
-            let condition = link;
-            let link = link.to_lowercase();
-            let mut matching: Vec<&str> = vec![];
-            for (label, names, traits) in &pilots {
-                let linked = link.split(" / ").any(|choice| {
-                    match choice
-                        .split_once("trait")
-                        .and_then(|(_, v)| v.trim().strip_prefix('('))
-                        .and_then(|v| v.split_once(')'))
-                    {
-                        Some((t, _)) => traits.iter().any(|v| v == t.trim()),
-                        None => names.iter().any(|n| choice.contains(n.as_str())),
-                    }
-                });
-                if linked && !matching.contains(&label.as_str()) {
+            let Some(condition) = &u.link else { continue };
+            let link = condition.to_lowercase();
+            let mut matching = vec![];
+            for pilot in &pilots {
+                let label = pilot.label.as_str();
+                if pilot.matches(&link) && !matching.contains(&label) {
                     matching.push(label);
                 }
             }
-            if matching.is_empty() {
-                let row = format!("{}   →   {condition}", u.name);
+            let row = Link {
+                unit: u.name.clone(),
+                condition: condition.clone(),
+                pilots: matching.join(", "),
+            };
+            if row.pilots.is_empty() {
                 if !s.unlinked.contains(&row) {
-                    s.unlinked.push(row)
+                    s.unlinked.push(row);
                 }
             } else {
-                s.links
-                    .push(format!("{}   →   {}", u.name, matching.join(", ")))
+                s.links.push(row);
             }
         }
         s
@@ -274,7 +318,7 @@ impl Analysis {
             lines.push(format!("{key}    {n}"))
         }
         lines.push(format!("Unit and pilot links    {}", self.links.len()));
-        lines.extend(self.links.clone());
+        lines.extend(self.links.iter().map(ToString::to_string));
         lines
     }
 }
@@ -382,9 +426,21 @@ mod test {
         let alone = Analysis::new(&cat, &alone);
         assert!(alone.links.is_empty());
         assert_eq!(alone.unlinked.len(), 3);
-        assert_eq!(alone.unlinked[1], "By command   →   Lowe Guele");
+        for (row, expected) in alone.unlinked.iter().zip(["Orga", "Red Frame", "Quattro"]) {
+            let results: Vec<_> = matching_pilots(&cat, &row.condition)
+                .map(|c| c.name.as_str())
+                .collect();
+            assert_eq!(results, [expected]);
+        }
         assert_eq!(
-            full.links,
+            serde_json::to_value(&alone.unlinked).unwrap()[1],
+            "By command   →   Lowe Guele"
+        );
+        assert_eq!(
+            full.links
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>(),
             [
                 "Two traits   →   Orga",
                 "By command   →   Lowe Guele",

@@ -139,7 +139,7 @@ final class CatalogTools {
         restoreOffset=state.getInt("settingsOffset",-1);
     }
     void closePanel(){
-        if(filterSheet!=null)filterSheet.dismiss();
+        if(filterSheet!=null)filterSheet.drawer.dismiss();
     }
     void refreshPanel(){
         if(settingsPanel!=null)settingsPanel.refresh();
@@ -288,11 +288,10 @@ final class CatalogTools {
         toggle(panel,"Deck colors only","Filter available cards when a deck reaches its color limit.","settings.autoDeckColors",true,false);
         panel.item("Ruleset","cards",this::ruleName,this::chooseRules);
 
-        panel.group(3,"App updates");
+        panel.group(3,"Updates");
         panel.action("Lock On","download",a.updates::summary,"Manage",()->a.updates.show(a));
-        panel.group(3,"Card database");
         panel.action("Card list","database",()->a.syncCatalog()==null?"":a.syncCatalog().optJSONArray("cards").length()+" cards","Manage",this::database);
-        toggle(panel,"Weekly card list check","Check for a new list at startup.","settings.catalogChecks",false,false);
+        toggle(panel,"Check for card updates weekly",null,"settings.catalogChecks",false,false);
         panel.group(3,"Backups");
         panel.action("Backups & migration","folder",()->"Save or restore your decks and private archives.","Manage",a::backups);
         panel.action("About Lock On","info",null,"Details",()->a.show("Lock On "+a.updates.version,"Rust for Android · Local storage\n\nData from gcg-api (gcgapi.com), ODbL 1.0. Card images and text © Bandai. Unaffiliated with Bandai."));
@@ -438,20 +437,10 @@ final class CatalogTools {
             }
         }
     }
-    private Dialog filterSheet;
-    private TextView resultsButton;
-    private TextView resultLabel;
-    private int resultCount;
+    private FilterSheet filterSheet;
     boolean filterSheetClosed(){return filterSheet==null;}
     void resultsChanged(){
-        if(resultsButton==null)return;
-        int count=a.cards.length();
-        String label=count==1?"Show 1 card":"Show "+java.text.NumberFormat.getIntegerInstance().format(count)+" cards";
-        if(label.contentEquals(resultLabel.getText()))return;
-        resultsButton.setContentDescription(label);
-        resultLabel.setText(label);
-        if(resultLabel.isShown()&&resultLabel.isLaidOut()&&count!=resultCount)a.roll(resultLabel,count-resultCount);
-        resultCount=count;
+        if(filterSheet!=null)filterSheet.showCount();
     }
     void filters(){
         if(filterSheet!=null||!a.ready)return;
@@ -460,9 +449,22 @@ final class CatalogTools {
 
     /** The sheet stays open while Rust filters the live catalog. Each request gets its own snapshot. */
     private final class FilterSheet {
-        final Dialog drawer=new Dialog(a);
+        int field=-1,resultCount;
+        final Dialog drawer=new Dialog(a){
+            @Override public void onBackPressed(){
+                if(field>=0)showFilters();
+                else super.onBackPressed();
+            }
+        };
         final LinearLayout body=a.box(true);
         final ScrollView scroll=new MobileScroll.Panel(a);
+        final ScrollView checklist=new MobileScroll.Panel(a);
+        final LinearLayout rows=a.box(true);
+        final TextView heading=a.heading("Filters",22);
+        final TextView back=a.iconButton("back","Back to filters",v->showFilters());
+        final TextView clear=a.button("Reset",v->reset());
+        final TextView resultsButton=a.primary("",v->{if(field>=0)showFilters();else drawer.dismiss();});
+        final TextView resultLabel=a.text("",14,a.BG,true);
         final boolean editor="EDITOR".equals(a.currentPage());
         final JSONObject options=copyFilters();
         final ArrayList<Runnable> refresh=new ArrayList<>();
@@ -475,8 +477,13 @@ final class CatalogTools {
             drawer.setCanceledOnTouchOutside(true);
             LinearLayout sheet=a.box(true);
             sheet.setPadding(a.dp(16),a.dp(8),a.dp(16),a.dp(16));
-            TextView heading=a.heading("Filters",22);
-            heading.setPadding(0,a.dp(10),0,a.dp(4));sheet.addView(heading,a.F,a.W);
+            LinearLayout header=a.box(false);
+            back.setVisibility(View.GONE);
+            header.addView(back,a.dp(48),a.dp(48));
+            heading.setMinHeight(a.dp(48));
+            if(android.os.Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
+            header.addView(heading,a.flex());
+            sheet.addView(header,a.F,a.W);
             body.setPadding(0,0,0,a.dp(4));
             // The catalog bar already exposes every type and the five standard colors.
             // Imported catalogs can still offer colors without a quick swatch.
@@ -536,16 +543,16 @@ final class CatalogTools {
             scroll.addView(body,a.F,a.W);
             // Give excess height to the scrollable middle, keeping both actions above the IME.
             MobileScroll.addInGutter(sheet,scroll,a.W);
+            checklist.addView(rows,a.F,a.W);
+            checklist.setVisibility(View.GONE);
+            MobileScroll.addInGutter(sheet,checklist,a.W);
             LinearLayout footer=a.box(false);
             footer.setPadding(0,a.dp(8),0,0);
-            TextView clear=a.button("Reset",v->reset());
             clear.setBackground(a.pill(a.BG,15));clear.setTextColor(a.INK);
             footer.addView(clear,a.dp(86),a.W);
             // The live label moves within a fixed, immediately tappable surface.
             FrameLayout confirm=new FrameLayout(a);
-            resultsButton=a.primary("",v->drawer.dismiss());
             confirm.addView(resultsButton,a.F,a.F);
-            resultLabel=a.text("",14,a.BG,true);
             resultLabel.setGravity(Gravity.CENTER);
             resultLabel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             resultLabel.setPadding(a.dp(8),0,a.dp(8),0);
@@ -554,7 +561,7 @@ final class CatalogTools {
             LinearLayout.LayoutParams lp=a.flex();lp.setMarginStart(a.dp(8));
             footer.addView(confirm,lp);
             sheet.addView(footer,a.F,a.W);
-            updateControls();resultsChanged();
+            updateControls();showCount();
 
             drawer.setContentView(sheet);
             drawer.create();
@@ -565,23 +572,30 @@ final class CatalogTools {
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                 |WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
             window.setWindowAnimations(a.motion()?android.R.style.Animation_InputMethod:0);
-            filterSheet=drawer;
+            filterSheet=this;
             drawer.setOnDismissListener(d->{
                 trait.removeCallbacks(search);
-                resultsButton=null;resultLabel=null;filterSheet=null;
+                filterSheet=null;
                 if(!a.isFinishing()&&!a.isDestroyed()&&a.ready)commit();
             });
             drawer.show();
         }
 
+        void showCount(){
+            int count=a.cards.length();
+            String label=(field<0?"Show ":"Done · ")+java.text.NumberFormat.getIntegerInstance().format(count)
+                +(count==1?" card":" cards");
+            if(label.contentEquals(resultLabel.getText()))return;
+            resultsButton.setContentDescription(label);
+            resultLabel.setText(label);
+            if(resultLabel.isShown()&&resultLabel.isLaidOut()&&count!=resultCount)a.roll(resultLabel,count-resultCount);
+            resultCount=count;
+        }
         void pickers(int... fields){
             LinearLayout line=a.box(false);
             for(int choice:fields){
-                TextView row=a.button("",v->values(options,choice,()->{
-                    if(choice==0&&hasValues("colors"))put(options,"deck_colors",false);
-                    update();
-                }));
-                row.setCompoundDrawablesRelative(null,null,a.inlineIcon("chevd",a.SUB),null);
+                TextView row=a.button("",v->showChoices(choice));
+                row.setCompoundDrawablesRelative(null,null,a.inlineIcon("chev",a.SUB),null);
                 a.selectionSurface(row,a.BG,14,true);
                 row.setTextSize(13*a.fontScale);
                 row.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
@@ -604,6 +618,55 @@ final class CatalogTools {
             space.setMargins(0,a.dp(4),0,a.dp(8));
             body.addView(line,space);
         }
+        // Keep the original scroll view attached so Back and Done restore the same position.
+        void showChoices(int choice){
+            if(trait.hasFocus()){
+                a.getSystemService(android.view.inputmethod.InputMethodManager.class)
+                    .hideSoftInputFromWindow(trait.getWindowToken(),0);
+                trait.clearFocus();
+            }
+            commit();
+            String[] values=choices().labels[choice];
+            boolean[] checked=checkedChoices(options,choice,values);
+            rows.removeAllViews();
+            for(int i=0;i<values.length;i++){
+                CheckBox box=new CheckBox(a);
+                box.setText(optionName(choice,values[i]));
+                box.setTextSize(15*a.fontScale);
+                box.setTextColor(a.INK);
+                box.setMinHeight(a.dp(48));
+                box.setPaddingRelative(a.dp(8),0,a.dp(8),0);
+                box.setButtonTintList(android.content.res.ColorStateList.valueOf(a.MINT));
+                box.setChecked(checked[i]);
+                box.setOnClickListener(v->{
+                    JSONArray chosen=new JSONArray();
+                    for(int k=0;k<values.length;k++)if(((CheckBox)rows.getChildAt(k)).isChecked())chosen.put(values[k]);
+                    put(options,KEYS[choice],chosen);
+                    if(choice==0&&chosen.length()>0)put(options,"deck_colors",false);
+                    commit();
+                });
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.F,a.W);
+                if(i>0)lp.topMargin=a.dp(8);
+                rows.addView(box,lp);
+            }
+            checklist.scrollTo(0,0);
+            page(choice);
+        }
+        void showFilters(){
+            updateControls();
+            page(-1);
+        }
+        void page(int choice){
+            field=choice;
+            boolean picking=choice>=0;
+            heading.setText(picking?LABELS[choice]:"Filters");
+            drawer.setTitle(heading.getText());
+            back.setVisibility(picking?View.VISIBLE:View.GONE);
+            scroll.setVisibility(picking?View.GONE:View.VISIBLE);
+            checklist.setVisibility(picking?View.VISIBLE:View.GONE);
+            clear.setText(picking?"All":"Reset");
+            showCount();
+        }
         boolean hasValues(String key){
             JSONArray values=options.optJSONArray(key);
             return values!=null&&values.length()>0;
@@ -614,6 +677,12 @@ final class CatalogTools {
             resetting=false;
         }
         void reset(){
+            if(field>=0){
+                options.remove(KEYS[field]);
+                for(int k=0;k<rows.getChildCount();k++)((CheckBox)rows.getChildAt(k)).setChecked(false);
+                commit();
+                return;
+            }
             for(String key:KEYS)options.remove(key);
             options.remove("traits");
             put(options,"deck_colors",editor&&a.enabled("settings.autoDeckColors",true));
@@ -812,8 +881,7 @@ final class CatalogTools {
         JSONArray selected=f.optJSONArray(KEYS[j]);int count=selected==null?0:selected.length();
         return LABELS[j]+" · "+(count==0?"All":count==1?optionName(j,selected.optString(0)):count+" selected");
     }
-    void values(JSONObject f,int j,Runnable changed){
-        String[] vals=choices().labels[j];
+    boolean[] checkedChoices(JSONObject f,int j,String[] vals){
         boolean[] check=new boolean[vals.length];
         JSONArray old=f.optJSONArray(KEYS[j]);
         for(int k=0;old!=null&&k<old.length();k++){
@@ -821,6 +889,11 @@ final class CatalogTools {
             int ix=Arrays.binarySearch(vals,value,String.CASE_INSENSITIVE_ORDER);
             if(ix>=0&&vals[ix].equals(value))check[ix]=true;
         }
+        return check;
+    }
+    void values(JSONObject f,int j,Runnable changed){
+        String[] vals=choices().labels[j];
+        boolean[] check=checkedChoices(f,j,vals);
         String[] names=new String[vals.length];
         for(int k=0;k<vals.length;k++)names[k]=optionName(j,vals[k]);
         a.alert(LABELS[j]).setMultiChoiceItems(names,check,(d,i,b)->check[i]=b)
@@ -833,31 +906,32 @@ final class CatalogTools {
     }
     void database(){
         JSONObject file=a.syncCatalog();
-        ChoiceMenu.actions(a,"Card database",file.optString("name")+" · v"+file.optString("version"),new String[]{
-            "Import catalog file","Update from HTTPS link","Download gcg-api database",
-            "Restore bundled database","Export catalog",caching?"Stop artwork download":"Download offline artwork"},
-            new String[]{"folder","wifi","database","undo","export",caching?"x":"download"},i->{
-            switch(i){
-                case 0:a.pick(a.CATALOG_IMPORT);break;
-                case 1:
-                    EditText input=new EditText(a);input.setHint("https://…");input.setText(local().getString("catalogUrl",""));input.setSingleLine();
-                    input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
-                    input.setContentDescription("Catalog URL");
-                    MainActivity.InputPanel form=a.new InputPanel(input);
-                    AlertDialog urlDialog=a.alert("Catalog URL").setView(form).setNegativeButton("Cancel",null)
-                        .setPositiveButton("Preview",null).show();
-                    urlDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button->{
-                        String url=input.getText().toString().trim();
-                        if(!url.startsWith("https://")||android.text.TextUtils.isEmpty(android.net.Uri.parse(url).getHost())){
-                            form.invalid("Enter an HTTPS address");return;
-                        }
-                        urlDialog.dismiss();download(url,false);
-                    });break;
-                case 2:download("",false);break;
-                case 3:openFile(null,false);break;
-                case 4:a.pick(a.CATALOG_EXPORT);break;
-                default:if(caching)caching=false;else cacheArt();
+        String count=java.text.NumberFormat.getIntegerInstance().format(file.optJSONArray("cards").length());
+        String installed=file.optString("name")+"\n"+count+" cards · Version "+file.optString("version");
+        ChoiceMenu.actions(a,"Card list",installed,
+            new ChoiceMenu.Action("Update card list","sync","Review the latest list from gcg-api.",()->download("",false)),
+            caching
+                ?new ChoiceMenu.Action("Stop artwork download","x","Keep the images already saved.",()->caching=false)
+                :new ChoiceMenu.Action("Download artwork","download","Save missing images for offline use.",this::cacheArt),
+            new ChoiceMenu.Action("Import from file","folder","Preview a Lock On card list (.json).",()->a.pick(a.CATALOG_IMPORT)),
+            new ChoiceMenu.Action("Import from link","wifi","Preview a card list from an HTTPS link.",this::catalogLink),
+            new ChoiceMenu.Action("Export card list","export","Save just the card list as JSON.",()->a.pick(a.CATALOG_EXPORT)),
+            new ChoiceMenu.Action("Restore original list","undo","Review the list included with Lock On.",()->openFile(null,false)));
+    }
+    private void catalogLink(){
+        EditText input=new EditText(a);
+        input.setHint("https://…");input.setText(local().getString("catalogUrl",""));input.setSingleLine();
+        input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
+        input.setContentDescription("Card list link");
+        MainActivity.InputPanel form=a.new InputPanel(input);
+        AlertDialog urlDialog=a.alert("Import from link").setView(form).setNegativeButton("Cancel",null)
+            .setPositiveButton("Preview",null).show();
+        urlDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button->{
+            String url=input.getText().toString().trim();
+            if(!url.startsWith("https://")||android.text.TextUtils.isEmpty(android.net.Uri.parse(url).getHost())){
+                form.invalid("Enter an HTTPS address");return;
             }
+            urlDialog.dismiss();download(url,false);
         });
     }
     void openFile(Uri uri,boolean archive){
@@ -881,15 +955,15 @@ final class CatalogTools {
             for(int i=0;i<Math.min(6,missing.length());i++)summary.append("\n").append(missing.optString(i));
         }
         if(archive!=null)summary.append("\n\nAdd decks, versions and folders as copies. You can also use the archived catalog and settings on this device.");
-        else summary.append("\n\nUse this catalog for all decks? Your saved cards stay intact.");
+        else summary.append("\n\nUse this card list for all decks? Your saved cards stay intact.");
         a.runOnUiThread(()->{
             if(a.isDestroyed())return;
-            AlertDialog.Builder b=a.alert(archive==null?"Review catalog":"Restore archive").setMessage(summary.toString()).setNegativeButton("Cancel",null);
+            AlertDialog.Builder b=a.alert(archive==null?"Review card list":"Restore archive").setMessage(summary.toString()).setNegativeButton("Cancel",null);
             if(archive!=null)b.setNeutralButton("Decks only",(d,w)->a.send("archive",archive,0));
             b.setPositiveButton(archive==null?"Install":"Include settings",(d,w)->{
                 Runnable done=()->{
                     if(url!=null)local().edit().putString("catalogUrl",url).apply();
-                    cachePalette();a.notice("Catalog installed");a.recreate();
+                    cachePalette();a.notice("Card list installed");a.recreate();
                 };
                 if(archive!=null)a.execute("archive",archive,0,done,prefs,file);
                 else a.configure(prefs,file,done);
@@ -912,7 +986,7 @@ final class CatalogTools {
         try{return MainActivity.read(c.getInputStream());}finally{c.disconnect();}
     }
     void download(String url,boolean weekly){
-        if(!weekly)a.notice("Checking catalog…");
+        if(!weekly)a.notice("Checking card list…");
         a.images.execute(()->{
             try{
                 String raw;int version=0;
@@ -941,8 +1015,8 @@ final class CatalogTools {
     }
     void cacheArt(){
         JSONArray list=a.syncCatalog().optJSONArray("printings");
-        if(list==null){a.notice("No artwork in this database");return;}
-        caching=true;a.notice("Caching official card images…");
+        if(list==null){a.notice("No artwork in this card list");return;}
+        caching=true;a.notice("Downloading card artwork…");
         a.images.execute(()->{
             int added=0,failed=0;
             for(int i=0;caching&&!a.isDestroyed()&&i<list.length();i++){

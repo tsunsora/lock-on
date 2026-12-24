@@ -31,7 +31,7 @@ Windows builds are unsigned. Windows may show a SmartScreen warning.
 
 ### Updates and backups
 
-Check for a stable release under **Settings → Data & updates → App updates** on Windows or **Settings → Data → App updates** on Android. Daily checks are on by default. Card database updates run on a separate weekly schedule.
+Check for a stable release under **Settings → Data & updates → App updates** on Windows or **Settings → Data → Updates → Lock On** on Android. Daily checks are on by default. You can enable **Check for card updates weekly** separately.
 
 - **Windows** keeps your installation type and profile. Removing the desktop shortcut leaves it off on subsequent updates. Choose **Download**, then **Restart and update**, or enable **Update automatically** to install on exit.
 - **Android** can download updates on unmetered networks. Confirm installation when Android prompts you.

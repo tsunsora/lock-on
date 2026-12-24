@@ -12,7 +12,7 @@ Build Windows and Android from the same reviewed commit on `main`. Use a new ver
 
 A clean checkout includes a small sample catalog. For the full offline data, download the Windows portable ZIP from the [latest stable release](https://github.com/tsunsora/lock-on/releases/latest) and extract it to a fresh directory. Copy only `data/catalog.json` and `data/artwork/` into a new `local/` directory at the repository root. Keep the artwork filenames intact. The release catalog has 1,300 cards and 2,219 artwork files.
 
-For a new catalog, use a disposable profile. The Windows executable's `--prepare` option fetches the current gcg-api catalog into the selected data directory. Set `LOCKON_LAB` to a fresh absolute directory first. Run the app with that directory selected and use **Settings → Data & updates → Card database → Download artwork**. Check image coverage, rules and card counts before using those two inputs. Keep profiles and signing materials private.
+For a new catalog, use a disposable profile. The Windows executable's `--prepare` option fetches the current gcg-api catalog into the selected data directory. Set `LOCKON_LAB` to a fresh absolute directory first. Run the app with that directory selected and use **Settings → Data & updates → Card list → Manage → Download artwork**. Check image coverage, rules and card counts before using those two inputs. Keep profiles and signing materials private.
 
 ## Build and test
 

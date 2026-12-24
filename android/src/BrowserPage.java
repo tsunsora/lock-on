@@ -95,7 +95,8 @@ final class BrowserPage {
         a.count=a.text("",13,a.MINT,true);a.count.setSingleLine();a.count.setFontFeatureSettings("tnum");
         a.count.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
         values.addView(a.count);
-        legal=a.text("",12,a.SUB,true);legal.setSingleLine();legal.setPadding(dp(10),0,0,0);
+        legal=a.text("",12,a.SUB,true);legal.setMaxLines(2);legal.setPadding(dp(8),0,0,0);
+        legal.setGravity(Gravity.END);legal.setFontFeatureSettings("tnum");
         values.addView(legal);rules.addView(values,a.W,a.W);
         FrameLayout track=new FrameLayout(a);
         track.setBackground(a.pill(a.BLUE,4));track.setClipToOutline(true);
@@ -419,18 +420,22 @@ final class BrowserPage {
         int count=a.grid&&editor?editorColumns(a,pane,inset)
             :Math.max(1,(pane-dp(16))/dp(a.grid?99:340));
         if(a.list.getPaddingLeft()!=inset)a.list.setPadding(inset,dp(6),inset,dp(12));
-        if(a.list.getNumColumns()!=count)a.list.setNumColumns(count);
+        // GridView compares against the requested count. getNumColumns() still
+        // reports the old layout if the user switches twice within a frame.
+        a.list.setNumColumns(count);
         if(gridIcon!=null&&gridIcon==a.grid)return;
         gridIcon=a.grid;
         view.symbol(a.icon(a.grid?"list":"grid",a.INK));view.setContentDescription(a.grid?"List view":"Grid view");
         view.setTooltipText(view.getContentDescription());
     }
+    static String issueLabel(int count){return count==1?"1 issue":count+" issues";}
     void toggleGrid(){
-        int first=a.list.getFirstVisiblePosition();
-        a.grid=!a.grid;
+        a.list.changeLayout(a.adapter,()->{
+            a.grid=!a.grid;
+            columns();
+        });
         if(!a.inDeck)a.getPreferences(0).edit().putBoolean("grid",a.grid).apply();
-        columns();a.adapter.notifyDataSetChanged();a.list.setSelection(Math.max(first,0));
-        a.arrive(a.list);
+        a.list.revealCards();
     }
     void bind(EditorState.Position p){
         side=p.side;category=p.category;a.grid=p.grid;columns();
@@ -556,13 +561,14 @@ final class BrowserPage {
             else fill.setScaleX(capacity/1000f);
             lastCapacity=capacity;
         }
-        boolean draft=a.total<limit&&a.issues.length()==1&&a.issues.optString(0).startsWith("Main deck has ");
+        boolean draft=reply.optBoolean("underfilledOnly");
+        int issues=a.issues.length();
         String deckName=a.title.getText().toString();
         if(!deckName.equals(identity.getTag())){
             identity.setTag(deckName);
             identity.setContentDescription("Edit deck details, "+deckName);
         }
-        String label=!a.editable?"Locked":a.issues.length()==0?"Legal":draft?"Draft":"Check";
+        String label=!a.editable?"Locked":issues==0?"Legal":draft?"Draft":issueLabel(issues);
         if(top||!TextUtils.equals(a.count.getText(),(CharSequence)rules.getTag())||!status.equals(label)){
             rules.setTag(a.count.getText());
             rules.setContentDescription("Check deck rules, "+a.total+" of "+limit+", "+label);
@@ -570,7 +576,7 @@ final class BrowserPage {
         if(!status.equals(label)){
             if(!top&&legal.isShown()&&!status.isEmpty())a.arrive(legal);
             status=label;legal.setText(label);
-            legal.setTextColor(label.equals("Check")?a.DANGER:draft?a.SUB:a.MINT);
+            legal.setTextColor(!a.editable||draft?a.SUB:issues>0?a.DANGER:a.MINT);
         }
         int sideTotal=0;
         JSONArray entries=a.snapshot.optJSONArray("entries");

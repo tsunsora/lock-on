@@ -3,6 +3,7 @@ package app.lockon.rustlab;
 import android.graphics.drawable.InsetDrawable;
 import android.os.Build;
 import android.view.View;
+import android.widget.BaseAdapter;
 import android.widget.GridView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -32,10 +33,24 @@ final class MobileScroll {
         Panel(MainActivity a){super(a);style(a,this);}
     }
 
-    static GridView grid(MainActivity a){
-        GridView grid=new GridView(a);
-        style(a,grid);
-        return grid;
+    static class Grid extends GridView {
+        private int anchor=INVALID_POSITION;
+        Grid(MainActivity a){super(a);style(a,this);}
+
+        void changeLayout(BaseAdapter adapter,Runnable change){
+            // A fling carries pixel offsets from the old rows. Stop it before
+            // changing columns, which can detach the children and reset first
+            // to zero. Keep the anchor if another tap arrives before layout.
+            smoothScrollBy(0,0);
+            if(getChildCount()>0)anchor=getFirstVisiblePosition();
+            change.run();
+            adapter.notifyDataSetChanged();
+            if(anchor>=0&&anchor<adapter.getCount())setSelection(anchor);
+        }
+        @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
+            super.onLayout(changed,l,t,r,b);
+            anchor=INVALID_POSITION;
+        }
     }
 
     // In sheets the parent already has side padding. Put the thumb there

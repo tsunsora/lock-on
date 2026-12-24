@@ -224,7 +224,7 @@ impl State {
                             catalog::check(&v)?;
                             self.panels.download = Some((v, origin));
                             a.invoke_show_toast(
-                                "Catalog ready for review".into(),
+                                "Card list ready for review".into(),
                                 ToastKind::Success,
                             )
                         }
@@ -317,7 +317,7 @@ impl State {
                 file["name"]
                     .as_str()
                     .or_else(|| file["catalogId"].as_str())
-                    .unwrap_or("Card database"),
+                    .unwrap_or("Card list"),
                 "",
             ),
             row(
@@ -330,9 +330,9 @@ impl State {
             ),
             row(
                 if !update {
-                    "This replaces the current catalog. Your decks stay exactly as they are."
+                    "This replaces your card list. Your decks stay the same."
                 } else if newer {
-                    "This is a newer version of the catalog you have."
+                    "This is a newer version of your card list."
                 } else {
                     "This is the same or an older version than the one installed."
                 },
@@ -354,7 +354,7 @@ impl State {
         }
         lines(a, rows);
         self.panels.preview = Some(file);
-        show(a, "Review catalog", 25);
+        show(a, "Review card list", 25);
         Ok(())
     }
     pub(super) fn apply_scale(&self, a: &App) {
@@ -991,9 +991,9 @@ impl State {
                 a.set_catalog_official(official);
                 a.set_catalog_title(
                     if official {
-                        "Official card list"
+                        "Gundam Card Game (EN) · gcg-api"
                     } else {
-                        v["name"].as_str().unwrap_or("Card database")
+                        v["name"].as_str().unwrap_or("Card list")
                     }
                     .into(),
                 );
@@ -1009,7 +1009,7 @@ impl State {
                     .and_then(chrono::DateTime::from_timestamp_millis)
                     .map(|v| {
                         v.with_timezone(&chrono::Local)
-                            .format("%b %d, %Y")
+                            .format("Installed %b %d, %Y")
                             .to_string()
                     })
                     .unwrap_or_else(|| "Included with app".into());
@@ -1022,8 +1022,8 @@ impl State {
                     "Up to date"
                 };
                 a.set_hint(status.into());
-                a.set_catalog_others(false);
-                show(a, "Card database", 21)
+                a.set_catalog_link_open(false);
+                show(a, "Card list", 21)
             }
             "download" => {
                 if self.panels.job.is_some() {
@@ -1433,14 +1433,14 @@ impl State {
             "TAKE" => (
                 "Replace everything on this computer?".into(),
                 format!(
-                    "Your library, settings and card database will match {name}. Decks only on this computer will be removed."
+                    "Your library, settings and card list will match {name}. Decks only on this computer will be removed."
                 ),
                 "Replace",
             ),
             "GIVE" => (
                 format!("Replace everything on {name}?"),
                 format!(
-                    "The library, settings and card database on {name} will match this computer. Decks only on {name} will be removed."
+                    "The library, settings and card list on {name} will match this computer. Decks only on {name} will be removed."
                 ),
                 "Replace",
             ),

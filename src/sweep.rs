@@ -1274,17 +1274,18 @@ pub(super) fn settings_review(
                     row(468.);
                     assert!(!a.get_weekly_checks());
                     row(468.);
-                    row(408.);
+                    // Open Manage from the title side of the row.
+                    click(center - 120., 408.);
                     assert_eq!(a.get_dialog(), 21);
                 }
                 39 => {
-                    click(size.width / 2., size.height / 2. + 77.);
-                    assert!(a.get_catalog_others());
+                    click(size.width / 2., size.height / 2. + 42.);
+                    assert!(a.get_catalog_link_open());
                 }
                 40 => {
                     capture("sources");
                     a.set_first(" ".into());
-                    click(size.width / 2. - 170., size.height / 2. + 118.);
+                    click(size.width / 2. + 200., size.height / 2. + 64.);
                     assert!(!a.get_error().is_empty());
                     a.invoke_dismiss_toast();
                     a.invoke_dismiss();
@@ -1297,9 +1298,9 @@ pub(super) fn settings_review(
                     a.invoke_dismiss();
                 }
                 43 => {
-                    row(size.height - 218.);
+                    click(center - 120., size.height - 218.);
                     assert!(dir.join("private-archive.json").is_file());
-                    row(size.height - 338.);
+                    click(center - 120., size.height - 338.);
                     assert!(dir.join("backup.json").is_file());
                     row(size.height - 278.);
                     assert_eq!(a.get_dialog(), 18);
@@ -1320,26 +1321,59 @@ pub(super) fn settings_review(
                     a.invoke_open_deck("prototype-0".into());
                 }
                 46 => {
+                    // Keep the first visible card and partial row when changing layout.
+                    if !a.get_deck_grid() {
+                        a.invoke_act("toggle-view".into(), 0);
+                    }
+                    let columns = a.get_deck_columns();
+                    let y = a.get_deck_step() * 1.25;
+                    a.set_deck_scroll(-y);
+                    a.invoke_act("toggle-view".into(), 0);
+                    let expected =
+                        ((columns as f32 + 0.25) * a.get_deck_step()).min(a.get_deck_limit());
+                    assert!(expected > 0. && (a.get_deck_scroll() + expected).abs() < 1.);
+                    if expected < a.get_deck_limit() {
+                        a.invoke_act("toggle-view".into(), 0);
+                        assert!((a.get_deck_scroll() + y).abs() < 1.);
+                    }
                     let pane = (size.width * 0.375).max(386.);
                     click(size.width - pane - 16. + 1.5 * (pane - 24.) / 5., 172.);
                 }
                 47 => {
                     assert_eq!(a.get_editor_section(), 1);
-                    assert!(!a.get_analysis_unlinked().is_empty());
+                    assert!(
+                        a.get_analysis_links()
+                            .iter()
+                            .any(|row| row.pilots.is_empty())
+                    );
                     click(size.width - 80., 257.);
                 }
-                48 => (),
-                49 => {
+                48 => {
                     capture("links");
+                    click(size.width - 110., 383.);
+                }
+                49 => {
+                    capture("pilots");
+                    click(size.width - 200., 430.);
+                }
+                50 => {
+                    assert_eq!(a.get_dialog(), 3);
+                    let row = a.get_analysis_links().row_data(0).unwrap();
+                    assert!(
+                        a.invoke_find_pilots(row.condition)
+                            .iter()
+                            .any(|c| c.action == a.get_detail().id)
+                    );
+                    a.invoke_dismiss();
                     a.invoke_act("settings".into(), 0);
                     section(3);
                     scroll(5000.);
                 }
-                50 if online => {
+                51 if online => {
                     row(150.);
                     assert!(a.get_update_busy());
                 }
-                51 if online => {
+                52 if online => {
                     let mut s = state.borrow_mut();
                     let State { updates, db, .. } = &mut *s;
                     updates.poll(db, &a).unwrap();
@@ -1349,7 +1383,7 @@ pub(super) fn settings_review(
                     capture("checked");
                     eprintln!("Update response {}", a.get_update_status());
                 }
-                50 | 51 => (),
+                51 | 52 => (),
                 _ => {
                     assert!(a.get_error().is_empty());
                     fs::write(

@@ -76,6 +76,8 @@ struct Tile<'a> {
 struct DeckStatus<'a> {
     total: i32,
     size: i32,
+    #[serde(rename = "underfilledOnly")]
+    underfilled_only: bool,
     #[serde(rename = "colorLimit")]
     color_limit: usize,
     cover: Option<&'a str>,
@@ -204,6 +206,11 @@ fn named(name: &str) -> (String, Deck) {
     )
 }
 
+// Validation always reports a size mismatch. A draft has no other issues.
+fn underfilled_only(analysis: &rules::Analysis, total: i32, size: i32) -> bool {
+    total < size && analysis.errors.len() == 1 && analysis.warnings.is_empty()
+}
+
 fn can_edit(cat: &Catalog, deck: &Deck) -> bool {
     deck.other.get("format").is_none_or(|v| v == "standard")
         && deck.entries.iter().all(|e| {
@@ -286,7 +293,7 @@ impl Session {
                 return Ok(json!({"lines":a.lines(), "score":rules::score(deck.matches.iter()),
                     "rules":cat.rules.name,"resources":deck.count("RESOURCE"),"side":deck.count("CONSIDERING"),
                     "levels":a.levels, "costs":a.costs, "types":a.types, "colors":a.colors,
-                    "errors":a.errors, "warnings":a.warnings, "links":a.links,
+                    "errors":a.errors, "warnings":a.warnings, "links":a.links, "unlinked":a.unlinked,
                     "burst":a.burst, "blocker":a.blocker}).to_string());
             }
             "cardInfo"=>return editor::card_info(cat,deck,arg),
@@ -338,10 +345,12 @@ impl Session {
         } else if !editable {
             analysis.warnings.push("Read-only. Some cards, sections or rules are unavailable in this catalog. The backup keeps every entry.".into());
         }
+        let total = deck.count("MAIN");
         let status = DeckStatus {
             active: self.active,
-            total: deck.count("MAIN"),
+            total,
             size: cat.rules.main_deck_size,
+            underfilled_only: underfilled_only(&analysis, total, cat.rules.main_deck_size),
             color_limit: cat.rules.max_colors,
             cover: editor::cover_art(cat, deck),
             colors: analysis.colors.keys().map(String::as_str).collect(),
@@ -466,6 +475,44 @@ mod mobile_tests {
         let stats = run(&mut s, "analysis", "", 0);
         assert!(stats["types"].is_object() && stats["levels"].is_object());
         assert!(stats["links"].is_array() && stats["errors"].is_array());
+    }
+
+    #[test]
+    fn analysis_reports_missing_pilots_with_zero_or_some_links() {
+        let mut s = Session::default();
+        run(&mut s, "init", catalog::SAMPLE, 0);
+        run(&mut s, "step", "SMP-004", 1);
+        run(&mut s, "side", "SMP-005", 1);
+        let missing = run(&mut s, "analysis", "", 0);
+        assert_eq!(missing["links"], json!([]));
+        assert_eq!(
+            missing["unlinked"],
+            json!(["Aegis Prototype   →   Captain Mira Sol"])
+        );
+        run(&mut s, "step", "SMP-005", 1);
+        run(&mut s, "step", "SMP-010", 1);
+        let mixed = run(&mut s, "analysis", "", 0);
+        assert_eq!(mixed["links"], missing["unlinked"]);
+        assert_eq!(
+            mixed["unlinked"],
+            json!(["Inferno Lancer   →   Ace Rook Vance"])
+        );
+    }
+
+    #[test]
+    fn editor_only_marks_underfilled_decks_without_other_issues_as_drafts() {
+        let mut s = Session::default();
+        run(&mut s, "init", catalog::SAMPLE, 0);
+        let draft = run(&mut s, "step", "SMP-001", 1);
+        assert_eq!(draft["underfilledOnly"], true);
+        run(&mut s, "step", "SMP-008", 1);
+        let invalid = run(&mut s, "step", "SMP-015", 1);
+        assert_eq!(invalid["underfilledOnly"], false);
+        assert_eq!(invalid["issues"].as_array().unwrap().len(), 2);
+        assert_eq!(s.library_info()["rows"][0]["issueCount"], 2);
+        let fixed = run(&mut s, "step", "SMP-015", -1);
+        assert_eq!(fixed["underfilledOnly"], true);
+        assert_eq!(s.library_info()["rows"][0]["issueCount"], 0);
     }
 
     #[test]

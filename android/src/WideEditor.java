@@ -97,8 +97,7 @@ final class WideEditor {
             EditorPages.split(row,targets[i],8);
         }
         style=a.iconButton("list","Deck list view",v->{
-            int first=Math.max(0,list.getFirstVisiblePosition());
-            grid=!grid;columns();adapter.notifyDataSetChanged();list.setSelection(first);
+            list.changeLayout(adapter,()->{grid=!grid;columns();});
             if(!shown.isEmpty())showResults();
         });
         LinearLayout.LayoutParams viewSpace=new LinearLayout.LayoutParams(a.dp(48),a.dp(48));
@@ -135,7 +134,7 @@ final class WideEditor {
     }
     private void columns(){
         int count=grid?BrowserPage.editorColumns(a,list.getWidth(),list.getPaddingLeft()):1;
-        if(list.getNumColumns()!=count)list.setNumColumns(count);
+        list.setNumColumns(count);
         if(gridIcon==null||gridIcon!=grid){
             gridIcon=grid;style.symbol(a.icon(grid?"list":"grid",INK));
             style.setContentDescription(grid?"Deck list view":"Deck grid view");

@@ -274,8 +274,8 @@ final class WelcomeTour {
         }
         JSONArray cards=a.syncCatalog().optJSONArray("cards");
         int count=cards==null?0:cards.length();
-        body.setText(String.format(Locale.getDefault(),"%,d %s available offline. Check for updates in Card database.",count,count==1?"card is":"cards are"));
-        TextView manage=a.button("Card database",v->{if(a.ready)a.tools.database();});
+        body.setText(String.format(Locale.getDefault(),"%,d %s available offline.",count,count==1?"card is":"cards are"));
+        TextView manage=a.button("Card list",v->{if(a.ready)a.tools.database();});
         manage.setCompoundDrawablesRelative(a.inlineIcon("database",a.MINT),null,null,null);
         manage.setCompoundDrawablePadding(dp(8));manage.setPadding(dp(16),0,dp(16),0);
         manage.setBackground(a.pill(a.BLUE,12));page.addView(manage,W,W);

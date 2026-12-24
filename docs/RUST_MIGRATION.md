@@ -14,8 +14,8 @@ On Windows, close the app and back up your existing folder. If you installed wit
 
 Finish edits and let any sync complete. Save the archive outside the app.
 
-- On Windows, choose **Settings → Data & updates → Private migration archive → Save archive**.
-- On Android, choose **Settings → Backups & migration → Save library with history**.
+- On Windows, choose **Settings → Data & updates → Private archive → Save archive**.
+- On Android, choose **Settings → Data → Backups & migration → Save private archive**.
 
 Keep archives private. They are unencrypted and can include deleted decks, prior versions, conflicting revisions, folders, synced preferences and the catalog. Artwork files, local layout, open tabs and pairing credentials stay on the device.
 
@@ -36,16 +36,16 @@ Open the executable in the **new** folder. The importer creates a separate ident
 
 ### Android
 
-Choose **Settings → Backups & migration → Import private archive**. Android adds decks and their revision history, including conflicting branches. Choose **Include settings** to apply the archived catalog and compatible preferences to the entire library. Choose **Decks only** to retain the current setup. Archives must contain an active deck. Unrecognized cards may make a deck read-only.
+Choose **Settings → Data → Backups & migration → Import private archive**. Android adds decks and their revision history, including conflicting branches. Choose **Include settings** to apply the archived catalog and compatible preferences to the entire library. Choose **Decks only** to retain the current setup. Archives must contain an active deck. Unrecognized cards may make a deck read-only.
 
-**Save library with history** exports the current private archive, including later edits. **Save an original archive** retrieves a retained import unchanged. Keep an independent copy outside the app. **Back up all decks** exports active snapshots only.
+**Save private archive** exports the current private archive, including later edits. **Save an original archive** retrieves a retained import unchanged. Keep an independent copy outside the app. **Back up all decks** exports active snapshots only.
 
 ## Make a safe copy
 
 1. Finish editing and check for decks that need review. A regular backup saves only the displayed version of each active deck. Save a private archive first if you need other versions.
-2. Choose **Back up all decks** under **Settings → Data & updates** on Windows or **Settings → Backups & migration** on Android. Use separate dated filenames for each device. Keep these files private because they contain notes and match records.
+2. Choose **Back up all decks** under **Settings → Data & updates** on Windows or **Settings → Data → Backups & migration** on Android. Use separate dated filenames for each device. Keep these files private because they contain notes and match records.
 3. Record the source and destination deck counts, folders, selected ruleset and database version. Back up the destination before importing.
-4. Import the starting JSON file **once**. On Windows, use **Settings → Data & updates → Restore backups as copies → Import**. On Android, use **Settings → Backups & migration → Import deck backup**. Each import adds independent copies. Avoid mirroring while checking the result.
+4. Import the starting JSON file **once**. On Windows, use **Settings → Data & updates → Restore backups as copies → Import**. On Android, use **Settings → Data → Backups & migration → Import deck backup**. Each import adds independent copies. Avoid mirroring while checking the result.
 
 If you’re moving from the Kotlin app, export from the original installation first. It uses a separate profile. For recovery, keep the original Android app (`app.lockon`) installed or close the Windows app and keep a private copy of `%APPDATA%\LockOn`.
 

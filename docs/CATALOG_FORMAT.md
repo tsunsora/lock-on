@@ -2,7 +2,7 @@
 
 A catalog is one UTF-8 JSON file holding cards, printings and optional deck rules. Merging decks leaves each device's catalog alone. Mirroring can replace it.
 
-On Windows, open **Settings → Data & updates → Card database**. On Android, use **Settings → Card database**. Download the official gcg-api catalog or import a compatible JSON file. Review the proposed catalog before installing it. Existing decks retain unknown card numbers if a card is missing from the new catalog.
+On Windows, open **Settings → Data & updates → Card list → Manage**. On Android, use **Settings → Data → Card list → Manage**. Download the gcg-api card list or import a compatible JSON file. Review the proposed catalog before installing it. Existing decks retain unknown card numbers if a card is missing from the new catalog.
 
 > Check that you're allowed to use and share the card text and artwork you put in a catalog. Bandai doesn't publish an official data feed.
 
@@ -51,7 +51,7 @@ On Windows, open **Settings → Data & updates → Card database**. On Android, 
 | `format` | yes | Always `lock-on-catalog`. |
 | `formatVersion` | yes | `1`. Lock On refuses files from a newer format it doesn't understand. |
 | `catalogId` | yes | Stable ID for this catalog. Keep it the same across versions, so a new file counts as an **update** rather than a replacement. |
-| `version` | yes | Whole number. Raise it on every change; **Check for update** compares it. |
+| `version` | yes | Whole number. Increase it with each update so Lock On can compare versions. |
 | `name` | yes | Shown in the Cards tab. |
 | `source` | no | Credit and terms, shown in the Catalog sheet. |
 | `cards` | yes | At least one card. Card numbers must be unique. |
@@ -85,4 +85,4 @@ Add `--printings printings.csv` for printing rows, and `--rulesets rulesets.json
 
 ## Hosting for updates
 
-Any `https://` link that serves the raw file works, such as a file in a GitHub repository or a gist (use the *raw* link), or your own site. To publish an update, upload the new file with a higher `version`, then tap **Check for update** in Lock On.
+Any `https://` link that serves the raw file works, such as a file in a GitHub repository or a gist (use the *raw* link), or your own site. To publish an update, upload the new file with a higher `version`, then open **Card list** in Lock On and import the link to review the new version.

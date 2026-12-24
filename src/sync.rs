@@ -706,7 +706,7 @@ impl Host {
                     .find(|p| p.0 == peer)
                     .map(|p| p.1)
                     .ok_or("Unauthorized")?;
-                if !self.ask(Prompt::new("Replace everything on this computer?".into(),&format!("The library, settings and card database on this computer will match {phone}. Decks only on this computer will be removed."),"Replace")).await? {
+                if !self.ask(Prompt::new("Replace everything on this computer?".into(),&format!("The library, settings and card list on this computer will match {phone}. Decks only on this computer will be removed."),"Replace")).await? {
                     return Err("Replacement declined".into());
                 }
                 if self.db.authenticate(&hash(token))?.as_deref() != Some(peer.as_str()) {

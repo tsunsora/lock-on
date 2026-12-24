@@ -20,7 +20,7 @@ final class SyncTools {
     private static final int SCAN = 5601;
     private static final String SERVICE = "_lockon._tcp.";
     private static final String SEARCHING = "Looking for nearby computers…";
-    private static final String UNAVAILABLE = "Discovery unavailable. Enter the computer address.";
+    private static final String UNAVAILABLE = "Discovery unavailable. Scan a QR code or pair manually.";
     private static final Map<MainActivity,SyncTools> owners = new IdentityHashMap<>();
     private final MainActivity a;
     private final SyncKeys keys;
@@ -203,7 +203,7 @@ final class SyncTools {
             a.startActivityForResult(new Intent("com.google.zxing.client.android.SCAN")
                     .putExtra("SCAN_MODE","QR_CODE_MODE"),SCAN);
         } catch (ActivityNotFoundException e) {
-            a.show("No QR scanner","Choose a nearby computer or enter its address and pairing code.");
+            a.show("No QR scanner","Choose a nearby computer or tap Pair manually to enter its address and code.");
         }
     }
     private List<JSONObject> peers() {
@@ -232,7 +232,7 @@ final class SyncTools {
             root.setPadding(inset,0,inset,0);
             LinearLayout header=SettingsPanel.header(a,"Sync");
             TextView help=a.iconButton("info","Troubleshoot",v->a.show("Troubleshoot",
-                "Some guest networks block connections between devices. Check the computer’s private network firewall settings. You can also enter its address from Devices."));
+                "Some guest networks block connections between devices. Check the computer’s private network firewall settings. In Devices, tap Pair manually to enter an address or link."));
             help.setBackground(a.pill(a.PANEL,14));
             header.addView(help,a.dp(48),a.dp(48));
             root.addView(header,a.F,a.W);
@@ -330,15 +330,19 @@ final class SyncTools {
                         }),8);
                 }
             }
-            // Keep pairing within thumb reach. The whole page still scrolls when
-            // discovery fills the list or enlarged type needs the extra space.
+            // Keep setup and discovery together while the spare space above
+            // the pairing actions puts them within thumb reach on tall phones.
+            if(!sending&&paired.isEmpty()){
+                section(content,"Pair a computer");
+                EditorPages.add(content,a.text("Connect both devices to the same Wi-Fi, then open Sync on your computer.",14,a.SUB,false),8);
+            }
             LinearLayout.LayoutParams space=new LinearLayout.LayoutParams(a.F,a.W,sending?0:1);
-            space.topMargin=a.dp(24);
+            space.topMargin=a.dp(!sending&&paired.isEmpty()?16:24);
             content.addView(nearby,space);
             updateNearby();
             if(!sending){
                 EditorPages.add(content,a.primary("Scan QR code",v->scan()),24);
-                EditorPages.add(content,a.button("Enter address or pairing link",v->manual("")),8);
+                EditorPages.add(content,a.button("Pair manually",v->manual("")),8);
             }
         }
         void libraryChanged(){
@@ -495,19 +499,14 @@ final class SyncTools {
                 if(known==null||!known.optString("host").equals(info.getHost().getHostAddress())
                         ||known.optInt("port")!=info.getPort()||!known.optString("pin").equals(attr(info,"fp")))visible.add(info);
             }
-            boolean first=visible.isEmpty()&&paired.isEmpty();
-            // Keep the instructions beside the pairing buttons they describe.
-            nearby.setGravity(first&&!sending?Gravity.BOTTOM:Gravity.TOP);
             if(visible.isEmpty()){
-                if(first){
-                    section(nearby,sending?"No paired computers":"Connect a computer");
-                    String hint=sending?"Pair your computer in Devices to send decks.":
-                        "Open Lock On on your computer. Connect both devices to the same Wi-Fi network.";
-                    EditorPages.add(nearby,a.text(hint,14,a.SUB,false),8);
+                if(sending&&paired.isEmpty()){
+                    section(nearby,"No paired computers");
+                    EditorPages.add(nearby,a.text("Pair your computer in Devices to send decks.",14,a.SUB,false),8);
                 }
                 boolean searching=SEARCHING.equals(status);
                 int tint=searching?a.SUB:a.DANGER;
-                String message=!searching&&sending?"Discovery unavailable. Enter the address in Devices.":status;
+                String message=!searching&&sending?"Discovery unavailable. Pair manually in Devices.":status;
                 TextView state=a.text(message,14,tint,false);
                 state.setCompoundDrawablesRelative(a.inlineIcon(searching?"wifi":"alert",tint),null,null,null);
                 state.setCompoundDrawablePadding(a.dp(8));
@@ -515,7 +514,7 @@ final class SyncTools {
                 EditorPages.add(nearby,state,16);
                 return;
             }
-            section(nearby,paired.isEmpty()?"Available to pair":"Nearby");
+            if(sending||!paired.isEmpty())section(nearby,paired.isEmpty()?"Available to pair":"Nearby");
             for(NsdServiceInfo info:visible){
                 JSONObject known=paired.get(attr(info,"id"));
                 boolean reconnect=known!=null&&known.optString("pin").equals(attr(info,"fp"));
@@ -541,7 +540,7 @@ final class SyncTools {
         addr.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_NEXT);
         code.setHint("Pairing code");
         EditorPages.add(form,addr,12);EditorPages.add(form,code,8);
-        a.alert("Connect to Windows").setView(scroll)
+        a.alert(value.isEmpty()?"Pair manually":"Connect to Windows").setView(scroll)
                 .setPositiveButton("Connect",(d,i)-> {
                     try {
                         String raw = addr.getText().toString().trim();
@@ -838,7 +837,7 @@ final class SyncTools {
                             });
                         }
                     });
-                } catch(RuntimeException ex) { busy=false;page.status="Try entering the computer address."; page.updateNearby(); }
+                } catch(RuntimeException ex) { busy=false;page.status=UNAVAILABLE;page.updateNearby(); }
             }
             public void onDiscoveryStarted(String type) { }
             public void onDiscoveryStopped(String type) { }

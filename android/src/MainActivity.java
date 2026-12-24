@@ -28,8 +28,15 @@ public final class MainActivity extends Activity {
     // Serialize requests across configuration changes so saves finish before a new init.
     static final ExecutorService calls = Executors.newSingleThreadExecutor();
     final ThreadPoolExecutor images = new ThreadPoolExecutor(3,3,0,TimeUnit.SECONDS,new LinkedBlockingQueue<>());
-    final LruCache<String,Bitmap> cache = new LruCache<String,Bitmap>(24*1024*1024) {
-        protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
+    // Keep one decode per printing. The previous layout's image can draw
+    // immediately while a larger version loads, even in a different view.
+    private static final class CachedArt {
+        final int target;
+        final Bitmap image;
+        CachedArt(int target,Bitmap image){this.target=target;this.image=image;}
+    }
+    private final LruCache<String,CachedArt> cache = new LruCache<String,CachedArt>(24*1024*1024) {
+        protected int sizeOf(String k,CachedArt b){return b.image.getByteCount();}
     };
     static int BG=0xff0c0e11, PANEL=0xff1d2026, INK=0xffe1e5ed, SUB=0xffb1b5bf,
         MINT=0xffb1c7ed, GOLD=0xffffcf70, BLUE=0xff303c4d, DANGER=0xffffaca5;
@@ -232,9 +239,9 @@ public final class MainActivity extends Activity {
     }
     // Wait for GridView to bind the new cards. Leave copy controls and
     // their hit areas untouched, including when a deck tab switches layouts.
-    final class CardGrid extends GridView {
+    final class CardGrid extends MobileScroll.Grid {
         private int reveal=-1;
-        CardGrid(){super(MainActivity.this);MobileScroll.style(MainActivity.this,this);}
+        CardGrid(){super(MainActivity.this);}
         void revealCards(){reveal=motion()&&isShown()?generation:-1;}
         @Override protected void onDetachedFromWindow(){
             reveal=-1;
@@ -514,7 +521,7 @@ public final class MainActivity extends Activity {
         }
     }
     void backups(){
-        String[] items={"Import deck backup","Back up all decks","Import private archive","Save library with history","Save an original archive","Current deck details"};
+        String[] items={"Import deck backup","Back up all decks","Import private archive","Save private archive","Save an original archive","Current deck details"};
         ChoiceMenu.actions(this,"Backups & migration",null,items,
             new String[]{"download","export","folder","versions","copy","info"},i->{
             switch(i){
@@ -522,7 +529,7 @@ public final class MainActivity extends Activity {
                 case 1:pick(EXPORT);break;
                 case 2:pick(ARCHIVE);break;
                 case 3:alert("Save private archive?")
-                    .setMessage("Includes deleted decks, earlier versions, settings and your card database. Keep the file private.")
+                    .setMessage("Includes deleted decks, earlier versions, settings and your card list. Keep the file private.")
                     .setPositiveButton("Choose file",(d,w)->pick(PRIVATE_EXPORT)).setNegativeButton("Cancel",null).show();break;
                 case 4:originals();break;
                 default:deckDetails();
@@ -997,9 +1004,9 @@ public final class MainActivity extends Activity {
         ViewGroup.LayoutParams lp=view.getLayoutParams();
         int target=lp!=null&&lp.width>0?lp.width:
             grid?Math.max(dp(104),list.getColumnWidth()):dp(86);
-        load(view,key,large?600:target,null);
+        load(view,key,large?600:target,null,null);
     }
-    private void load(ImageView view,String key,int target,Bitmap placeholder){
+    private void load(ImageView view,String key,int target,Bitmap placeholder,Runnable missing){
         // Quantize upward so nearby tablet widths share cache entries. Leave
         // full-size previews and the native 1/2 and 1/4 decodes unscaled.
         int width=target<=150?150:target>=600?600:Math.min(target<=300?300:600,(target+31)/32*32);
@@ -1012,12 +1019,12 @@ public final class MainActivity extends Activity {
             images.remove(pending);
         }
         view.setTag(null);
-        Bitmap hit=tag==null?null:cache.get(tag);
-        if(hit!=null||placeholder!=null)view.setImageBitmap(hit!=null?hit:placeholder);
+        CachedArt hit=tag==null?null:cache.get(key);
+        if(hit!=null||placeholder!=null)view.setImageBitmap(hit!=null?hit.image:placeholder);
         else view.setImageDrawable(null);
-        if(hit!=null){view.setTag(tag);return;}
+        if(hit!=null&&hit.target>=width){view.setTag(tag);return;}
         if(tag==null||isDestroyed())return;
-        ArtRequest request=new ArtRequest(view,tag,key,width);
+        ArtRequest request=new ArtRequest(view,tag,key,width,hit==null?missing:null);
         view.setTag(request);
         images.execute(request);
     }
@@ -1041,12 +1048,14 @@ public final class MainActivity extends Activity {
         final ImageView view;
         final String tag,key;
         final int width;
-        ArtRequest(ImageView view,String tag,String key,int width){
+        final Runnable missing;
+        ArtRequest(ImageView view,String tag,String key,int width,Runnable missing){
             this.view=view;this.tag=tag;this.key=key;this.width=width;
+            this.missing=missing;
         }
         Bitmap decode(){
-            Bitmap hit=cache.get(tag);
-            if(hit!=null)return hit;
+            CachedArt hit=cache.get(key);
+            if(hit!=null&&hit.target>=width)return hit.image;
             try{
                 Bitmap b;
                 if(Build.VERSION.SDK_INT>=28&&width<600)b=Thumbnails.decode(MainActivity.this,key,width);
@@ -1056,7 +1065,15 @@ public final class MainActivity extends Activity {
                     o.inScaled=false;
                     b=BitmapFactory.decodeStream(in,null,o);
                 }
-                if(b!=null){b.prepareToDraw();cache.put(tag,b);}
+                if(b!=null){
+                    b.prepareToDraw();
+                    synchronized(cache){
+                        // A larger request for the same printing may have won.
+                        CachedArt latest=cache.get(key);
+                        if(latest!=null&&latest.target>=width)return latest.image;
+                        cache.put(key,new CachedArt(width,b));
+                    }
+                }
                 return b;
             }catch(IOException missing){return null;}
         }
@@ -1064,8 +1081,12 @@ public final class MainActivity extends Activity {
             Bitmap result=decode();
             runOnUiThread(()->{
                 if(view.getTag()!=this||isDestroyed())return;
-                view.setTag(result==null?null:tag);
-                if(result!=null)view.setImageBitmap(result);
+                if(result!=null){view.setTag(tag);view.setImageBitmap(result);}
+                else {
+                    // Allow a rebind to retry after Download artwork completes.
+                    view.setTag(null);
+                    if(missing!=null)missing.run();
+                }
             });
         }
     }
@@ -1076,6 +1097,7 @@ public final class MainActivity extends Activity {
     };
     final class Row extends LinearLayout {
         final boolean tile,companion;
+        final FrameLayout face;
         private boolean side(){return companion?phone.browser.companionSide():phone.browser.side;}
         ImageView art=new ImageView(MainActivity.this){
             // Neither layout uses the bitmap's intrinsic size. Replacing a
@@ -1090,12 +1112,6 @@ public final class MainActivity extends Activity {
                 try{super.setImageDrawable(image);}finally{swapping=before;}
             }
             @Override public void requestLayout(){if(!swapping)super.requestLayout();}
-            @Override protected void onMeasure(int widthSpec,int heightSpec){
-                if(tile){
-                    int w=MeasureSpec.getSize(widthSpec);
-                    setMeasuredDimension(w,Math.round(w*88f/63));
-                }else super.onMeasure(widthSpec,heightSpec);
-            }
         };
         // A gallery cell needs only its artwork. Text and editing controls are
         // created on demand and retained when GridView recycles a row.
@@ -1111,7 +1127,20 @@ public final class MainActivity extends Activity {
             interactive(this,tile?8:16);
             art.setOutlineProvider(cardOutline);art.setClipToOutline(true);
             art.setScaleType(ImageView.ScaleType.FIT_XY);
-            if(tile)addView(art,F,W);else addView(art,dp(76),dp(106));
+            if(tile){
+                // A missing card's caption belongs inside the card back.
+                // Extra height here would move the next row and its controls.
+                face=new FrameLayout(MainActivity.this){
+                    @Override protected void onMeasure(int w,int h){
+                        if(art.getVisibility()==VISIBLE)
+                            h=MeasureSpec.makeMeasureSpec(Math.round(MeasureSpec.getSize(w)*88f/63),MeasureSpec.EXACTLY);
+                        super.onMeasure(w,h);
+                    }
+                };
+                face.addView(art,F,F);addView(face,F,W);
+            }else{
+                face=null;addView(art,dp(76),dp(106));
+            }
             setOnClickListener(v->{if(ready)DeckTools.detail(MainActivity.this,card,side());});
             setOnLongClickListener(v->{
                 if(!phone.editor()||!editable||companion)return false;
@@ -1126,7 +1155,6 @@ public final class MainActivity extends Activity {
         }
         private void labels(){
             if(name!=null)return;
-            details();
             name=text("",15,INK,true);meta=text("",12,SUB,false);
             name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);
             meta.setMaxLines(2);meta.setEllipsize(TextUtils.TruncateAt.END);
@@ -1134,16 +1162,33 @@ public final class MainActivity extends Activity {
             if(tile){
                 name.setTextSize(13*fontScale);name.setGravity(Gravity.CENTER);
                 meta.setGravity(Gravity.CENTER);meta.setMaxLines(1);meta.setTextSize(11*fontScale);
-                // Reserve three lines so the buttons align, without a gap between
-                // a short name and its number.
                 caption=box(true);caption.setGravity(Gravity.TOP);
                 caption.addView(name,F,W);caption.addView(meta,F,W);
-                caption.setMinimumHeight(2*name.getLineHeight()+meta.getLineHeight()+dp(9));
-                info.addView(caption,0,new LinearLayout.LayoutParams(F,W));
+                face.addView(caption,new FrameLayout.LayoutParams(F,W,Gravity.BOTTOM));
                 return;
             }
+            details();
             info.addView(name,0,new LinearLayout.LayoutParams(F,W));
             info.addView(meta,1,new LinearLayout.LayoutParams(F,W));
+        }
+        private void describe(){
+            labels();
+            name.setText(card.optString("name"));
+            meta.setText(card.optString("id")+(tile?"":" · "+card.optString("kind"))
+                +(card.optInt("cost")<0?"":" · Cost "+card.optInt("cost")));
+            if(tile){
+                boolean back=art.getVisibility()==VISIBLE;
+                if(caption.getTag()!=Boolean.valueOf(back)){
+                    caption.setTag(back);
+                    caption.setBackground(back?pill(PANEL,7):null);
+                    int inset=back?dp(4):0;
+                    caption.setPadding(inset,inset,inset,inset);
+                    name.setMaxLines(back?1:2);
+                    // In text-only mode reserve three lines to align buttons.
+                    caption.setMinimumHeight(back?0:2*name.getLineHeight()+meta.getLineHeight()+dp(9));
+                }
+                caption.setVisibility(VISIBLE);
+            }
         }
         private void controls(){
             if(step!=null)return;
@@ -1224,21 +1269,13 @@ public final class MainActivity extends Activity {
             boolean artwork=enabled("showArtwork",true);
             String title=item.optString("name"),number=item.optString("id");
             String key=phone.editor()&&side()?item.optString("sideArt",item.optString("art")):item.optString("art");
-            boolean describe=!tile||!artwork||key.isEmpty();
-            if(describe){
-                labels();
-                name.setText(title);
-                meta.setText(number+(tile?"":" · "+item.optString("kind"))+(item.optInt("cost")<0?"":" · Cost "+item.optInt("cost")));
-            }
-            if(name!=null){
-                if(caption!=null)caption.setVisibility(describe?VISIBLE:GONE);
-                name.setVisibility(describe?VISIBLE:GONE);
-                meta.setVisibility(describe?VISIBLE:GONE);
-            }
             setContentDescription(title+", "+number);
             art.setVisibility(artwork?VISIBLE:GONE);
+            if(!tile||!artwork||key.isEmpty())describe();
+            else if(caption!=null)caption.setVisibility(GONE);
             if(!tile&&info!=null)info.setPadding(artwork?dp(14):0,0,0,0);
-            if(artwork)load(art,key,tile?Math.max(columnWidth,dp(104)):dp(76),cardBack);
+            if(artwork)load(art,key,tile?Math.max(columnWidth,dp(104)):dp(76),cardBack,tile?this::describe:null);
+            else if(art.getTag()!=null)load(art,"",0,null,null);
             boolean buttons=phone.editor()&&editable&&card.optBoolean("playable");
             if(buttons){
                 controls();
@@ -1251,7 +1288,7 @@ public final class MainActivity extends Activity {
             }else if(step!=null){
                 step.setVisibility(GONE);add.setVisibility(GONE);
             }
-            if(info!=null)info.setVisibility(describe||buttons?VISIBLE:GONE);
+            if(info!=null)info.setVisibility(!tile||buttons?VISIBLE:GONE);
         }
         void quantity(){
             if(step==null||!phone.editor()||!editable||!card.optBoolean("playable"))return;

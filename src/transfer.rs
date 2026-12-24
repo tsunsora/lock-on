@@ -159,9 +159,9 @@ pub fn archive(text: &str) -> Result<Archive, String> {
         return Err("Archive exceeds 32 MiB".into());
     }
     let a: Archive = serde_json::from_str(text.trim_start_matches('\u{feff}'))
-        .map_err(|_| "Invalid migration archive")?;
+        .map_err(|_| "Invalid private archive")?;
     if a.format != "lock-on-archive" || a.format_version != 1 || !a.catalog["cards"].is_array() {
-        return Err("Unsupported migration archive".into());
+        return Err("Unsupported private archive".into());
     }
     let mut seen = std::collections::HashMap::new();
     for r in &a.revisions {
