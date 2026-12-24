@@ -1,5 +1,14 @@
 # Changelog
 
+## 26.12.69 (2026-12-24)
+
+- **Deck layouts.** Switch between grid and list while keeping the same card in view. On Android, switching during a scroll stops the old motion, and artwork loads without moving the quantity controls.
+- **Pilot links.** Open **Analysis → Links** to see which units have a matching pilot and which still need one, even when the count is zero. On Windows, select a unit to find compatible cards without changing your search.
+- **Android deck status.** Tap the issue count to see what needs attention. A deck that only needs more cards stays marked **Draft**.
+- **Android filters and Sync.** Pick sets and rarities in the Filters sheet and watch the result count change. Sync groups nearby computers with pairing instructions and puts **Scan QR code** and **Pair manually** within easy reach.
+- **Windows search and Settings.** The search field stays the same width as you type. Click anywhere on a settings row to use its single safe action. Destructive actions still have separate buttons.
+- **Card list.** On both platforms, open **Card list → Manage** in Settings to check for updates, download artwork or review a replacement list before installing it.
+
 ## 26.12.68 (2026-12-22)
 
 - **Importing decks.** Deck lists now import with the quantity before or after the card. Names with numbers, such as Gundam NT-1 or Side 7, are read correctly. On Android, **New deck** has **Import a list**, which keeps the name you typed.
