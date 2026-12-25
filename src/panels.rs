@@ -418,13 +418,10 @@ impl State {
         a.set_renamed(self.panels.renamed);
         a.set_sync_shown(self.db.get("syncShown", "true")? != "false");
         a.set_theme_choice(selected(&THEMES, &self.catalog.theme, 0));
-        a.set_system_colors(v["settings.systemColors"] != "false");
+        a.set_system_colors(theme::system_colors(&v));
         a.set_pure_black(self.catalog.black);
         a.set_usable_accent(catalog::system_accent().is_some());
-        let color = v["settings.themeColor"]
-            .as_str()
-            .unwrap_or("6750A4")
-            .to_ascii_uppercase();
+        let color = theme::theme_color(&v).to_ascii_uppercase();
         a.set_swatch(selected(&SWATCHES, &color, -1));
         let saved: slint::SharedString = if color.is_empty() {
             "".into()

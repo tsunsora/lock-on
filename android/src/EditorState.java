@@ -133,7 +133,7 @@ final class EditorState {
             target.setOnDragListener((v,e)->{
                 if(e.getLocalState()!=card)return false;
                 switch(e.getAction()){
-                    case DragEvent.ACTION_DRAG_ENTERED:v.setBackground(a.pill(a.BLUE,12));break;
+                    case DragEvent.ACTION_DRAG_ENTERED:v.setBackground(a.pill(a.SELECTED,12));break;
                     case DragEvent.ACTION_DRAG_EXITED:v.setBackground(a.pill(a.PANEL,12));break;
                     case DragEvent.ACTION_DROP:
                         if(!a.ready)return false;

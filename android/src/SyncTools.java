@@ -273,7 +273,7 @@ final class SyncTools {
         ImageView badge(String symbol){
             ImageView icon=new ImageView(a);
             icon.setImageDrawable(a.icon(symbol,a.MINT));
-            icon.setBackground(a.pill(a.BLUE,12));
+            icon.setBackground(a.pill(a.RAISED,12));
             int p=a.dp(8);
             icon.setPadding(p,p,p,p);
             return icon;

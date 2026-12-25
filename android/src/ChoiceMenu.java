@@ -130,7 +130,7 @@ final class ChoiceMenu {
         lp.setMarginStart(a.dp(10));row.addView(check,lp);
         if(selected){
             current=row;
-            row.setBackground(a.pill(a.BLUE,16));
+            row.setBackground(a.pill(a.SELECTED,16));
             check.setImageDrawable(a.icon("check",a.MINT));
         }
         a.interactive(row,16);EditorPages.add(list,row,8);

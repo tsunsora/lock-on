@@ -337,7 +337,7 @@ final class EditorPages {
             count.setGravity(Gravity.CENTER);
             count.setPadding(0,a.dp(4),0,a.dp(4));
             cell.addView(count,F,W);
-            View bar=new View(a);bar.setBackgroundColor(n==0?BLUE:MINT);
+            View bar=new View(a);bar.setBackgroundColor(n==0?RAISED:MINT);
             if(n>0&&n<high)bar.setAlpha(.62f);
             int h=a.dp(3+Math.round(76f*n/Math.max(1,high)));
             LinearLayout.LayoutParams span=new LinearLayout.LayoutParams(F,h);
@@ -510,7 +510,7 @@ final class EditorPages {
                 TransitionManager.beginDelayedTransition((ViewGroup)form.getParent(),reveal);
             }
             note.setVisibility(show?View.VISIBLE:View.GONE);
-            v.setBackground(a.pill(show||note.length()>0?BLUE:Color.TRANSPARENT,10));
+            v.setBackground(a.pill(show||note.length()>0?SELECTED:Color.TRANSPARENT,10));
             if(show)note.requestFocus();
         });
         addSpaced(row,edit);
@@ -527,7 +527,7 @@ final class EditorPages {
                 a.apply("match",request.toString(),0,()->a.notice(name+" logged"));
             });
             log.setTextColor("Win".equals(name)?MINT:INK);
-            log.setBackground(a.pill(BLUE,10));
+            log.setBackground(a.pill(RAISED,10));
             split(buttons,log,8);
         }
         add(form,buttons,12);
@@ -577,7 +577,7 @@ final class EditorPages {
     }
     private void styleField(EditText field,String hint){
         field.setSingleLine();field.setHint(hint);field.setTextColor(INK);field.setHintTextColor(SUB);
-        field.setBackground(a.pill(BLUE,10));field.setMinHeight(a.dp(48));
+        field.setBackground(a.pill(RAISED,10));field.setMinHeight(a.dp(48));
         field.setTextSize(14*a.fontScale);field.setPadding(a.dp(10),0,a.dp(10),0);
     }
     private void turn(TextView field,boolean selected){
@@ -636,7 +636,7 @@ final class EditorPages {
             for(int i=0;i<limit;i++)add(changes,a.text(diff.optString(i),14,INK,false),4);
             if(diff.length()>limit){
                 TextView more=a.button("Show all "+diff.length()+" changes",null);
-                more.setBackground(a.pill(BLUE,10));
+                more.setBackground(a.pill(RAISED,10));
                 more.setOnClickListener(v->{
                     boolean open=changes.getChildCount()==limit;
                     unfold(current,changes,more);
@@ -670,7 +670,7 @@ final class EditorPages {
                 if(!opening)return;
                 expanded=cell;
                 heading.setCompoundDrawablesRelative(null,null,a.inlineIcon("chevd",MINT),null);
-                cell.setBackground(a.pill(BLUE,14));
+                cell.setBackground(a.pill(RAISED,14));
                 LinearLayout details=column(a);
                 add(details,a.text("Current → selected",13,SUB,true),0);
                 JSONArray changes=item.optJSONArray("changes");

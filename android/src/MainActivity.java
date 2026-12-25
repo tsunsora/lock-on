@@ -38,8 +38,11 @@ public final class MainActivity extends Activity {
     private final LruCache<String,CachedArt> cache = new LruCache<String,CachedArt>(24*1024*1024) {
         protected int sizeOf(String k,CachedArt b){return b.image.getByteCount();}
     };
-    static int BG=0xff0c0e11, PANEL=0xff1d2026, INK=0xffe1e5ed, SUB=0xffb1b5bf,
-        MINT=0xffb1c7ed, GOLD=0xffffcf70, BLUE=0xff303c4d, DANGER=0xffffaca5;
+    static final int DARK_BG=0xff19191a, DARK_PANEL=0xff262627, DARK_INK=0xfff6f4ef;
+    static final int LIGHT_BG=0xfff8f7f4, LIGHT_PANEL=0xffffffff, LIGHT_INK=0xff252422;
+    private static final int DARK_AMBER=0xffffb35c, LIGHT_AMBER=0xff884600;
+    static int BG=DARK_BG, PANEL=DARK_PANEL, INK=DARK_INK, SUB=0xffbebbb5,
+        MINT=DARK_AMBER, GOLD=0xffffcf70, RAISED=0xff343435, SELECTED=0xff4b361f, DANGER=0xffffaca5;
     static final int F=-1, W=-2;
     CardGrid list;
     EditorState editorState;
@@ -69,14 +72,16 @@ public final class MainActivity extends Activity {
         light=theme.equals("LIGHT")||theme.equals("SYSTEM")&&
             (getResources().getConfiguration().uiMode&48)==16;
         if(light)setTheme(android.R.style.Theme_Material_Light_NoActionBar);
-        BG=light?0xfff2f5fa:getPreferences(0).getBoolean("black",false)?Color.BLACK:0xff0e1117;
-        PANEL=light?0xffffffff:0xff1b202a; INK=light?0xff15233a:0xfff0f4fc;
-        SUB=light?0xff4c607b:0xffa4b1c6; GOLD=light?0xff895403:0xffffcf70;
-        BLUE=light?0xffdfe9f8:0xff29364b;
+        BG=light?LIGHT_BG:getPreferences(0).getBoolean("black",false)?Color.BLACK:DARK_BG;
+        PANEL=light?LIGHT_PANEL:DARK_PANEL; INK=light?LIGHT_INK:DARK_INK;
+        SUB=light?0xff5b5853:0xffbebbb5; GOLD=light?0xff895403:0xffffcf70;
+        RAISED=light?0xffeae8e4:0xff343435;
         DANGER=light?0xffa62524:0xffffaca5;
         String hex=getPreferences(0).getString("accentHex","");
         boolean system=getPreferences(0).getBoolean("systemColors",false);
         MINT=accentColor(hex,system);
+        // Keep the selection neutral when a different accent is in use.
+        SELECTED=system||!hex.isEmpty()?RAISED:light?0xffffe6c6:0xff4b361f;
     }
     private void systemBars(){
         Window window=getWindow();
@@ -97,7 +102,7 @@ public final class MainActivity extends Activity {
         }
     }
     int accentColor(String hex,boolean system){
-        int result=light?0xff245aa0:0xffa3caff;
+        int result=light?LIGHT_AMBER:DARK_AMBER;
         if(system||hex.matches("[a-fA-F0-9]{6}")){
             int rgb=result;
             if(system){
@@ -106,10 +111,10 @@ public final class MainActivity extends Activity {
                     rgb=getColor(light?android.R.color.system_accent1_700:android.R.color.system_accent1_200);
                 else if(getTheme().resolveAttribute(android.R.attr.colorAccent,color,true))rgb=color.data;
             }else rgb=Color.parseColor("#"+hex);
-            // Accent serves as both foreground and button fill. Keep contrast on both surfaces.
+            // Raised controls have the lowest contrast with a custom accent.
             result=rgb;
             for(int step=1;step<=10;step++){
-                double ratio=(Color.luminance(result)+.05)/(Color.luminance(PANEL)+.05);
+                double ratio=(Color.luminance(result)+.05)/(Color.luminance(RAISED)+.05);
                 if((light?1/ratio:ratio)>=4.5)break;
                 result=(int)new android.animation.ArgbEvaluator().evaluate(step/10f,rgb,light?Color.BLACK:Color.WHITE);
             }
@@ -162,7 +167,7 @@ public final class MainActivity extends Activity {
     ImageButton closeButton(Dialog dialog,boolean overArt){
         ImageButton close=new ImageButton(this);
         // The detail sheet's own close mark sits directly beneath the inspector.
-        close.setBackground(overArt?pill(0xff1d2026,24):null);
+        close.setBackground(overArt?pill(DARK_PANEL,24):null);
         close.setPadding(0,0,0,0);
         close.setScaleType(ImageView.ScaleType.CENTER);
         close.setImageDrawable(icon("x",overArt?Color.WHITE:INK));
@@ -199,7 +204,7 @@ public final class MainActivity extends Activity {
     }
     // Fade only the accent layer. Keep the solid base, label and any icons still.
     void selectionSurface(View view,int base,int radius,boolean outlined){
-        GradientDrawable selected=pill(BLUE,radius);
+        GradientDrawable selected=pill(SELECTED,radius);
         if(outlined)selected.setStroke(dp(1),MINT);
         stateSurface(view,pill(base,radius),selected,android.R.attr.state_selected);
     }
@@ -403,7 +408,7 @@ public final class MainActivity extends Activity {
                         MobileScroll.style(MainActivity.this,choices);
                         choices.setDivider(null);
                         choices.setPadding(dp(8),0,dp(8),dp(4));
-                        choices.setSelector(pill(BLUE,14));
+                        choices.setSelector(pill(SELECTED,14));
                     }
                     for(int which:new int[]{AlertDialog.BUTTON_POSITIVE,AlertDialog.BUTTON_NEGATIVE,AlertDialog.BUTTON_NEUTRAL}){
                         Button b=dialog.getButton(which);
@@ -420,7 +425,7 @@ public final class MainActivity extends Activity {
                             b.setAllCaps(false);b.setMinHeight(dp(48));
                             b.setTextSize(14*fontScale);b.setPadding(dp(16)-inset,0,dp(16)-inset,0);
                             b.setBackground(which==AlertDialog.BUTTON_POSITIVE?
-                                pill(positiveColor==DANGER?(DANGER&0xffffff)|0x22000000:BLUE,24):null);
+                                pill(positiveColor==DANGER?(DANGER&0xffffff)|0x22000000:SELECTED,24):null);
                             interactive(b,24);
                             b.setTextColor(which==AlertDialog.BUTTON_POSITIVE?positiveColor:MINT);
                             b.setGravity(Gravity.CENTER);
@@ -447,7 +452,7 @@ public final class MainActivity extends Activity {
             action.onClick(v);
         });
         b.setContentDescription(add?"Add":"Remove");
-        b.setBackground(pill(add?MINT:BLUE,14));
+        b.setBackground(pill(add?MINT:RAISED,14));
         b.setPadding(0,0,0,0);
         b.symbol(icon(add?"plus":"minus",add?BG:MINT));
         return b;
@@ -1233,7 +1238,7 @@ public final class MainActivity extends Activity {
             qty.setMaxWidth(dp(32));
             step.addView(qty,W,F);
             step.addView(plus,new LinearLayout.LayoutParams(0,F,1));
-            add.setBackground(pill(BLUE,10));
+            add.setBackground(pill(RAISED,10));
             add.setAutoSizeTextTypeUniformWithConfiguration(10,15,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             add.setPadding(dp(4),0,dp(4),0);
             add.setMinHeight(0);add.setMaxLines(1);
@@ -1256,13 +1261,13 @@ public final class MainActivity extends Activity {
             // their surfaces without translating or fading either button.
             if(!copies||(delta>0&&"1".contentEquals(qty.getText()))){
                 int base=tile?PANEL:BG;
-                int start=copies?BLUE:base;
+                int start=copies?RAISED:base;
                 if(controlChange!=null&&controlChange.isRunning()){
                     start=(int)controlChange.getAnimatedValue();
                     controlChange.end();
                 }
                 GradientDrawable surface=(GradientDrawable)(copies?step:add).getBackground();
-                controlChange=ValueAnimator.ofArgb(start,copies?base:BLUE);
+                controlChange=ValueAnimator.ofArgb(start,copies?base:RAISED);
                 controlChange.setDuration(140);controlChange.setInterpolator(ease);
                 controlChange.addUpdateListener(v->surface.setColor((int)v.getAnimatedValue()));
                 controlChange.start();

@@ -106,7 +106,7 @@ final class WelcomeTour {
         page=a.box(true);page.setGravity(Gravity.CENTER_HORIZONTAL|(split?Gravity.CENTER_VERTICAL:Gravity.TOP));
         scroll.setFillViewport(split);scroll.addView(page,F,W);
         if(split){
-            visual=a.box(true);visual.setBackgroundColor(a.BLUE);
+            visual=a.box(true);visual.setBackgroundColor(a.RAISED);
             progress.addView(visual,new LinearLayout.LayoutParams(F,0,1));
         }else visual=page;
         title=a.heading("",width<340?23:26);title.setGravity(Gravity.CENTER);
@@ -178,7 +178,7 @@ final class WelcomeTour {
         page.removeAllViews();
         if(visual!=page)visual.removeAllViews();
         scene=new FrameLayout(a);
-        scene.setBackgroundColor(a.BLUE);
+        scene.setBackgroundColor(a.RAISED);
         for(int i=0;i<3;i++){
             View ring=new View(a);GradientDrawable circle=a.pill(Color.TRANSPARENT,256);
             circle.setShape(GradientDrawable.OVAL);
@@ -278,7 +278,7 @@ final class WelcomeTour {
         TextView manage=a.button("Card list",v->{if(a.ready)a.tools.database();});
         manage.setCompoundDrawablesRelative(a.inlineIcon("database",a.MINT),null,null,null);
         manage.setCompoundDrawablePadding(dp(8));manage.setPadding(dp(16),0,dp(16),0);
-        manage.setBackground(a.pill(a.BLUE,12));page.addView(manage,W,W);
+        manage.setBackground(a.pill(a.RAISED,12));page.addView(manage,W,W);
         TextView credit=a.text("Card data from gcg-api (ODbL 1.0). Not affiliated with Bandai. Card names, text and images © Bandai.",12,a.SUB,false);
         credit.setGravity(Gravity.CENTER);credit.setPadding(dp(20),dp(10),dp(20),dp(6));
         page.addView(credit,F,W);
@@ -290,11 +290,11 @@ final class WelcomeTour {
         controls.setPadding(dp(8),dp(10),dp(8),dp(10));controls.setBackground(a.pill(a.PANEL,14));
         demoCount=a.heading("",18);demoCount.setGravity(Gravity.CENTER);
         controls.addView(demoCount,F,W);
-        FrameLayout track=new FrameLayout(a);track.setBackground(a.pill(a.BLUE,3));
+        FrameLayout track=new FrameLayout(a);track.setBackground(a.pill(a.RAISED,3));
         gauge=new View(a);track.addView(gauge,F,F);
         LinearLayout.LayoutParams bar=new LinearLayout.LayoutParams(F,dp(6));bar.setMargins(dp(6),dp(8),dp(6),dp(8));
         controls.addView(track,bar);
-        LinearLayout adjust=a.box(false);adjust.setBackground(a.pill(a.BLUE,10));
+        LinearLayout adjust=a.box(false);adjust.setBackground(a.pill(a.RAISED,10));
         quantity=a.text("",16,a.INK,true);quantity.setGravity(Gravity.CENTER);
         quantity.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         remove=a.iconButton("minus","Remove practice copy",v->{if(copies>0){copies--;demo();}});
@@ -344,7 +344,7 @@ final class WelcomeTour {
     private void appearance(){
         String section=a.phone.wide()?"Appearance":"Theme";
         body.setText("System follows your phone’s theme. Adjust colors, text size and motion in Settings → "+section+".");
-        options=a.box(false);options.setPadding(dp(4),dp(4),dp(4),dp(4));options.setBackground(a.pill(a.BLUE,14));
+        options=a.box(false);options.setPadding(dp(4),dp(4),dp(4),dp(4));options.setBackground(a.pill(a.RAISED,14));
         String[] labels={"System","Sky","Twilight"};
         for(int i=0;i<labels.length;i++){
             int index=i;
@@ -364,9 +364,9 @@ final class WelcomeTour {
     private void preview(){
         boolean dark=theme==2||theme==0&&(a.getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
         LinearLayout sample=(LinearLayout)scene.getChildAt(scene.getChildCount()-1);
-        sample.setBackground(a.pill(dark?0xff1d222b:0xfff9fbff,14));
-        ((TextView)sample.getChildAt(0)).setTextColor(dark?0xffeef3ff:0xff16243b);
-        scene.setBackgroundColor(dark?0xff10141d:0xffd9e6f8);
+        sample.setBackground(a.pill(dark?a.DARK_PANEL:a.LIGHT_PANEL,14));
+        ((TextView)sample.getChildAt(0)).setTextColor(dark?a.DARK_INK:a.LIGHT_INK);
+        scene.setBackgroundColor(dark?a.DARK_BG:a.LIGHT_BG);
         for(int i=0;i<options.getChildCount();i++){
             TextView b=(TextView)options.getChildAt(i);b.setSelected(i==theme);
             b.setBackground(i==theme?a.pill(a.PANEL,10):null);b.setTextColor(i==theme?a.MINT:a.SUB);

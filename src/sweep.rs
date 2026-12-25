@@ -583,6 +583,9 @@ pub(super) fn motion_review(app: &App, timer: &Timer, dir: PathBuf) {
     let weak = app.as_weak();
     let mut step = 0;
     let mut moving = false;
+    let mut interrupted = 0.;
+    let mut jump_started = Instant::now();
+    use slint::platform::{Key, PointerEventButton, WindowEvent};
     let mut waits = 0;
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(105), move || {
         let a = weak.unwrap();
@@ -593,6 +596,10 @@ pub(super) fn motion_review(app: &App, timer: &Timer, dir: PathBuf) {
             let pixels = a.window().take_snapshot().unwrap();
             image::save_buffer(dir.join(format!("motion-{name}.png")), pixels.as_bytes(), pixels.width(),pixels.height(), image::ColorType::Rgba8).unwrap();
         };
+        let jump = || point(24. + a.get_card_width() - 18., a.get_search_top() + 64., true);
+        let viewport = a.get_card_viewport();
+        let thumb = slint::LogicalPosition::new(24. + a.get_card_width() - 7., size.height - viewport + 29.);
+        let button = PointerEventButton::Left;
         if step == 18 && a.get_moving_card() {
             waits += 1;
             assert!(waits < 24, "Return spring did not settle");
@@ -664,7 +671,78 @@ pub(super) fn motion_review(app: &App, timer: &Timer, dir: PathBuf) {
                 a.invoke_monitor_scale(1.5);
                 assert!((a.window().scale_factor()-1.5).abs()<0.01);
                 a.invoke_monitor_scale(initial);
-                fs::write(dir.join("motion-checks.txt"),format!("Page drift sampled: {moving}. Editor and browser enlarged views, pointer tilt, return, reduced motion, hover replacement, dismissal and DPI change passed.")).unwrap();
+                a.invoke_dismiss();
+                a.set_reduce_motion(false);
+            }
+            30 => a.set_scroll_y(-4. * viewport),
+            // Encoding a wide PNG can consume a whole timer interval. Keep the
+            // click separate and sample after the animation has had a frame.
+            32 => capture("jump-ready"),
+            34 => {
+                jump();
+                jump_started = Instant::now();
+                assert_eq!(a.get_scroll_y(), -viewport, "Bound a deep return to one viewport");
+            }
+            35 => {
+                if jump_started.elapsed() < Duration::from_millis(40) { return; }
+                assert!(a.get_scroll_y() > -viewport, "Back to top did not advance");
+                assert!(a.get_scroll_y() < 0. || jump_started.elapsed() >= Duration::from_millis(190),
+                    "Back to top jumped immediately");
+                capture("jump-return");
+            }
+            38 => {
+                assert_eq!(a.get_scroll_y(), 0.);
+                assert_eq!(a.get_top_row(), 0);
+                capture("jump-end");
+                a.set_scroll_y(-0.75 * viewport);
+            }
+            41 => {
+                jump();
+                a.window().dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+                    position: slint::LogicalPosition::new(100.,size.height - 80.),
+                    delta_x: 0.,delta_y: -68.,
+                });
+                interrupted = a.get_scroll_y();
+                assert!(interrupted < -0.75 * viewport);
+            }
+            44 => {
+                assert_eq!(a.get_scroll_y(),interrupted,"Return overrode wheel input");
+                // Grab the thumb without moving it. Its saved anchor must not
+                // race the next frame of the return.
+                jump();
+                interrupted = a.get_scroll_y();
+                point(thumb.x, thumb.y, false);
+                a.window().dispatch_event(WindowEvent::PointerPressed {position:thumb, button});
+                assert_eq!(a.get_scroll_y(), interrupted, "Missed the thumb");
+            }
+            47 => {
+                assert_eq!(a.get_scroll_y(), interrupted, "Return moved the held thumb");
+                a.window().dispatch_event(WindowEvent::PointerReleased {position:thumb, button});
+                a.set_reduce_motion(true);
+                a.set_card_list(true);
+                a.invoke_move_grid(-1);
+            }
+            49 => a.set_scroll_y(-2. * viewport),
+            50 => {
+                let press = |key: Key| {
+                    let text: slint::SharedString = key.into();
+                    a.window().dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+                    a.window().dispatch_event(WindowEvent::KeyReleased { text });
+                };
+                a.invoke_focus_search();
+                for _ in 0..40 {
+                    if a.get_jump_focused() {break;}
+                    press(Key::Tab);
+                }
+                assert!(a.get_jump_focused(),"Back to top must be keyboard accessible");
+                capture("jump-focus");
+                press(Key::Return);
+                assert_eq!(a.get_scroll_y(),0.,"Reduced motion must jump immediately");
+            }
+            52 => {
+                assert_eq!(a.get_top_row(),0);
+                assert!(!a.get_jump_focused());
+                fs::write(dir.join("motion-checks.txt"),format!("Page drift sampled: {moving}. Editor and browser enlarged views, pointer tilt, return, reduced motion, hover replacement, dismissal, DPI change, bounded Back to top, wheel and thumb interruption and keyboard return passed.")).unwrap();
                 slint::quit_event_loop().unwrap();
             }
             _ => {}
@@ -1143,19 +1221,30 @@ pub(super) fn settings_review(
                 }
                 25 => {
                     assert_eq!(a.get_settings_section(), 1);
+                    assert!(!a.get_system_colors());
+                    assert_eq!(a.get_swatch(), 0);
                     segment(1, 150.);
                     assert!(a.global::<Palette>().get_light());
                 }
                 26 => {
+                    assert_eq!(
+                        a.global::<Palette>().get_accent(),
+                        Color::from_argb_encoded(0xff884600)
+                    );
                     capture("sky");
                     segment(2, 150.);
                     assert!(!a.global::<Palette>().get_light());
-                    if a.get_system_colors() {
-                        row(210.);
-                    }
-                    assert!(!a.get_system_colors());
                 }
                 27 => {
+                    assert_eq!(
+                        a.global::<Palette>().get_accent(),
+                        Color::from_argb_encoded(0xffffb35c)
+                    );
+                    assert_eq!(
+                        a.global::<Palette>().get_surface(),
+                        Color::from_argb_encoded(0xff19191a)
+                    );
+                    capture("twilight");
                     for i in 0..7 {
                         click(center + (right - center - 24.) * (i as f32 / 3. - 1.), 298.);
                         assert_eq!(a.get_swatch(), i);

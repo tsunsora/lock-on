@@ -58,7 +58,7 @@ final class SelectionMark extends Drawable {
         float halfH=dock?a.dp(labels?15:18):b.height()/2f-inset;
         float radius=dock?halfH:a.dp(14)-inset;
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(a.BLUE);paint.setAlpha(Math.round(amount*alpha));
+        paint.setColor(a.SELECTED);paint.setAlpha(Math.round(amount*alpha));
         c.drawRoundRect(cx-halfW,cy-halfH,cx+halfW,cy+halfH,radius,radius,paint);
         if(view.isFocused()){
             paint.setStyle(Paint.Style.STROKE);

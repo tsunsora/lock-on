@@ -16,6 +16,7 @@ pub(super) struct Grid {
 
 impl Grid {
     pub fn reset(&mut self, a: &App) {
+        a.invoke_cancel_return();
         a.set_preview_slot(-1);
         self.results.clear();
         self.window = 0..0;
@@ -154,6 +155,7 @@ impl State {
     }
 
     pub(super) fn scroll_to(&self, a: &App, distance: f32) {
+        a.invoke_cancel_return();
         a.set_preview_slot(-1);
         let layout = Layout::read(a);
         let mut grid = self.grid.borrow_mut();

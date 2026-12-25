@@ -196,7 +196,7 @@ final class DeckTools {
                 TextView caption=a.text("Artwork",13,a.SUB,true);
                 caption.setPadding(0,0,a.dp(10),0);
                 scopeRow.addView(caption);
-                targets.setBackground(a.pill(a.BLUE,12));targets.setPadding(a.dp(3),a.dp(3),a.dp(3),a.dp(3));
+                targets.setBackground(a.pill(a.RAISED,12));targets.setPadding(a.dp(3),a.dp(3),a.dp(3),a.dp(3));
                 for(int index:new int[]{2,0,1}){
                     String name=index==2?"Both":index==1?"Side":"RESOURCE".equals(info.optString("kind"))?"Resource":"Main";
                     TextView target=a.button(name,v->{
@@ -223,14 +223,14 @@ final class DeckTools {
                 String label=label(i);
                 LinearLayout item=a.box(true);item.setGravity(Gravity.CENTER);
                 item.setPadding(a.dp(5),a.dp(5),a.dp(5),a.dp(5));
-                android.graphics.drawable.GradientDrawable rim=a.pill(a.BLUE,10);
+                android.graphics.drawable.GradientDrawable rim=a.pill(a.SELECTED,10);
                 rim.setStroke(a.dp(2),a.MINT);
                 a.stateSurface(item,a.pill(android.graphics.Color.TRANSPARENT,10),rim,android.R.attr.state_selected);
                 item.setContentDescription(label+", "+variant.optString(0));
                 item.setFocusable(true);item.setOnClickListener(v->show(index,true));a.interactive(item,10);
                 if(images){
                     ImageView thumbnail=new ImageView(a);
-                    thumbnail.setBackground(a.pill(a.BLUE,5));thumbnail.setClipToOutline(true);
+                    thumbnail.setBackground(a.pill(a.RAISED,5));thumbnail.setClipToOutline(true);
                     item.addView(thumbnail,a.dp(40),a.dp(56));a.load(thumbnail,variant.optString(1),false);
                 }else{
                     TextView name=a.text(label,13,a.INK,false);
@@ -452,7 +452,7 @@ final class DeckTools {
 
             LinearLayout hero=a.box(false),stats=EditorPages.column(a);
             ImageView art=new ImageView(a);
-            art.setBackground(a.pill(a.BLUE,10));art.setClipToOutline(true);
+            art.setBackground(a.pill(a.RAISED,10));art.setClipToOutline(true);
             art.setContentDescription("Inspect "+card.optString("name"));
             boolean large=a.fontScale*a.getResources().getConfiguration().fontScale>1.2f;
             boolean images=a.enabled("showArtwork",true)&&!card.optString("art").isEmpty();
@@ -516,13 +516,13 @@ final class DeckTools {
                             if(!a.ready)return;
                             dialog.dismiss();a.send("move",id,side==0?1:-1);
                         });
-                        move.setBackground(a.pill(a.BLUE,14));
+                        move.setBackground(a.pill(a.RAISED,14));
                         EditorPages.add(body,move,12);
                     }
                 }
                 boolean cover=id.equals(value(a.snapshot,"coverCard"));
                 TextView use=a.button(cover?"Clear cover":"Use as cover",v->{if(!a.ready)return;dialog.dismiss();a.send("cover",cover?"":id,0);});
-                use.setBackground(a.pill(a.BLUE,14));
+                use.setBackground(a.pill(a.RAISED,14));
                 EditorPages.add(body,use,8);
             }
             dialog.create();

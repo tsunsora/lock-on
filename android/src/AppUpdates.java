@@ -263,7 +263,7 @@ final class AppUpdates {
             action.setBackground(a.pill(a.MINT,14));action.setTextColor(a.BG);
             box.addView(action,a.F,a.W);
             check=a.button("Check for updates",v->check());
-            check.setBackground(a.pill(a.BLUE,16));
+            check.setBackground(a.pill(a.RAISED,16));
             EditorPages.add(box,check,8);
             daily=option(box,"Check daily",automatic());
             download=option(box,"Download on unmetered networks",prefs.getBoolean("download",false));

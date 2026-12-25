@@ -339,7 +339,7 @@ final class PhoneShell {
                 tile.setSelected(section.equals(key));
                 int ink=tile.isSelected()?a.MINT:a.INK;
                 tile.setTextSize(13*a.fontScale);tile.setTextColor(ink);
-                tile.setBackground(a.pill(tile.isSelected()?a.BLUE:a.BG,12));
+                tile.setBackground(a.pill(tile.isSelected()?a.SELECTED:a.BG,12));
                 // Size the tile from its contents. Extra minimum height on a
                 // TextView separates the top drawable from its centered label.
                 tile.setMinHeight(a.dp(48));tile.setPadding(a.dp(4),a.dp(11),a.dp(4),a.dp(11));

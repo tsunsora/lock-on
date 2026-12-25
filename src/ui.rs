@@ -22,7 +22,7 @@ export global Palette {
     out property <color> positive: light ? #126449 : #86dfbe;
     out property <color> highlight: selected.mix(accent, 84%);
     out property <color> danger: light ? #a42937 : #ffb4ab;
-    in-out property <color> accent: #96c3ff;
+    in-out property <color> accent: #ffb35c;
     in-out property <bool> light;
     changed light => { Widgets.color-scheme = self.light ? ColorScheme.light : ColorScheme.dark; }
     in-out property <bool> black;
@@ -92,6 +92,7 @@ component ScrollHandle inherits Rectangle {
     property <length> thickness: hit.pressed ? 8px : active ? 6px : 4px;
     animate thickness { duration: Motion.short; easing: ease-out; }
 
+    callback grab();
     function scroll-to(distance: length) {
         root.offset = -clamp(distance, 0px, root.limit);
     }
@@ -138,6 +139,7 @@ component ScrollHandle inherits Rectangle {
             if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
                 self.dragging = self.position >= root.start && self.position <= root.start + root.thumb;
                 if self.dragging {
+                    root.grab();
                     self.anchor();
                 } else {
                     root.scroll-to(-root.offset + (self.position < root.start ? -root.viewport : root.viewport));
@@ -163,6 +165,7 @@ component ScrollHandle inherits Rectangle {
 }
 
 component ScrollView inherits Rectangle {
+    callback grab-vertical();
     out property <length> visible-width <=> view.width;
     out property <length> visible-height <=> view.height;
     in-out property <length> content-width <=> view.content-width;
@@ -182,6 +185,7 @@ component ScrollView inherits Rectangle {
         @children
     }
     if root.vertical: ScrollHandle {
+        grab => { root.grab-vertical(); }
         x: parent.width - self.width; y: 0px; width: Layout.scroll-target;
         height: parent.height - (root.horizontal ? Layout.scroll-target : 0px);
         viewport: root.visible-height; extent: root.content-height; offset <=> root.content-y;
@@ -818,12 +822,15 @@ component CardRange inherits Rectangle {
             accessible-checked: self.chosen;
             accessible-action-default => { root.pick(i, i, false); }
             border-radius: min(7px, self.width / 3);
-            border-width: self.chosen || self.focused ? 2px : 0px;
-            border-color: self.focused ? Palette.ink : Palette.accent;
+            border-width: 2px;
+            border-color: self.focused ? Palette.ink : self.chosen ? Palette.accent : transparent;
+            animate border-color { duration: self.focused ? 0ms : Motion.short; }
+            animate background { duration: Motion.short; }
             background: self.chosen ? Palette.selected : self.hover || self.focused ? Palette.button : Palette.control;
             Label {
                 y: -1px; height: parent.height; horizontal-alignment: center;
                 text: cell.label; color: parent.chosen ? Palette.accent : Palette.ink;
+                animate color { duration: Motion.short; }
                 font-size: parent.width < 23px ? 12px : 14px; font-weight: parent.chosen ? 700 : 500;
             }
         }
@@ -1373,9 +1380,9 @@ component FullImage inherits Arrival {
 component TourLibrary inherits Rectangle {
     in property <[Tile]> cards;
     in property <bool> day;
-    property <color> paper: day ? #ffffff : #252d3c;
-    property <color> ink: day ? #506988 : #bed5f3;
-    background: day ? #e2eafa : #131924;
+    property <color> paper: day ? #ffffff : #262627;
+    property <color> ink: day ? #884600 : #ffb35c;
+    background: day ? #f8f7f4 : #19191a;
     Rectangle {
         y: 0px; height: parent.height * 0.22; background: root.paper;
         for i in 3: Rectangle {
@@ -1405,6 +1412,8 @@ component TourThemes inherits Rectangle {
         border-radius: 12px; border-width: 2px;
         border-color: self.active || key.has-focus ? Palette.accent : touch.has-hover ? Palette.muted : transparent;
         background: self.active ? Palette.selected : Palette.panel;
+        animate background { duration: Motion.medium; }
+        animate border-color { duration: key.has-focus ? 0ms : Motion.short; }
         Rectangle {
             y: 8px; width: parent.width - 16px; height: 92px; clip: true; border-radius: 6px;
             TourLibrary { cards: root.cards; day: i != 2; }
@@ -1416,6 +1425,7 @@ component TourThemes inherits Rectangle {
         Label {
             y: 100px; height: 40px; text: name; font-weight: 600;
             horizontal-alignment: center; color: parent.active ? Palette.accent : Palette.ink;
+            animate color { duration: Motion.short; }
         }
         if self.active: Image {
             x: 14px; y: 112px; width: 16px; height: 16px; colorize: Palette.accent; source: @image-url("../assets/check.svg");
@@ -1462,7 +1472,7 @@ component TourDeck inherits Rectangle {
 component TourDevices inherits Rectangle {
     in property <[Tile]> cards;
     width: 380px; height: 156px;
-    property <color> edge: Palette.light ? #52617a : #8592a9;
+    property <color> edge: Palette.muted;
     Rectangle { x: 84px; y: 124px; width: 34px; height: 22px; background: root.edge; }
     Rectangle { x: 55px; y: 145px; width: 92px; height: 6px; border-radius: 3px; background: root.edge; }
     Rectangle {
@@ -1656,6 +1666,7 @@ component LinkEntry inherits VerticalLayout {
     header := Rectangle {
         height:max(42px, unit.preferred-height + 16px, requirement.preferred-height + 16px);
         background:hit.has-hover || root.expanded ? Palette.control : transparent;
+        animate background { duration: Motion.short; }
         border-radius:6px;
         unit := Text {
             x:8px;width:(parent.width - 46px)*0.45; text:root.entry.unit;
@@ -1977,6 +1988,10 @@ export component App inherits Window {
         Motion.reduced = root.reduce-motion;
         if (root.reduce-motion) {
             root.show-launch = false;
+            if return-clock.running {
+                if root.scroll-y == root.return-position { root.scroll-y = 0px; }
+                root.cancel-return();
+            }
             root.reset-card();
             drawer-cue.finish();
             exit-cue.finish();
@@ -2726,7 +2741,12 @@ export component App inherits Window {
             property <bool> fan: root.library-cards.length > 0 && root.height >= 590px;
             width:420px; height:self.fan ? 520px : 336px;
             Rectangle {
-                y:0px; height:parent.fan ? 232px : 48px; border-radius:12px; background:browse-touch.has-hover ? Palette.panel : Palette.tile;
+                y:0px; height:parent.fan ? 232px : 48px; border-radius:12px; background:Palette.tile;
+                Rectangle {
+                    border-radius: parent.border-radius;
+                    background: Palette.ink.with-alpha(browse-touch.pressed ? 0.08 : browse-touch.has-hover ? 0.04 : 0);
+                    animate background { duration: browse-touch.pressed ? 0ms : Motion.short; }
+                }
                 if parent.fan: Rectangle {
                     for n[i] in [0,2,1]: Image {width:96px;height:134px;x:162px+(n - 1)*65px; y:n==1 ? 20px : 32px;transform-rotation:(n - 1)*12deg;source:root.library-cards[n].art;}
                 }
@@ -2830,7 +2850,7 @@ export component App inherits Window {
                 width: 32px; height: 32px; border-radius: 16px;
                 border-width: 2px; border-color: parent.chosen ? Palette.accent : transparent;
                 animate border-color { duration: Motion.short; }
-                background: orb.has-hover ? Palette.ink.with-alpha(0.12) : transparent;
+                background: Palette.ink.with-alpha(orb.pressed ? 0.18 : orb.has-hover ? 0.12 : 0);
                 animate background { duration: Motion.short; }
                 Rectangle {
                     width: 24px; height: 24px; border-radius: 12px;
@@ -2838,6 +2858,7 @@ export component App inherits Window {
                     background: root.colors-shown == 0 || root.active(root.colors-shown,i + 1) ?
                         self.tint : self.tint.mix(Palette.light ? #e4e6ec : #92969f, 32%);
                     border-width: i == 3 ? 1px : 0px; border-color: Palette.muted;
+                    animate background { duration: Motion.medium; easing: ease-out; }
                     ColorInitial { text: label; }
                 }
             }
@@ -2924,6 +2945,7 @@ export component App inherits Window {
         content-width: self.visible-width;
         content-height: max(self.visible-height, self.inset + ceil(root.matches / root.card-columns) * root.pitch + 52px);
         content-y <=> root.scroll-y;
+        grab-vertical => { root.cancel-return(); }
         mouse-drag-pan-enabled: false;
         // A clipped repeater still creates its children. Wait for the deck
         // paint before instantiating the first batch of catalog controls.
@@ -2935,7 +2957,7 @@ export component App inherits Window {
             property <length> lift: !root.card-list && card-hover.has-hover && !Motion.reduced ?
                 clamp(self.y + root.scroll-y, 0px, Motion.snap(3px)) : 0px;
             animate lift { duration: Motion.reduced ? 0ms : 100ms; easing: ease-out; }
-            property <bool> can-peek: results.visible && !root.card-list && root.preview-width > root.tile-width &&
+            property <bool> can-peek: results.visible && !return-clock.running && !root.card-list && root.preview-width > root.tile-width &&
                 card-hover.has-hover && !card-hover.pressed &&
                 root.dialog == 0 && root.card-menu == 0 && root.dragging < 0 && root.drawer-rest == 0;
             changed can-peek => {
@@ -2950,6 +2972,7 @@ export component App inherits Window {
             }
             property <length> art-height: root.card-list ? 67px : Motion.snap(self.width * 88 / 63);
             background: root.card-list && card-hover.has-hover ? Palette.ink.with-alpha(0.05) : transparent;
+            animate background { duration: Motion.short; }
             border-radius: 8px;
             Art {
                 x: root.card-list ? 12px : 0px; y: root.card-list ? 8px : -parent.lift;
@@ -2968,7 +2991,7 @@ export component App inherits Window {
             if root.screen == 2 && item.other-section != "" && !root.inline-section: Rectangle {
                 x: parent.width - (root.card-list ? 198px : 64px);
                 y: root.card-list ? (parent.height - self.height) / 2 : 7px - parent.lift;
-                width:58px; height:23px; border-radius:7px; background:root.card-list ? Palette.button : #121a2be8;
+                width:58px; height:23px; border-radius:7px; background:root.card-list ? Palette.button : #19191ae8;
                 Label {text:item.other-section;font-size:12px;color:root.card-list ? Palette.ink : white;horizontal-alignment:center;font-weight:600;}
             }
             if root.card-list: Rectangle {
@@ -3017,12 +3040,53 @@ export component App inherits Window {
         Heading { y: 0px; height: 36px; horizontal-alignment: center; text: "No cards match"; }
         Label { y: 38px; height: 28px; horizontal-alignment: center; text: "Try fewer filters or a shorter search."; color: Palette.muted; }
     }
-    // Keep the jump button clear of artwork and the last column's Add controls.
-    if results.visible && -root.scroll-y >= root.card-viewport / 2: Action {
+    // Travel at most one viewport. A deep jump should never decode every
+    // intervening row. Only this action eases the offset, never the wheel.
+    property <length> return-from;
+    property <length> return-position;
+    property <duration> return-start;
+    public function cancel-return() { return-clock.stop(); }
+    function back-to-top() {
+        root.preview-slot = -1;
+        if root.reduce-motion {
+            root.scroll-y = 0px;
+        } else {
+            root.return-from = max(root.scroll-y, -root.card-viewport);
+            root.return-position = root.return-from;
+            root.scroll-y = root.return-position;
+            root.return-start = animation-tick();
+            return-clock.start();
+        }
+    }
+    return-clock := Timer {
+        interval: 16ms; running: false;
+        triggered => {
+            // Yield immediately to a wheel, thumb drag or a new set of results.
+            if !results.visible || root.scroll-y != root.return-position {
+                self.stop();
+            } else {
+                root.return-position = Motion.snap(root.return-from *
+                    pow(max(0, 1 - (animation-tick() - root.return-start) / 230ms), 3));
+                root.scroll-y = root.return-position;
+                if root.return-position == 0px { self.stop(); }
+            }
+        }
+    }
+    // Keep the target fixed while its surface fades. A departing button
+    // leaves Tab traversal and pointer hit testing immediately.
+    out property <bool> jump-focused: jump.keyboard-focus;
+    jump := Action {
+        property <bool> offered: results.visible && !return-clock.running && -root.scroll-y >= root.card-viewport / 2;
+        property <float> reveal: self.offered ? 1 : 0;
+        animate reveal { duration: self.offered ? Motion.medium : Motion.short; easing: cubic-bezier(0.2, 0, 0, 1); }
+        visible: results.visible && (self.offered || self.reveal > 0);
+        available: self.offered;
+        opacity: self.reveal;
+        selected: return-clock.running;
         x: root.controls-above ? root.card-view-pos - self.width - 8px : root.margin + root.card-width - self.width;
         y: root.controls-above ? root.card-top : root.quick-top; width: 36px; height: 36px;
         label: "Back to top"; glyph: @image-url("../assets/chevu.svg"); icon-only: true;
-        fire => { root.scroll-y = 0px; }
+        fire => { root.back-to-top(); }
     }
     if root.screen == 1 && root.show-detail: BrowserDetails {
         cache-rendering-hint: root.card-menu == 5;
@@ -3180,7 +3244,11 @@ export component App inherits Window {
     }
     if root.screen==2: Rectangle {
         x:root.divider-x - root.divider-width / 2; y:100px; width:root.divider-width; height:parent.height - 112px;
-        Rectangle {width:4px; height:56px; border-radius:2px; background:resize.pressed || resize.has-hover ? Palette.accent : Palette.line;}
+        Rectangle {
+            width: 4px; height: 56px; border-radius: 2px;
+            background: resize.pressed || resize.has-hover ? Palette.accent : Palette.line;
+            animate background { duration: Motion.short; }
+        }
         resize := TouchArea {mouse-cursor:col-resize;
             moved=>{if(self.pressed){root.editor-width=clamp(root.width - self.absolute-position.x - self.mouse-x - 12px - root.divider-width / 2,386px,root.width - 546px);}}
             pointer-event(e)=>{if(e.kind==PointerEventKind.up){root.act("editor-width",round(root.right-width/1px));}}
@@ -3456,6 +3524,7 @@ export component App inherits Window {
                 if root.section-items.length>0: Label {x:0px;y:0px;height:30px;font-weight:600;text:"Games   " + root.section-items.length;}
                 for game[i] in root.section-items: Rectangle {
                     y:34px + i*58px;height:54px;border-radius:8px;background:match-hit.has-hover ? Palette.control : transparent;
+                    animate background { duration: Motion.short; }
                     Label {x:4px;y:game.action=="" ? 12px : 2px;height:25px;width:parent.width - 34px;text:game.label;}
                     if game.action!="": Label {x:4px;y:27px;height:22px;width:parent.width - 34px;color:Palette.muted;font-size:13px;text:game.action;}
                     Glyph {x:Motion.snap(parent.width - 26px);size:16px;source:@image-url("../assets/chev.svg");colorize:Palette.muted;}
@@ -3495,6 +3564,7 @@ export component App inherits Window {
                 for op[i] in root.history-rows: Rectangle {
                     height:root.version-index<0 ? 64px : 0px; visible:root.version-index<0;
                     border-radius:8px;background:version-hit.has-hover ? Palette.control : transparent;
+                    animate background { duration: Motion.short; }
                     Image {x:8px;width:18px;height:18px;source:op.local ? @image-url("../assets/desktop.svg") : @image-url("../assets/phone.svg");colorize:Palette.muted;}
                     Label {x:38px;y:9px;height:24px;width:parent.width - 74px;font-weight:600;text:op.title;}
                     Label {x:38px;y:34px;height:20px;width:parent.width - 74px;font-size:12px;color:Palette.muted;text:op.sub;}
@@ -3809,6 +3879,7 @@ export component App inherits Window {
                 for title[i] in ["Make this computer match " + root.sync-name,"Make " + root.sync-name + " match this computer","Merge both ways"]: Rectangle {
                     x:24px;y:68px + i*82px + (i==2 ? 32px : 0px);width:parent.width - 48px;height:74px;
                     background:mode-touch.has-hover ? Palette.selected : Palette.control;border-radius:12px;
+                    animate background { duration: Motion.short; }
                     Label {x:16px;y:12px;width:parent.width - 54px;height:24px;font-weight:600;text:title;}
                     Label {x:16px;y:38px;width:parent.width - 54px;height:24px;color:Palette.muted;
                         text:i==0 ? "Replace everything here with the other library." : i==1 ? "Replace everything there with this library." : "Combine both libraries. Both devices keep their settings.";}

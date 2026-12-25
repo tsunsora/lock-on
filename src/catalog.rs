@@ -79,17 +79,7 @@ pub fn apply_preferences(c: &mut Catalog, prefs: &Value) -> Result<()> {
             .unwrap_or(0)
             != 0;
     }
-    let seed = (prefs["settings.systemColors"] != "false")
-        .then(system_accent)
-        .flatten()
-        .or_else(|| {
-            u32::from_str_radix(
-                prefs["settings.themeColor"].as_str().unwrap_or("6750A4"),
-                16,
-            )
-            .ok()
-        });
-    c.colors = crate::theme::Colors::new(seed, prefs["settings.colorStyle"].as_str().unwrap_or(""));
+    c.colors = crate::theme::Colors::from_preferences(prefs, system_accent);
     Ok(())
 }
 pub fn rules(v: &Value) -> Vec<Value> {

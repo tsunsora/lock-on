@@ -580,7 +580,7 @@ final class DeckLibrary {
         int height=a.getResources().getConfiguration().screenHeightDp;
         if(height>=480&&picks!=null&&picks.length()>0&&a.enabled("showArtwork",true)){
             Cover cover=new Cover(true);
-            cover.setBackground(a.pill(a.BLUE,20));cover.setClipToOutline(true);
+            cover.setBackground(a.pill(a.RAISED,20));cover.setClipToOutline(true);
             intro.addView(cover,F,dp(height<640?108:154));
             a.load(cover,picks.optString(0),true);
         }
@@ -692,11 +692,11 @@ final class DeckLibrary {
             initial.setTextColor(a.MINT);
             FrameLayout.LayoutParams mark=new FrameLayout.LayoutParams(coverWidth,coverHeight,Gravity.CENTER_VERTICAL);
             if(type==INITIAL){
-                initial.setBackground(a.pill(a.BLUE,12));
+                initial.setBackground(a.pill(a.RAISED,12));
                 mark.leftMargin=dp(12);
                 art=null;
             }else{
-                initial.setBackgroundColor(a.BLUE);
+                initial.setBackgroundColor(a.RAISED);
                 mark.gravity=Gravity.TOP;
                 art=new Cover(banner);
             }

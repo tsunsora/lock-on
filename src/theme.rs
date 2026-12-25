@@ -9,6 +9,14 @@ use material_colors::{
 #[derive(Default)]
 pub struct Colors(Option<[Scheme; 2]>, Option<u32>);
 
+pub fn system_colors(prefs: &serde_json::Value) -> bool {
+    prefs["settings.systemColors"] == "true"
+}
+
+pub fn theme_color(prefs: &serde_json::Value) -> &str {
+    prefs["settings.themeColor"].as_str().unwrap_or_default()
+}
+
 pub fn usable_seed(rgb: u32) -> bool {
     // Oklab chroma, using the same grey cutoff as the Compose theme.
     let linear = |v: u8| {
@@ -29,6 +37,20 @@ pub fn usable_seed(rgb: u32) -> bool {
 }
 
 impl Colors {
+    pub fn from_preferences(
+        prefs: &serde_json::Value,
+        system_accent: impl FnOnce() -> Option<u32>,
+    ) -> Self {
+        let seed = system_colors(prefs)
+            .then(system_accent)
+            .flatten()
+            .or_else(|| u32::from_str_radix(theme_color(prefs), 16).ok());
+        Self::new(
+            seed,
+            prefs["settings.colorStyle"].as_str().unwrap_or_default(),
+        )
+    }
+
     pub fn new(seed: Option<u32>, style: &str) -> Self {
         let variant = match style {
             "NEUTRAL" => Variant::Neutral,
@@ -64,9 +86,9 @@ impl Colors {
                 .map(|rgb| Color::from_rgb_u8(rgb.red, rgb.green, rgb.blue))
         } else {
             let rgb = if light {
-                [0x087581, 0x2f6fd6, 0xc6f1f3]
+                [0x884600, 0x795f46, 0xffe6c6]
             } else {
-                [0x5ee0e6, 0x93b9ff, 0x0f4e57]
+                [0xffb35c, 0xe0c3a5, 0x4b361f]
             };
             rgb.map(|v| Color::from_argb_encoded(0xff000000 | v))
         }
@@ -105,20 +127,21 @@ impl Colors {
                 s.surface_container_lowest
             }));
         } else {
-            p.set_accent(pair(0x087581, 0x5ee0e6));
-            p.set_on_accent(pair(0xffffff, 0x00323a));
-            p.set_surface(pair(0xf7fbff, 0x1a1f2d));
-            p.set_ink(pair(0x1c2742, 0xeef2fb));
-            p.set_muted(pair(0x4f5b74, 0xb4bdd2));
-            p.set_bar(pair(0xedf4fb, 0x232836));
-            p.set_panel(pair(0xe8eef5, 0x232836));
-            p.set_control(pair(0xe0e7ee, 0x2d3241));
-            p.set_selected(pair(0xc6f1f3, 0x0f4e57));
-            p.set_thumb(pair(0xffffff, 0x3e4868));
-            p.set_thumb_ink(p.get_accent());
-            p.set_tile(pair(0xffffff, 0x232836));
-            p.set_sky_top(pair(0xf4f9fe, 0x1e2331));
-            p.set_sky_bottom(pair(0xe4ebf2, 0x171b28));
+            let [accent, _, selected] = self.swatch(light);
+            p.set_accent(accent);
+            p.set_on_accent(pair(0xffffff, 0x351c00));
+            p.set_surface(pair(0xf8f7f4, 0x19191a));
+            p.set_ink(pair(0x252422, 0xf6f4ef));
+            p.set_muted(pair(0x5b5853, 0xbebbb5));
+            p.set_bar(pair(0xf1f0ec, 0x262627));
+            p.set_panel(pair(0xffffff, 0x262627));
+            p.set_control(pair(0xeae8e4, 0x343435));
+            p.set_selected(selected);
+            p.set_thumb(pair(0xffffff, 0x4b361f));
+            p.set_thumb_ink(accent);
+            p.set_tile(pair(0xffffff, 0x262627));
+            p.set_sky_top(pair(0xfaf9f6, 0x1e1e1f));
+            p.set_sky_bottom(pair(0xefeeea, 0x161617));
         }
         if p.get_black() {
             let black = pair(0, 0);
@@ -132,6 +155,23 @@ impl Colors {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn system_colors_are_opt_in_and_fall_back_to_the_saved_swatch() {
+        use serde_json::json;
+        let seed = |prefs, accent| Colors::from_preferences(&prefs, || accent).seed();
+        let system = Some(0x0061a4);
+        assert_eq!(seed(json!({}), system), None);
+        let mut prefs = json!({"settings.systemColors":"false","settings.themeColor":""});
+        assert_eq!(seed(prefs.clone(), system), None);
+        prefs["settings.themeColor"] = json!("6750A4");
+        assert_eq!(seed(prefs.clone(), system), Some(0x6750a4));
+        prefs["settings.systemColors"] = json!("true");
+        assert_eq!(seed(prefs.clone(), system), system);
+        assert_eq!(seed(prefs.clone(), None), Some(0x6750a4));
+        prefs["settings.themeColor"] = json!("");
+        assert_eq!(seed(prefs, None), None);
+    }
+
     #[test]
     fn grey_system_accents_yield_to_the_theme_color() {
         assert!(!usable_seed(0x86888b));

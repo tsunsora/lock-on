@@ -18,7 +18,13 @@ final class CardColor extends Drawable {
     private final Drawable check;
     private int alpha=255;
 
-    CardColor(MainActivity a,String key,boolean filter,boolean selected){
+    static void bindFilter(MainActivity a,View swatch,String key){
+        // Fade just the ring and check. The colour and letter stay fully opaque.
+        a.stateSurface(swatch,new CardColor(a,key,true,false),new CardColor(a,key,true,true),
+            android.R.attr.state_selected);
+    }
+
+    private CardColor(MainActivity a,String key,boolean filter,boolean marker){
         int i=NAMES.indexOf(key);
         fill=i<0?0xffb5c2d2:FILLS[i];
         outline=(a.INK&0xffffff)|0x32000000;
@@ -31,7 +37,7 @@ final class CardColor extends Drawable {
         Rect ink=new Rect();
         paint.getTextBounds(letter,0,letter.length(),ink);
         dx=-ink.exactCenterX();dy=-ink.exactCenterY();
-        check=selected?a.icon("check",a.BG):null;
+        check=marker?a.icon("check",a.BG):null;
         if(check!=null){
             int offset=a.dp(11),half=a.dp(6);
             check.setBounds(offset-half,offset-half,offset+half,offset+half);
@@ -46,15 +52,13 @@ final class CardColor extends Drawable {
             paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(2*stroke);
             c.drawCircle(0,0,radius+ringGap,paint);
             paint.setStyle(Paint.Style.FILL);
-        }
-        paint.setColor(fill);c.drawCircle(0,0,radius,paint);
-        paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(stroke);paint.setColor(outline);
-        c.drawCircle(0,0,radius-.5f*stroke,paint);
-        paint.setStyle(Paint.Style.FILL);paint.setColor(Color.BLACK);c.drawText(letter,dx,dy,paint);
-        if(check!=null){
-            paint.setColor(accent);
             c.drawCircle(check.getBounds().centerX(),check.getBounds().centerY(),check.getBounds().width()/2f+stroke,paint);
             check.draw(c);
+        }else{
+            paint.setColor(fill);c.drawCircle(0,0,radius,paint);
+            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(stroke);paint.setColor(outline);
+            c.drawCircle(0,0,radius-.5f*stroke,paint);
+            paint.setStyle(Paint.Style.FILL);paint.setColor(Color.BLACK);c.drawText(letter,dx,dy,paint);
         }
         c.restoreToCount(save);
     }

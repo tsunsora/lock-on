@@ -31,10 +31,7 @@ pub(super) fn poll(state: &mut super::State, app: &super::App) -> super::Result<
         {
             // Ignore an incomplete edit in the color field. Reuse the committed theme.
             let v = catalog::prefs(&state.db)?;
-            let seed = accent.or_else(|| {
-                u32::from_str_radix(v["settings.themeColor"].as_str().unwrap_or("6750A4"), 16).ok()
-            });
-            c.colors = theme::Colors::new(seed, v["settings.colorStyle"].as_str().unwrap_or(""));
+            c.colors = theme::Colors::from_preferences(&v, || accent);
             changed = true;
         }
     }

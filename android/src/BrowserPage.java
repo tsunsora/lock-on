@@ -100,7 +100,7 @@ final class BrowserPage {
         legal.setGravity(Gravity.END);legal.setFontFeatureSettings("tnum");
         values.addView(legal);rules.addView(values,a.W,a.W);
         FrameLayout track=new FrameLayout(a);
-        track.setBackground(a.pill(a.BLUE,4));track.setClipToOutline(true);
+        track.setBackground(a.pill(a.RAISED,4));track.setClipToOutline(true);
         fill=new View(a);fill.setPivotX(0);track.addView(fill,a.F,a.F);
         LinearLayout.LayoutParams span=new LinearLayout.LayoutParams(a.F,dp(4));
         span.topMargin=dp(6);rules.addView(track,span);
@@ -230,7 +230,8 @@ final class BrowserPage {
             TextView swatch=a.button("",v->toggle(key));
             swatch.setContentDescription(key.substring(0,1)+key.substring(1).toLowerCase(Locale.ROOT));
             swatch.setTooltipText(swatch.getContentDescription());
-            swatch.setPadding(0,0,0,0);swatch.setMinWidth(0);swatch.setBackground(null);
+            swatch.setPadding(0,0,0,0);swatch.setMinWidth(0);
+            CardColor.bindFilter(a,swatch,key);
             swatches[i]=swatch;
             palette.addView(swatch,new LinearLayout.LayoutParams(0,dp(48),1));
         }
@@ -404,10 +405,7 @@ final class BrowserPage {
         }
         for(int i=0;i<CardColor.NAMES.size();i++){
             boolean selected=contains(auto?colors:f.optJSONArray("colors"),CardColor.NAMES.get(i));
-            TextView t=swatches[i];
-            if(t.getBackground() instanceof CardColor&&t.isSelected()==selected)continue;
-            t.setSelected(selected);
-            t.setBackground(new CardColor(a,CardColor.NAMES.get(i),true,selected));
+            swatches[i].setSelected(selected);
         }
         JSONArray selected=f.optJSONArray("types");
         int n=selected==null?0:selected.length();

@@ -1,5 +1,5 @@
 <resources>
-    <color name="launch_ground">#0E1117</color>
+    <color name="launch_ground">#19191A</color>
     <style name="LockOnLaunch" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@drawable/launch_window</item>
     </style>
