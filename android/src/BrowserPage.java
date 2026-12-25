@@ -23,6 +23,7 @@ final class BrowserPage {
     private final TextView[] targets=new TextView[2],swatches=new TextView[CardColor.NAMES.size()];
     private final MainActivity.PressButton view,match,deckSort;
     private final ImageView cover;
+    private final Drawable typeDisclosure;
     private final View fill;
     private final LinearLayout tools;
     private final ScrollView toolPane;
@@ -74,7 +75,7 @@ final class BrowserPage {
         identity=a.box(false);identity.setMinimumHeight(dp(48));
         LinearLayout.LayoutParams portrait=new LinearLayout.LayoutParams(dp(44),dp(44));
         portrait.rightMargin=dp(10);identity.addView(cover,portrait);
-        a.title=a.heading("",19);a.title.setSingleLine();a.title.setEllipsize(TextUtils.TruncateAt.END);
+        a.title=a.heading("",19);a.title.setMaxLines(2);a.title.setEllipsize(TextUtils.TruncateAt.END);
         Drawable pencil=a.icon("edit",a.SUB);pencil.setBounds(0,0,dp(16),dp(16));
         a.title.setCompoundDrawablesRelative(null,null,pencil,null);a.title.setCompoundDrawablePadding(dp(8));
         LinearLayout nameplate=a.box(true);
@@ -179,7 +180,6 @@ final class BrowserPage {
         a.search.setBackground(null);
         a.searchHint(a.search,"Search cards","Search");
         a.searchSurface(field,a.search);
-        a.search.setPadding(dp(12),0,dp(4),0);
         a.search.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         a.search.setImeOptions(EditorInfo.IME_ACTION_SEARCH|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         a.search.setOnEditorActionListener((f,action,e)->{
@@ -194,9 +194,7 @@ final class BrowserPage {
         typingCount.setAutoSizeTextTypeUniformWithConfiguration(10,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         typingCount.setMaxWidth(dp(96));
         field.addView(typingCount);
-        LinearLayout.LayoutParams clearSpace=new LinearLayout.LayoutParams(dp(48),dp(48));
-        clearSpace.setMarginStart(dp(8));
-        field.addView(clear,clearSpace);searchRow.addView(field,a.flex());
+        field.addView(clear,dp(48),dp(48));searchRow.addView(field,a.flex());
         Drawable searchIcon=a.search.getCompoundDrawablesRelative()[0];
         a.search.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence t,int s,int n,int b){}
@@ -207,6 +205,7 @@ final class BrowserPage {
                     // Reclaim the search glyph's space for the query when Clear appears.
                     a.search.setCompoundDrawablesRelative(hasQuery?null:searchIcon,null,null,null);
                     clear.setVisibility(hasQuery?View.VISIBLE:View.GONE);
+                    fitTypeButton();
                 }
                 a.search.removeCallbacks(a.filter);
                 if(a.ready)a.search.postDelayed(a.filter,t.length()==0?0:130);
@@ -245,15 +244,18 @@ final class BrowserPage {
             a.tools.values(options,1,()->a.tools.apply(options));
         });
         a.selectionSurface(types,a.PANEL,14,true);
-        Drawable disclosure=a.icon("chevd",a.SUB);
-        disclosure.setBounds(0,0,dp(18),dp(18));
-        types.setCompoundDrawables(null,null,disclosure,null);
+        typeDisclosure=a.icon("chevd",a.SUB);
+        typeDisclosure.setBounds(0,0,dp(18),dp(18));
+        types.setCompoundDrawables(null,null,typeDisclosure,null);
         types.setCompoundDrawablePadding(dp(2));
         LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(a.W,dp(48));tp.leftMargin=dp(8);
         searchRow.addView(types,tp);
         a.filterButton=new FilterButton(a);
         LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(dp(48),dp(48));fp.leftMargin=dp(8);
         searchRow.addView(a.filterButton.view,fp);
+        searchRow.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if(r-l!=or-ol)fitTypeButton();
+        });
         a.list=a.new CardGrid();
         a.list.setPadding(dp(12),dp(6),dp(12),dp(12));a.list.setClipToPadding(true);
         a.list.setHorizontalSpacing(dp(8));a.list.setVerticalSpacing(dp(12));
@@ -299,23 +301,37 @@ final class BrowserPage {
     private void updateTargetLabel(){
         if(targetLabel!=null)targetLabel.setVisibility(editor&&gridPage.getWidth()>=dp(432)?View.VISIBLE:View.GONE);
     }
+    private void fitTypeButton(){
+        // Leave room for a complete card number when the keyboard closes and
+        // the type picker returns. Keep Clear and Filters at their full size.
+        boolean largeText=a.getResources().getConfiguration().fontScale>1.15f;
+        int normal=dp((narrow?92:100)+(largeText?8:0));
+        int room=searchRow.getWidth()-searchRow.getPaddingLeft()-searchRow.getPaddingRight()-dp(48+48+8+8);
+        int query=(int)Math.ceil(a.search.getPaint().measureText("GD00-000"))+dp(12+4+2);
+        boolean compact=clear.getVisibility()==View.VISIBLE&&room-normal<query;
+        a.search.setPadding(dp(compact?8:12),0,dp(compact?0:4),0);
+        int width=compact?dp(76):normal;
+        if(types.getLayoutParams().width!=width){
+            types.getLayoutParams().width=width;
+            typeDisclosure.setTint(types.getCurrentTextColor());
+            types.setCompoundDrawables(null,null,compact?null:typeDisclosure,null);
+            types.requestLayout();
+        }
+        int edge=dp(compact?2:narrow?4:8);
+        types.setPadding(edge,0,edge,0);
+    }
     private void resizeControls(){
         sideTarget.getLayoutParams().width=dp(toolPane!=null?120:narrow?132:148);
         categoryMenu.setMaxWidth(dp(narrow?96:112));
         heading.setMaxWidth(dp(narrow?80:100));
         catalogSort.setMaxWidth(dp(narrow?96:112));
-        // Keep a full type name at larger system font scales without
-        // squeezing the search field on a compact landscape rail.
-        boolean largeText=a.getResources().getConfiguration().fontScale>1.15f;
-        types.getLayoutParams().width=dp((narrow?92:100)+(largeText?8:0));
-        int edge=dp(narrow?4:8);
-        types.setPadding(edge,0,edge,0);
         // At 680dp the full color strip and a phone-width search row fit together.
         tools.setOrientation(inlineTools?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
         // The list clips its last row at the bottom inset. Keep a real
         // gutter before the swatches and align the columns on wider screens.
         quick.setPadding(dp(12),dp(8),dp(inlineTools?4:12),dp(4));
         searchInsets();
+        fitTypeButton();
         quick.getLayoutParams().width=inlineTools?dp(320):a.F;
         searchRow.setLayoutParams(inlineTools?a.flex():wide());
         a.title.setTextSize((narrow?17:19)*a.fontScale);

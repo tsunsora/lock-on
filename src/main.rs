@@ -2363,6 +2363,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
         let mut original_print = None;
         let mut browse_ticks = 0;
         let mut navigation_ticks = 0;
+        let mut wheel_ticks = 0;
         let mut waiting_on_animation = false;
         if step == 31 {
             a.invoke_open_deck("prototype-0".into());
@@ -2486,6 +2487,19 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                     return;
                 }
                 navigation_ticks = 0;
+                // Slint animates wheel input. Wait for the expected rows before
+                // recording them, even when the renderer skips a frame.
+                if (step == 29 && a.get_top_row() < 1) || (step == 30 && a.get_top_row() <= 2) {
+                    wheel_ticks += 1;
+                    assert!(
+                        wheel_ticks < 6,
+                        "Wheel at step {step} did not scroll the catalog (offset {}, row {})",
+                        a.get_scroll_y(),
+                        a.get_top_row()
+                    );
+                    return;
+                }
+                wheel_ticks = 0;
                 // Encoding the full PNG on step 65 can consume the next tick.
                 if matches!(step, 5..=7 | 66) {
                     waiting_on_animation = !waiting_on_animation;
@@ -2535,6 +2549,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                 .unwrap();
                 let act = |cmd: &str| a.invoke_act(cmd.into(), 0);
                 let wheel = || {
+                    sweep::pointer(&a, 112., 444., false);
                     a.window()
                         .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
                             position: slint::LogicalPosition::new(112., 444.),
@@ -2596,7 +2611,10 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                             };
                             let next =
                                 original_print.unwrap_or(if current == 0 { candidate } else { 0 });
-                            click(cx - 407., cy - 156. + next as f32 * 120.);
+                            click(
+                                cx - a.get_inspector_width() / 2. + 65.,
+                                cy - a.get_inspector_height() / 2. + 132. + next as f32 * 120.,
+                            );
                             assert_eq!((a.get_dialog(), a.get_print_index()), (3, next));
                             if original_print.take().is_none() {
                                 original_print = Some(current);
@@ -2615,8 +2633,10 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                                 return;
                             }
                         }
-                        let half = if a.get_print_count() > 1 { 472. } else { 420. };
-                        click(cx + half - 59., cy - 248.);
+                        click(
+                            cx + a.get_inspector_width() / 2. - 59.,
+                            cy - a.get_inspector_height() / 2. + 40.,
+                        );
                         assert_eq!(a.get_dialog(), 0);
                         if review_card.is_some() {
                             slint::quit_event_loop().unwrap();

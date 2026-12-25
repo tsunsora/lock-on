@@ -1036,6 +1036,7 @@ pub(super) fn settings_review(
     let weak = app.as_weak();
     let mut step = 0;
     let mut scale = 1.;
+    let mut backup_scroll_started = false;
     state.borrow_mut().panels.review_exports = Some(dir.clone());
     timer.start(
         slint::TimerMode::Repeated,
@@ -1295,7 +1296,15 @@ pub(super) fn settings_review(
                     a.invoke_dismiss_toast();
                     a.invoke_dismiss();
                 }
-                41 => scroll(-5000.),
+                41 => {
+                    // Give the wheel event a frame after the modal releases focus.
+                    if !backup_scroll_started {
+                        pointer(&a, center, 350., false);
+                        backup_scroll_started = true;
+                        return;
+                    }
+                    scroll(-5000.);
+                }
                 42 => {
                     capture("backups");
                     row(size.height - 58.);
@@ -1389,6 +1398,121 @@ pub(super) fn settings_review(
                     eprintln!("Update response {}", a.get_update_status());
                 }
                 51 | 52 => (),
+                // Exercise the editor at the user's largest scale before restoring it.
+                53 => a.invoke_act("pref-size".into(), 3),
+                54 => {
+                    assert!((window.scale_factor() - scale * 1.25).abs() < 0.02);
+                    a.invoke_open_deck("prototype-0".into());
+                    a.set_editor_section(0);
+                }
+                55 => {
+                    if a.get_page_drift() != 0. {
+                        return;
+                    }
+                    capture("large-editor");
+                    click(a.get_filter_pos() + 24., a.get_search_top() + 20.);
+                }
+                56 => {
+                    assert!(a.get_show_filters());
+                    // Snapshot encoding can consume the next timer interval.
+                    // Wait for the controls to reach their actual hit positions.
+                    if a.get_drawer_progress() < 1. {
+                        return;
+                    }
+                    assert_eq!(a.get_card_strips().row_count(), 4);
+                    capture("large-filters");
+                    let left = 36. + 2. * a.get_choice_step();
+                    let bottom = a.get_filters_top() + a.get_filters_height();
+                    // In the wider pane this hits the search glyph, not the text.
+                    click(left + 20., bottom - 32.);
+                    for event in [
+                        WindowEvent::KeyPressed { text: "g".into() },
+                        WindowEvent::KeyReleased { text: "g".into() },
+                    ] {
+                        window.dispatch_event(event);
+                    }
+                    assert_eq!(a.get_card_trait(), "g", "Trait field must accept input");
+                    click(24. + a.get_card_width() - 38., bottom - 32.);
+                    assert!(a.get_card_trait().is_empty());
+                    if a.get_filters_cover_results() {
+                        click(24. + a.get_card_width() / 2., bottom + 22.);
+                    } else {
+                        click(a.get_filter_pos() + 24., a.get_search_top() + 20.);
+                    }
+                    assert!(!a.get_show_filters());
+                    a.set_card_list(true);
+                    a.invoke_move_grid(-1);
+                }
+                57 => {
+                    if a.get_drawer_progress() > 0. {
+                        return;
+                    }
+                    capture("large-list");
+                    let id = a.get_rows().row_data(0).unwrap().id;
+                    a.invoke_inspect(id);
+                }
+                58 | 59 => {
+                    assert_eq!(a.get_dialog(), 3);
+                    let width = a.get_inspector_width();
+                    let height = a.get_inspector_height();
+                    assert!(width <= size.width && height <= size.height);
+                    if step == 59 {
+                        assert!(a.get_print_count() > 1);
+                    }
+                    capture(if step == 58 {
+                        "large-detail"
+                    } else {
+                        "large-prints"
+                    });
+                    click(
+                        (size.width + width) / 2. - 59.,
+                        (size.height - height) / 2. + 40.,
+                    );
+                    assert_eq!(a.get_dialog(), 0);
+                    if step == 58 {
+                        a.invoke_inspect("GD06-069".into());
+                    } else {
+                        a.invoke_act("export".into(), 0);
+                    }
+                }
+                60 => {
+                    assert_eq!(a.get_dialog(), 19);
+                    capture("large-export");
+                    a.invoke_dismiss();
+                    a.invoke_act("organize".into(), 0);
+                }
+                61 => {
+                    assert_eq!(a.get_dialog(), 6);
+                    // Tab from Notes to Save details, then save with the keyboard.
+                    a.set_first("Keyboard review".into());
+                    click(size.width / 2., size.height / 2. + 130.);
+                    press(Key::Tab);
+                    capture("large-organize");
+                    press(Key::Return);
+                    assert_eq!(a.get_dialog(), 0);
+                    assert_eq!(a.get_current(), "Keyboard review");
+                    a.invoke_focus_search();
+                    a.set_query("GD06-069".into());
+                    a.invoke_refresh();
+                }
+                62 => {
+                    assert_eq!(a.get_matches(), 1);
+                    capture("large-search");
+                    a.invoke_navigate(1);
+                    a.set_query("GD06-069".into());
+                    a.invoke_refresh();
+                    a.invoke_inspect("GD06-069".into());
+                }
+                63 => {
+                    if a.get_page_drift() != 0. || a.get_detail_loading() {
+                        return;
+                    }
+                    assert!(a.get_show_detail());
+                    assert_eq!(a.get_matches(), 1);
+                    capture("large-catalog");
+                    a.invoke_act("settings".into(), 0);
+                }
+                64 => a.invoke_act("pref-size".into(), 1),
                 _ => {
                     assert!(a.get_error().is_empty());
                     fs::write(

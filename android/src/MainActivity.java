@@ -251,6 +251,12 @@ public final class MainActivity extends Activity {
             super.onVisibilityChanged(view,visibility);
             if(visibility!=VISIBLE)reveal=-1;
         }
+        @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
+            super.onSizeChanged(w,h,oldW,oldH);
+            // The keyboard or split divider can resize the grid without rebinding its rows.
+            for(int i=0;i<getChildCount();i++)
+                ((Row)getChildAt(i)).fitFace(h);
+        }
         @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
             super.onLayout(changed,l,t,r,b);
             int request=reveal;reveal=-1;
@@ -1137,7 +1143,10 @@ public final class MainActivity extends Activity {
                         super.onMeasure(w,h);
                     }
                 };
-                face.addView(art,F,F);addView(face,F,W);
+                face.addView(art,F,F);
+                LinearLayout.LayoutParams frame=new LinearLayout.LayoutParams(F,W);
+                frame.gravity=Gravity.CENTER_HORIZONTAL;
+                addView(face,frame);
             }else{
                 face=null;addView(art,dp(76),dp(106));
             }
@@ -1146,6 +1155,18 @@ public final class MainActivity extends Activity {
                 if(!phone.editor()||!editable||companion)return false;
                 editorState.drag(v,card);return true;
             });
+        }
+        void fitFace(int height){
+            if(!tile||companion)return;
+            int width=F;
+            if(height>0&&art.getVisibility()==VISIBLE&&info!=null&&info.getVisibility()==VISIBLE){
+                // Keep the 8 dp gap and full 48 dp action below a proportional face.
+                int room=height-list.getPaddingTop()-list.getPaddingBottom()-dp(56);
+                int limit=Math.max(dp(64),room*63/88);
+                if(limit<list.getColumnWidth())width=limit;
+            }
+            ViewGroup.LayoutParams params=face.getLayoutParams();
+            if(params.width!=width){params.width=width;face.setLayoutParams(params);}
         }
         private void details(){
             if(info!=null)return;
@@ -1289,6 +1310,7 @@ public final class MainActivity extends Activity {
                 step.setVisibility(GONE);add.setVisibility(GONE);
             }
             if(info!=null)info.setVisibility(!tile||buttons?VISIBLE:GONE);
+            fitFace(list.getHeight());
         }
         void quantity(){
             if(step==null||!phone.editor()||!editable||!card.optBoolean("playable"))return;
