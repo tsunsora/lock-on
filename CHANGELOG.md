@@ -1,5 +1,12 @@
 # Changelog
 
+## 26.12.73 (2026-12-25)
+
+- **Faster editing.** Both apps reuse card names and printing IDs while you edit a list. Android can update Side counts without reloading the catalog when the artwork stays the same.
+- **Large libraries and version history.** Windows reuses the version list while you compare changes. Android loads older versions in batches and saves only changed revisions. The first launch migrates your library automatically. Earlier Android builds cannot see edits made after the upgrade.
+- **Wi-Fi merge.** Updated devices compare their histories and transfer only missing revisions. Older versions still work through full sync. Mirror continues to transfer the complete history.
+- **Windows.** Card list settings open faster, and background tasks such as image exports can show their results as soon as they finish.
+
 ## 26.12.72 (2026-12-25)
 
 - **New default theme.** Windows and Android now use charcoal with warm amber highlights in Twilight and darker amber on warm white in Sky. Saved custom colors and explicit system color choices still apply.

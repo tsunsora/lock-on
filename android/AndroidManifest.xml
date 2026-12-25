@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.lockon.rustlab" android:versionCode="117" android:versionName="26.12.72">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.lockon.rustlab" android:versionCode="118" android:versionName="26.12.73">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
