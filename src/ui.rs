@@ -51,11 +51,6 @@ component Label inherits Text {
     overflow: elide;
 }
 
-component RailTitle inherits Label {
-    x: 24px; y: 14px; height: 24px; font-size: 12px;
-    color: Palette.muted; font-weight: 600;
-}
-
 component Heading inherits Label {
     font-family: "Lock On UI"; font-size: 18px; font-weight: 700;
 }
@@ -888,29 +883,37 @@ component FilterChoice inherits Action {
 
 // Keep timing, restrictions and the text they govern together. Body-only
 // effects use the same text measure without reserving an empty heading.
+component CardStats inherits Rectangle {
+    in property <[OptionRow]> numbers;
+    in property <int> columns: max(1, numbers.length);
+    height: ceil(numbers.length / columns) * 54px;
+    for number[i] in root.numbers: Rectangle {
+        width: parent.width / root.columns; height: 48px;
+        x: mod(i, root.columns) * self.width; y: floor(i / root.columns) * 54px;
+        Label { y: 0px; height: 18px; text: number.label; font-size: 13px; color: Palette.muted; }
+        Heading { y: 18px; height: 26px; text: number.action; font-size: 20px; }
+    }
+}
+
 component CardAbility inherits Rectangle {
     in property <Ability> ability;
     property <bool> titled: ability.title != "";
-    property <bool> stacked: qualifier.text != "" && timing.preferred-width + qualifier.preferred-width + 30px > root.width;
+    property <bool> stacked: qualifier.text != "" && timing.preferred-width + qualifier.preferred-width + 16px > root.width;
     height: description.y + description.height;
-    badge := Rectangle {
-        x: 0px; y: 0px; visible: root.titled;
-        width: timing.width + 18px; height: max(24px, timing.preferred-height + 6px);
-        border-radius: 6px; background: Palette.accent.with-alpha(Palette.light ? 0.10 : 0.13);
-        timing := Text {
-            width: min(self.preferred-width, root.width - 18px);
-            height: self.preferred-height; wrap: word-wrap;
-            color: Palette.accent; font-size: 13px; font-weight: 600;
-            text: root.ability.title;
-        }
+    timing := Text {
+        x: 0px; y: 0px; width: min(self.preferred-width, root.width);
+        height: root.titled ? max(20px, self.preferred-height) : 0px; wrap: word-wrap;
+        color: Palette.accent; font-size: 15px; font-weight: 600;
+        text: root.ability.title;
     }
     qualifier := Text {
         x: root.stacked ? 0px : parent.width - self.width;
-        y: root.stacked ? badge.height + 6px : 0px;
-        width: self.preferred-width; height: root.stacked ? self.preferred-height : badge.height;
+        y: root.stacked ? timing.height + 4px : 0px;
+        width: min(self.preferred-width, root.width); wrap: word-wrap;
+        height: root.stacked ? self.preferred-height : timing.height;
         color: Palette.muted; font-size: 13px; font-weight: 500; vertical-alignment: center;
         text: root.ability.limit + (root.ability.cost == "" ? "" :
-            (root.ability.limit == "" ? "" : "   ·   ") + "Cost " + root.ability.cost);
+            (root.ability.limit == "" ? "" : "    ") + "Cost " + root.ability.cost);
     }
     payment := Rectangle {
         x: 0px; y: root.titled ? qualifier.y + qualifier.height : 0px;
@@ -968,7 +971,7 @@ component BrowserDetails inherits Rectangle {
     callback close();
     callback inspect();
     callback select-print(int);
-    border-radius: 14px; border-width: 1px; border-color: Palette.line;
+    border-radius: 14px;
     background: Palette.light ? #ffffff : Palette.panel;
     title := Heading {
         x: 20px; y: 12px; width: parent.width - 123px; height: max(40px, min(60px, self.preferred-height));
@@ -986,7 +989,7 @@ component BrowserDetails inherits Rectangle {
             x:0px; y:0px; width: body.visible-width - Layout.scroll-gutter; height: self.preferred-height;
             spacing: 16px;
             Rectangle {
-                height: face.height + 16px;
+                height: max(face.height + 16px, summary.height + 12px);
                 face := Art {
                     labeled-elsewhere: true;
                     x: 0px; y: 8px; width: Motion.snap((parent.width - 12px) * 5 / 9 - 16px);
@@ -994,22 +997,19 @@ component BrowserDetails inherits Rectangle {
                     source: self.width <= root.thumbnail.width * Motion.pixel ? root.thumbnail : root.card.art;
                     TouchArea {mouse-cursor: pointer; clicked => { root.inspect(); }}
                 }
-                Rectangle {
-                    x: face.width + 16px; y: 12px; width: parent.width - self.x; height: parent.height - 12px;
+                summary := Rectangle {
+                    x: face.width + 16px; y: 8px; width: parent.width - self.x; height: stats.y + stats.height;
                     if root.card.colors != "": Rectangle {
-                        x: 0px; y: 6px; width: 12px; height: 12px; border-radius: 6px; background: root.card.tint;
+                        x: 0px; y: 5px; width: 12px; height: 12px; border-radius: 6px; background: root.card.tint;
                     }
-                    Label {
-                        x: root.card.colors == "" ? 0px : 20px; y: 0px; height: 26px; width: parent.width - self.x;
-                        text: root.card.kind + "  ·  " + root.card.id; font-weight: 600; font-size: 14px;
+                    kind := Text {
+                        x: root.card.colors == "" ? 0px : 20px; y: 0px; width: parent.width - self.x;
+                        height: max(22px, self.preferred-height); wrap: word-wrap; vertical-alignment: center;
+                        text: root.card.colors + (root.card.colors == "" ? "" : " ") + root.card.kind;
+                        color: Palette.ink; font-weight: 600; font-size: 15px;
                     }
-                    for number[i] in root.numbers: Rectangle {
-                        width: (parent.width - 8px)/2; height: 60px;
-                        x: mod(i,2) * (self.width + 8px); y: 32px + floor(i / 2) * 68px;
-                        border-radius: 8px; background: Palette.surface;
-                        Label {text: number.label; color: Palette.muted; y: 7px; height: 18px; font-size: 12px; horizontal-alignment: center;}
-                        Heading {text: number.action; y: 25px; height: 26px; font-size: 20px; horizontal-alignment: center;}
-                    }
+                    Label { y: kind.height; height: 22px; text: root.card.id; color: Palette.muted; }
+                    stats := CardStats { y: kind.height + 38px; columns: 2; numbers: root.numbers; }
                 }
             }
             CardFacts { abilities: root.abilities; errata: root.errata; metadata: root.metadata; }
@@ -1022,7 +1022,7 @@ component BrowserDetails inherits Rectangle {
                 for printing[i] in root.printings: Rectangle {
                     x: mod(i,parent.cols) * parent.cell; y: floor(i / parent.cols) * 132px;
                     width: parent.cell - 8px; height: 124px;
-                    background: i == root.chosen ? Palette.selected : hover.has-hover ? Palette.control : Palette.surface;
+                    background: i == root.chosen ? Palette.selected : hover.has-hover ? Palette.control : transparent;
                     animate background { duration: Motion.short; }
                     accessible-role: button; accessible-label: printing.caption; accessible-checked: i == root.chosen;
                     function choose() { if i == root.chosen { root.inspect(); } else { root.select-print(i); } }
@@ -1034,7 +1034,7 @@ component BrowserDetails inherits Rectangle {
                         }
                     }
                     if art-key.has-focus: FocusLine {}
-                    border-radius: 8px; border-width: 1px; border-color: i == root.chosen ? Palette.accent : Palette.line;
+                    border-radius: 8px; border-width: i == root.chosen ? 1px : 0px; border-color: Palette.accent;
                     Art {item: printing; y: 8px; width: 56px; height: 78px; thumbnail: true;}
                     Label {x: 4px; width: parent.width - 8px; y: 89px; height: 30px;
                         text: printing.tag; font-size: 11px; horizontal-alignment: center; wrap: word-wrap;}
@@ -2025,14 +2025,13 @@ export component App inherits Window {
         property <int> current: self.sync ? (root.sync-sending ? 1 : 0) : root.settings-section;
         property <[image]> icons: self.sync ? [@image-url("../assets/sync.svg"), @image-url("../assets/send.svg")]
             : [@image-url("../assets/sliders.svg"), @image-url("../assets/palette.svg"), @image-url("../assets/decks.svg"), @image-url("../assets/database.svg")];
-        RailTitle { text: parent.sync ? "SYNC" : "SETTINGS"; }
         Rectangle {
-            x: 12px; y: 44px + parent.current * 44px; width: parent.width - 24px; height: 40px;
+            x: 12px; y: 4px + parent.current * 44px; width: parent.width - 24px; height: 40px;
             background: Palette.selected; border-radius: 8px;
             animate y { duration: Motion.medium; easing: cubic-bezier(0.2,0,0,1); }
         }
         for name[i] in (self.sync ? ["Devices", "Send decks"] : ["General", "Appearance", "Deck editor", "Data & updates"]): Action {
-            x: 12px; y: 44px + i * 44px; width: parent.width - 24px; height: 40px;
+            x: 12px; y: 4px + i * 44px; width: parent.width - 24px; height: 40px;
             label: name; glyph: parent.icons[i]; selected: parent.current == i;
             leading: true; plain: true; background: transparent;
             fire => {
@@ -2482,9 +2481,12 @@ export component App inherits Window {
     property <length> rail-width: 218px;
     property <length> library-top: 56px + 16px;
     property <length> rail-top: library-top - 4px;
-    property <length> folders-top: rail-top + 234px + rail-offset;
+    property <length> first-folder: 184px;
+    property <length> folders-top: rail-top + first-folder + rail-offset;
+    function library-row(i: int) -> length {
+        return i < 3 ? 4px + 44px * i : root.first-folder + (i - 3) * 44px;
+    }
     out property <int> drop-folder: root.move-x < root.rail-width && root.move-y >= root.folders-top ? 3 + floor((root.move-y - root.folders-top)/44px) : -1;
-    property <length> title-width:min(204px, library-heading.preferred-width + 20px);
     property <length> library-left: root.rail-width + 16px;
     property <bool> show-library:root.screen == 0 && !root.empty-library;
     callback prepare-editor(string);
@@ -2520,23 +2522,20 @@ export component App inherits Window {
         width:root.rail-width; x:0px; y:root.rail-top; height:root.height - self.y;
         folders := ScrollView {
             x:0px; width:parent.width - 8px; content-width:self.visible-width;
-            content-height: 56px + 44px * root.library-groups.length + 128px;
+            content-height: root.library-row(root.library-groups.length) + 52px;
             property <length> row-width: min(root.rail-width - 24px,
                 Layout.row-width(self.visible-width, self.content-height, self.visible-height) - 12px);
             content-y <=> root.rail-offset;
-            RailTitle { text: "LIBRARY"; }
-            Rectangle {x:12px; width:folders.row-width; y:188px; height:1px; background:Palette.line;}
-            Label {x:24px; y:200px; height:34px; text:"FOLDERS"; font-size:12px; color:Palette.muted; font-weight:600;}
+            Label {x:24px; y:root.first-folder - 36px; height:32px; text:"Folders"; font-size:14px; color:Palette.muted; font-weight:600;}
             // Keep the active scope visible while moving between folders.
             if root.library-selection >= 0: Rectangle {
                 x: 12px; width: folders.row-width; height: 40px;
-                y: root.library-selection < 3 ? 44px + 44px * root.library-selection
-                    : 234px + (root.library-selection - 3) * 44px;
+                y: root.library-row(root.library-selection);
                 border-radius: 8px; background: Palette.selected;
                 animate y { duration: Motion.medium; easing: cubic-bezier(0.2,0,0,1); }
             }
             for group[i] in root.library-groups: Rectangle {
-                x:12px; y: i < 3 ? 44px + 44px*i : 234px + (i - 3)*44px; width:folders.row-width; height:40px;
+                x:12px; y: root.library-row(i); width:folders.row-width; height:40px;
                 property <bool> chosen: i==root.library-selection || (root.moving>=0 && root.drop-folder==i);
                 property <color> ink:chosen ? Palette.accent : Palette.ink;
                 background: root.moving >= 0 && root.drop-folder == i ? Palette.highlight :
@@ -2568,12 +2567,10 @@ export component App inherits Window {
                     }
                 }
             }
-            Action {x:12px;y:234px + (root.library-groups.length - 3)*44px; width:folders.row-width; height:40px; leading:true; plain:true; selected:root.moving>=0 && root.drop-folder==root.library-groups.length; ink:Palette.accent; glyph:@image-url("../assets/folderplus.svg");label:"New folder";fire=>{root.act("new-folder",0);}}
+            Action {x:12px;y:root.library-row(root.library-groups.length); width:folders.row-width; height:40px; leading:true; plain:true; selected:root.moving>=0 && root.drop-folder==root.library-groups.length; ink:Palette.accent; glyph:@image-url("../assets/folderplus.svg");label:"New folder";fire=>{root.act("new-folder",0);}}
         }
     }
-    library-heading := Heading {visible:root.show-library; x:root.library-left + root.page-drift; y:root.library-top; height:40px; width:root.title-width - 20px; font-size:22px;
-        text:root.library-groups[root.library-selection].label;}
-    search := Field {visible:root.show-library; x:root.library-left + root.title-width + root.page-drift; y:root.library-top; width:max(80px,root.sort-x - root.library-left - root.title-width - 12px);
+    search := Field {visible:root.show-library; x:root.library-left + root.page-drift; y:root.library-top; width:max(80px,root.sort-x - root.library-left - 12px);
         value <=> root.query; hint:root.width >= 1260px ? "Search decks, card names or numbers" : "Search decks or cards"; glyph:@image-url("../assets/search.svg"); shortcut:true;
         change=>{root.library-scroll = 0px;root.refresh();} }
     if root.show-library: Rectangle {
@@ -2653,24 +2650,21 @@ export component App inherits Window {
                     text: deck.title; font-size: root.grid ? 17px : 18px;
                 }
                 // Keep status distinct from stock counts, records and timestamps.
-                deck-status := Rectangle {
-                    x: parent.tx; y: parent.ty + 41px; height: 23px;
-                    width: deck-status-label.preferred-width + 30px; border-radius: 7px;
-                    property <color> tone: deck.subtitle == "Review" ? Palette.danger :
+                deck-status := Label {
+                    x: parent.tx; y: parent.ty + 41px; height: 23px; width: self.preferred-width;
+                    text: deck.subtitle; font-size: 13px; font-weight: 600;
+                    color: deck.subtitle == "Review" ? Palette.danger :
                         deck.subtitle == "Legal" ? Palette.positive : Palette.muted;
-                    background: self.tone.with-alpha(Palette.light ? 0.095 : 0.11);
-                    Glyph {
-                        x: 6px; size: 13px; colorize: parent.tone;
-                        source: deck.subtitle == "Legal" ? @image-url("../assets/check.svg")
-                            : deck.subtitle == "Review" ? @image-url("../assets/alert.svg") : @image-url("../assets/edit.svg");
-                    }
-                    deck-status-label := Label { x: 23px; text: deck.subtitle; color: parent.tone; font-size: 12px; font-weight: 600; }
+                }
+                stock := Label {
+                    x: deck-status.x + deck-status.width + 12px; y: deck-status.y; height: deck-status.height;
+                    width: self.preferred-width; font-size: 13px;
+                    color: Palette.muted; text: deck.count + "/" + deck.limit;
                 }
                 Label {
-                    x: deck-status.x + deck-status.width + 10px; y: deck-status.y; height: deck-status.height;
+                    x: stock.x + stock.width + 12px; y: deck-status.y; height: deck-status.height;
                     width: max(0px, age.x - self.x - 8px); font-size: 13px;
-                    color: Palette.muted;
-                    text: deck.count + "/" + deck.limit + (deck.info=="" ? "" : "   ·   " + deck.info);
+                    color: Palette.muted; text: deck.info;
                 }
                 age := Label {
                     x:parent.width - self.width - 14px; width: self.preferred-width;
@@ -2678,8 +2672,8 @@ export component App inherits Window {
                 }
                 Rectangle {
                     border-radius: parent.border-radius;
-                    border-color: parent.targeted ? Palette.accent : Palette.line;
-                    border-width: parent.targeted ? 2px : 1px;
+                    border-color: Palette.accent;
+                    border-width: parent.targeted ? 2px : 0px;
                 }
                 deck-touch := TouchArea {
                     mouse-cursor:pointer;
@@ -4388,15 +4382,9 @@ export component App inherits Window {
                         code := Label { x: parent.width - self.width; width: min(190px, self.preferred-width);
                             text: root.detail.info; color: Palette.accent; font-weight: 600; }
                     }
-                    for number[i] in root.card-numbers: Rectangle {
-                        width: (parent.width + 8px) / max(1, root.card-numbers.length) - 8px;
-                        x: i * (self.width + 8px); y: 42px; height: 54px;
-                        border-radius: 9px; background: Palette.surface;
-                        Label {y: 4px; height: 18px; text: number.label; font-size: 12px; color: Palette.muted; horizontal-alignment: center;}
-                        Heading {y: 21px; height: 26px; text: number.action; font-size: 19px; horizontal-alignment: center;}
-                    }
+                    inspector-stats := CardStats { y: 42px; numbers: root.card-numbers; }
                     ScrollView {
-                        x: 0px; width: parent.width + 16px; y: root.card-numbers.length > 0 ? 114px : 46px;
+                        x: 0px; width: parent.width + 16px; y: inspector-stats.y + inspector-stats.height + 6px;
                         height: actions.y - self.y - 18px;
                         content-width: self.visible-width; content-height: facts.preferred-height;
                         facts := CardFacts {
@@ -4407,9 +4395,9 @@ export component App inherits Window {
                     }
                     actions := Rectangle {
                         y: parent.height - self.height; height: 38px;
-                        Action {x: 0px; width: (parent.width - 10px)/2; in-modal: true; label: "Use as deck cover"; fire => {root.act("cover",0);}}
-                        Action {x: parent.width - self.width; width: (parent.width - 10px)/2; in-modal: true; label: root.detail.in-side ? "Move 1 to deck" : "Move 1 to side deck";
-                            available: root.detail.count > 0; fire => {root.act("move",0);}}
+                        Action {x: 0px; width: root.detail.count > 0 ? (parent.width - 10px)/2 : parent.width; in-modal: true; label: "Use as deck cover"; fire => {root.act("cover",0);}}
+                        if root.detail.count > 0: Action {x: parent.width - self.width; width: (parent.width - 10px)/2; in-modal: true; label: root.detail.in-side ? "Move 1 to deck" : "Move 1 to side deck";
+                            fire => {root.act("move",0);}}
                     }
                 }
             }

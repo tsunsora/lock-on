@@ -296,6 +296,26 @@ final class DeckTools {
             });
         }
     }
+    // Move related fields as a unit before wrapping the words inside either one.
+    private static View detailPair(MainActivity a,int width,View first,View second,boolean spread){
+        if(first==null)return second;
+        if(second==null)return first;
+        int free=View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED);
+        first.measure(free,free);
+        second.measure(free,free);
+        boolean stack=first.getMeasuredWidth()+a.dp(12)+second.getMeasuredWidth()>width;
+        LinearLayout row=a.box(stack);
+        if(stack){
+            row.addView(first,a.F,a.W);
+            EditorPages.add(row,second,4);
+        }else{
+            if(spread)row.addView(first,a.flex());else row.addView(first,a.W,a.W);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.W,a.W);
+            lp.setMarginStart(a.dp(12));
+            row.addView(second,lp);
+        }
+        return row;
+    }
     private static void facts(MainActivity a,LinearLayout body,JSONObject card,int width){
         JSONArray abilities=card.optJSONArray("abilities");
         for(int i=0;abilities!=null&&i<abilities.length();i++){
@@ -303,25 +323,12 @@ final class DeckTools {
             String title=value(ability,"title"),limit=value(ability,"limit"),cost=value(ability,"cost");
             String description=value(ability,"body");
             if(!title.isEmpty()){
-                TextView badge=a.text(title,13,a.MINT,true);
-                badge.setBackground(a.pill((a.MINT&0xffffff)|0x21000000,6));
-                badge.setPadding(a.dp(9),a.dp(5),a.dp(9),a.dp(5));
-                if(android.os.Build.VERSION.SDK_INT>=28)badge.setAccessibilityHeading(true);
-                String qualifier=limit+(cost.isEmpty()?"":(limit.isEmpty()?"":"   ·   ")+"Cost "+cost);
-                LinearLayout line=a.box(false);
-                line.addView(badge,a.W,a.W);
-                if(!qualifier.isEmpty()){
-                    TextView note=a.text(qualifier,13,a.SUB,false);
-                    // Keep the cost and turn limit together, even with large accessibility fonts.
-                    if(badge.getPaint().measureText(title)+a.dp(32)+note.getPaint().measureText(qualifier)>width){
-                        line.setOrientation(LinearLayout.VERTICAL);
-                        EditorPages.add(line,note,6);
-                    }else{
-                        note.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
-                        line.addView(note,a.flex());
-                    }
-                }
-                EditorPages.add(body,line,16);
+                TextView heading=a.heading(title,16);
+                if(android.os.Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
+                View qualifier=detailPair(a,width,
+                    limit.isEmpty()?null:a.text(limit,13,a.SUB,false),
+                    cost.isEmpty()?null:a.text("Cost "+cost,13,a.SUB,false),false);
+                EditorPages.add(body,detailPair(a,width,heading,qualifier,true),16);
             }
             String payment=value(ability,"payment");
             if(!payment.isEmpty()){
@@ -340,36 +347,30 @@ final class DeckTools {
                 TextView text=a.text(description,16,a.INK,false);
                 text.setLineSpacing(a.dp(4),1);
                 text.setTextIsSelectable(true);
-                EditorPages.add(body,text,title.isEmpty()?14:6);
+                EditorPages.add(body,text,title.isEmpty()?16:8);
             }
         }
         String errata=value(card,"errata");
         if(!errata.isEmpty()){
             TextView printed=a.text(errata,13,a.SUB,false);
             printed.setLineSpacing(a.dp(3),1);printed.setTextIsSelectable(true);
-            EditorPages.add(body,printed,14);
+            EditorPages.add(body,printed,16);
         }
-        String set=value(card,"set"),rarity=value(card,"rarity");
-        String[] names={"Traits","Zones","Link","Set"};
+        String[] names={"Traits","Zones","Link","Set","Rarity"};
         String[] values={join(card.optJSONArray("traits"),", "),join(card.optJSONArray("zones"),", "),
-            value(card,"link").trim(),set+(set.isEmpty()||rarity.isEmpty()?"":" · ")+rarity};
+            value(card,"link").trim(),value(card,"set"),value(card,"rarity")};
         LinearLayout metadata=EditorPages.column(a);
         for(int i=0;i<names.length;i++){
             if(values[i].isEmpty())continue;
             LinearLayout row=a.box(false);row.setGravity(Gravity.TOP);
             TextView label=a.text(names[i],13,a.SUB,true);
-            row.addView(label,Math.max(a.dp(70),Math.round(label.getPaint().measureText("Traits"))+a.dp(12)),a.W);
+            row.addView(label,Math.max(a.dp(72),Math.round(label.getPaint().measureText("Rarity"))+a.dp(12)),a.W);
             TextView info=a.text(values[i],14,a.INK,false);
             info.setTextIsSelectable(true);
             row.addView(info,a.flex());
             EditorPages.add(metadata,row,8);
         }
-        if(metadata.getChildCount()>0){
-            View divider=new View(a);divider.setBackgroundColor((a.SUB&0xffffff)|0x38000000);
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.F,a.dp(1));
-            lp.topMargin=a.dp(16);body.addView(divider,lp);
-            EditorPages.add(body,metadata,14);
-        }
+        if(metadata.getChildCount()>0)EditorPages.add(body,metadata,24);
     }
     private static void numbers(MainActivity a,LinearLayout stats,JSONObject card,int columns){
         String[] keys={"cost","level","ap","hp"},names={"Cost","Level","AP","HP"};
@@ -377,17 +378,12 @@ final class DeckTools {
         for(int i=0;i<keys.length;i++)if(!card.isNull(keys[i])){
             if(row==null||row.getChildCount()==columns){
                 row=a.box(false);
-                EditorPages.add(stats,row,6);
+                EditorPages.add(stats,row,12);
             }
             LinearLayout cell=EditorPages.column(a);
-            cell.setBackground(a.pill(a.BG,9));
-            cell.setPadding(0,a.dp(7),0,a.dp(7));
-            TextView label=a.text(names[i],12,a.SUB,false);
-            label.setGravity(Gravity.CENTER);cell.addView(label,a.F,a.W);
-            TextView amount=a.text(""+card.optInt(keys[i]),18,a.INK,true);
-            amount.setGravity(Gravity.CENTER);
-            EditorPages.add(cell,amount,2);
-            EditorPages.split(row,cell,6);
+            cell.addView(a.text(names[i],12,a.SUB,false),a.F,a.W);
+            EditorPages.add(cell,a.text(""+card.optInt(keys[i]),18,a.INK,true),4);
+            EditorPages.split(row,cell,8);
         }
     }
     static void detail(MainActivity a,JSONObject card,boolean fromSide){
@@ -423,8 +419,14 @@ final class DeckTools {
             identity.addView(heading,a.F,a.W);
             JSONArray colors=c.optJSONArray("colors");
             String color=colors==null?"":colors.optString(0);
-            String type=(color.isEmpty()?"":join(colors," / ")+" ")+kind.replace('_',' ');
-            TextView subtitle=a.text(type+"   ·   "+id,13,a.SUB,true);
+            StringBuilder type=new StringBuilder();
+            for(int i=0;colors!=null&&i<colors.length();i++){
+                if(i>0)type.append(" / ");
+                type.append(CatalogTools.optionName(0,colors.optString(i)));
+            }
+            if(type.length()>0)type.append(' ');
+            type.append(CatalogTools.optionName(1,kind));
+            TextView subtitle=a.text(type.toString(),13,a.SUB,true);
             if(!color.isEmpty()){
                 android.graphics.drawable.GradientDrawable dot=a.pill(CardInspect.edge(color),6);
                 dot.setStroke(a.dp(1),(a.INK&0xffffff)|0x38000000);
@@ -432,7 +434,8 @@ final class DeckTools {
                 subtitle.setCompoundDrawablesRelative(dot,null,null,null);
                 subtitle.setCompoundDrawablePadding(a.dp(6));
             }
-            EditorPages.add(identity,subtitle,5);
+            int identityWidth=width-pad-a.dp(8+48+8);
+            EditorPages.add(identity,detailPair(a,identityWidth,subtitle,a.text(id,13,a.SUB,false),false),4);
             identity.setPadding(0,0,a.dp(8),0);header.addView(identity,a.flex());
             header.addView(a.closeButton(dialog,false),a.dp(48),a.dp(48));
             sheet.addView(header,a.F,a.W);

@@ -147,82 +147,133 @@ final class EditorPages {
         }
         TransitionManager.beginDelayedTransition(body,change);
     }
-    private void pilotGroup(LinearLayout list,String title,JSONArray rows){
+    private void pilotGroup(LinearLayout list,String title,String detail,JSONArray rows,boolean stack){
         if(rows.length()==0)return;
-        add(list,a.text(title,13,SUB,true),16);
-        for(int i=0;i<rows.length();i++)add(list,a.text(rows.optString(i),14,INK,false),6);
+        add(list,a.heading(title,16),20);
+        if(!stack){
+            LinearLayout labels=a.box(false);
+            split(labels,a.text("Unit",13,SUB,true),12);
+            split(labels,a.text(detail,13,SUB,true),12);
+            add(list,labels,10);
+        }
+        for(int i=0;i<rows.length();i++){
+            JSONObject entry=rows.optJSONObject(i);
+            String unit=entry.optString("unit"),pilot=entry.optString("detail");
+            LinearLayout pair=a.box(stack);
+            pair.setGravity(Gravity.TOP);
+            pair.setContentDescription("Unit "+unit+". "+detail+" "+pilot);
+            TextView name=a.text(unit,14,INK,stack),match=a.text(pilot,14,stack?SUB:INK,false);
+            if(stack){
+                add(pair,name,0);
+                add(pair,match,3);
+            }else{
+                split(pair,name,12);
+                split(pair,match,12);
+            }
+            add(list,pair,stack?12:8);
+        }
+    }
+    private void deckIssues(JSONObject data){
+        JSONArray errors=data.optJSONArray("errors"),warnings=data.optJSONArray("warnings");
+        int e=errors.length(),w=warnings.length(),issues=e+w;
+        // The persistent deck header already shows draft status and progress.
+        if(issues==0||data.optBoolean("underfilledOnly"))return;
+        String first=e>0?errors.optString(0):warnings.optString(0);
+        int tint=e>0?DANGER:SUB;
+        if(issues==1){
+            TextView message=a.text(first,14,tint,false);
+            message.setCompoundDrawablePadding(a.dp(8));
+            message.setCompoundDrawablesRelative(a.inlineIcon("alert",tint),null,null,null);
+            add(body,message,0);
+            return;
+        }
+        String count=(e==0?"":e+(e==1?" error":" errors"))+(e>0&&w>0?" and ":"")
+            +(w==0?"":w+(w==1?" warning":" warnings"));
+        LinearLayout check=column(a),header=column(a),extra=column(a);
+        TextView summary=a.text(count,14,tint,true);
+        summary.setCompoundDrawablePadding(a.dp(8));
+        summary.setCompoundDrawablesRelative(a.inlineIcon("alert",tint),null,a.inlineIcon("chevd",MINT),null);
+        add(header,summary,0);
+        add(header,a.text(first,14,INK,false),6);
+        header.setMinimumHeight(a.dp(48));
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setFocusable(true);
+        header.setContentDescription(count+". "+first+" Show all issues");
+        a.interactive(header,12);
+        add(check,header,0);
+        for(int i=1;i<issues;i++){
+            String message=i<e?errors.optString(i):warnings.optString(i-e);
+            add(extra,a.text(message,14,i<e?INK:SUB,false),8);
+        }
+        extra.setVisibility(View.GONE);
+        add(check,extra,8);
+        header.setOnClickListener(v->{
+            boolean show=extra.getVisibility()!=View.VISIBLE;
+            unfold(check);
+            extra.setVisibility(show?View.VISIBLE:View.GONE);
+            summary.setCompoundDrawablesRelative(a.inlineIcon("alert",tint),null,a.inlineIcon(show?"chevu":"chevd",MINT),null);
+            v.setContentDescription(count+". "+first+(show?" Collapse issues":" Show all issues"));
+        });
+        add(body,check,0);
     }
     private void analysis(JSONObject data) {
-        JSONArray errors=data.optJSONArray("errors"), warnings=data.optJSONArray("warnings");
-        JSONArray links=data.optJSONArray("links"),unlinked=data.optJSONArray("unlinked");
-        int issues=errors.length()+warnings.length();
-        if(issues>0){
-            LinearLayout check=tile(a);
-            int tint=errors.length()>0?DANGER:SUB;
-            TextView summary=a.text(issues==1?"Deck check":"Deck check   ·   "+issues,14,tint,true);
-            summary.setCompoundDrawablePadding(a.dp(8));
-            summary.setCompoundDrawablesRelative(a.inlineIcon("alert",tint),null,issues>1?a.inlineIcon("chevd",MINT):null,null);
-            add(check,summary,0);
-            LinearLayout extra=column(a);
-            for(int i=0;i<issues;i++){
-                boolean error=i<errors.length();
-                String message=error?errors.optString(i):warnings.optString(i-errors.length());
-                add(i==0?check:extra,a.text(message,14,error?INK:SUB,false),8);
-            }
-            if(issues>1){
-                extra.setVisibility(View.GONE);
-                add(check,extra,8);
-                a.interactive(check,14);
-                check.setOnClickListener(v->{
-                    boolean show=extra.getVisibility()!=View.VISIBLE;
-                    unfold(check);
-                    extra.setVisibility(show?View.VISIBLE:View.GONE);
-                    summary.setCompoundDrawablesRelative(a.inlineIcon("alert",tint),null,a.inlineIcon(show?"chevu":"chevd",MINT),null);
-                });
-            }
-            add(body,check,0);
-        }
-        LinearLayout overview=tile(a),stats=a.box(false);
+        deckIssues(data);
+        JSONArray links=data.optJSONArray("pilotMatches"),unlinked=data.optJSONArray("pilotRequirements");
+        android.content.res.Configuration config=a.getResources().getConfiguration();
+        float width=(body.getWidth()>0?body.getWidth()/a.getResources().getDisplayMetrics().density:config.screenWidthDp)-32;
+        float textWidth=width/(config.fontScale*a.fontScale);
+        boolean large=textWidth<226;
+        LinearLayout overview=column(a),stats=a.box(large);
         add(overview,stats,0);
         int[] counts={data.optInt("burst"),data.optInt("blocker"),links.length()};
         String[] labels={"Burst","Blockers","Links"};
         for(int i=0;i<3;i++){
-            LinearLayout cell=column(a);
+            LinearLayout cell=a.box(!large);
             TextView value=a.heading(""+counts[i],24),label=a.text(labels[i],13,SUB,true);
-            value.setGravity(Gravity.CENTER);label.setGravity(Gravity.CENTER);
+            value.setGravity(Gravity.CENTER);
+            if(!large)label.setGravity(Gravity.CENTER);
             if(i==2&&(links.length()>0||unlinked.length()>0)){
                 value.setTextColor(MINT);label.setTextColor(MINT);
-                value.setCompoundDrawablesRelative(null,null,a.inlineIcon("chevd",MINT),null);
-                cell.setBackground(a.pill(BLUE,12));
+                label.setCompoundDrawablesRelative(null,null,a.inlineIcon("chevd",MINT),null);
+                cell.setFocusable(true);
                 String description=counts[i]+(counts[i]==1?" link. ":" links. ")+unlinked.length()
                     +(unlinked.length()==1?" unit":" units")+" without a matching pilot. ";
                 cell.setContentDescription(description+"Show details");
                 LinearLayout list=column(a);
-                pilotGroup(list,"Missing matching pilots",unlinked);
-                pilotGroup(list,"Matched in this deck",links);
+                pilotGroup(list,"Missing pilots","Requirement",unlinked,textWidth<280);
+                pilotGroup(list,"Matched pilots","Pilot",links,textWidth<280);
                 list.setVisibility(View.GONE);
-                add(overview,list,14);
+                add(overview,list,12);
                 a.interactive(cell,12);
                 cell.setOnClickListener(v->{
                     boolean show=list.getVisibility()!=View.VISIBLE;
                     unfold(overview);
                     list.setVisibility(show?View.VISIBLE:View.GONE);
-                    value.setCompoundDrawablesRelative(null,null,a.inlineIcon(show?"chevu":"chevd",MINT),null);
-                    v.setSelected(show);
+                    label.setCompoundDrawablesRelative(null,null,a.inlineIcon(show?"chevu":"chevd",MINT),null);
                     v.setContentDescription(description+(show?"Hide":"Show")+" details");
                 });
             }
             cell.setPadding(0,a.dp(6),0,a.dp(6));
-            add(cell,value,0);add(cell,label,2);
-            split(stats,cell,6);
+            if(large){
+                cell.addView(label,a.flex());addSpaced(cell,value);
+                add(stats,cell,0);
+            }else{
+                label.setMinHeight(a.dp(20));
+                add(cell,value,0);add(cell,label,2);
+                split(stats,cell,6);
+            }
         }
         add(body,overview,12);
         JSONObject cost=data.optJSONObject("costs"),level=data.optJSONObject("levels");
         if(cost.length()+level.length()>0){
-            LinearLayout panel=tile(a),header=a.box(false),summary=column(a),bars=a.box(false);
+            LinearLayout panel=column(a),header=a.box(false),summary=column(a),bars=a.box(false);
+            // Let a wide level range scroll at large text sizes instead of shrinking the labels.
+            HorizontalScrollView curve=new HorizontalScrollView(a);
+            curve.setFillViewport(true);
+            curve.addView(bars,W,W);
             TextView label=a.text("",13,SUB,true),avg=a.heading("",24);
             add(summary,label,0);add(summary,avg,3);
-            boolean stack=a.getResources().getConfiguration().fontScale*a.fontScale>1.1f;
+            boolean stack=textWidth<268||config.fontScale*a.fontScale>1.1f;
             if(stack){
                 header.setOrientation(LinearLayout.VERTICAL);
                 add(header,summary,0);
@@ -231,6 +282,7 @@ final class EditorPages {
                 boolean byLevel=i==1;
                 label.setText(byLevel?"Average level":"Average cost");
                 drawCurve(bars,avg,byLevel?level:cost,byLevel);
+                curve.scrollTo(0,0);
             };
             if(cost.length()>0&&level.length()>0){
                 View choices=tabs(a,new String[]{"Cost","Level"},null,0,update);
@@ -242,14 +294,14 @@ final class EditorPages {
                 }
             }
             bars.setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
-            add(panel,header,0);add(panel,bars,14);
-            add(body,panel,12);
+            add(panel,header,0);add(panel,curve,14);
+            add(body,panel,20);
             update.accept(cost.length()==0?1:0);
         }
-        LinearLayout legend=tile(a);
-        distribution(legend,"Card types",data.optJSONObject("types"));
-        distribution(legend,"Colors",data.optJSONObject("colors"));
-        if(legend.getChildCount()>0)add(body,legend,12);
+        LinearLayout legend=column(a);
+        distribution(legend,"Card types",data.optJSONObject("types"),large);
+        distribution(legend,"Colors",data.optJSONObject("colors"),large);
+        if(legend.getChildCount()>0)add(body,legend,24);
     }
     private void drawCurve(LinearLayout row,TextView average,JSONObject data,boolean level) {
         row.removeAllViews();
@@ -267,40 +319,51 @@ final class EditorPages {
         if(values.isEmpty())return;
         int lo=values.firstKey(),hi=values.lastKey();
         if((long)hi-lo<=11)for(long i=lo;i<=hi;i++)values.putIfAbsent((int)i,0);
+        // Reserve equal space for the widest count or tick in each column.
+        TextView sample=a.text("",12,INK,true);
+        int min=a.dp(22);
+        for(Map.Entry<Integer,Integer> e:values.entrySet()){
+            String key=!level&&e.getKey()==5?"5+":e.getKey().toString();
+            min=Math.max(min,(int)Math.ceil(Math.max(sample.getPaint().measureText(key),
+                sample.getPaint().measureText(e.getValue().toString())))+a.dp(4));
+        }
         // Keep a single value a bar instead of stretching it across the entire chart.
         row.setWeightSum(Math.max(6,values.size()));
         for(Map.Entry<Integer,Integer> e:values.entrySet()){
             int n=e.getValue(),key=e.getKey();
             LinearLayout cell=column(a);
             cell.setGravity(Gravity.BOTTOM);
-            TextView count=a.text(n==0?"":""+n,12,INK,true);
+            TextView count=a.text(n==0?"":""+n,12,n==high?MINT:INK,true);
             count.setGravity(Gravity.CENTER);
-            count.setMaxLines(1);
-            count.setAutoSizeTextTypeUniformWithConfiguration(9,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-            cell.addView(count,F,a.dp(24));
-            View bar=new View(a);bar.setBackground(a.pill(n==0?BLUE:MINT,4));
+            count.setPadding(0,a.dp(4),0,a.dp(4));
+            cell.addView(count,F,W);
+            View bar=new View(a);bar.setBackgroundColor(n==0?BLUE:MINT);
+            if(n>0&&n<high)bar.setAlpha(.62f);
             int h=a.dp(3+Math.round(76f*n/Math.max(1,high)));
-            cell.addView(bar,F,h);
+            LinearLayout.LayoutParams span=new LinearLayout.LayoutParams(F,h);
+            span.setMarginStart(min/4);span.setMarginEnd(min/4);
+            cell.addView(bar,span);
             if(a.motion()&&n>0){
                 bar.setPivotY(h);bar.setScaleY(.05f);
                 bar.animate().scaleY(1).setDuration(180).setInterpolator(a.ease);
             }
             TextView tick=a.text((!level&&key==5)?"5+":""+key,12,SUB,false);
-            tick.setGravity(Gravity.CENTER);cell.addView(tick,F,a.dp(24));
-            cell.setContentDescription((level?"Level ":"Cost ")+tick.getText()+", "+n+" cards");
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,a.dp(128),1);
-            if(row.getChildCount()>0)lp.setMarginStart(a.dp(4));
+            tick.setGravity(Gravity.CENTER);
+            tick.setPadding(0,a.dp(4),0,a.dp(4));
+            cell.addView(tick,F,W);
+            cell.setContentDescription((level?"Level ":"Cost ")+tick.getText()+", "+n+(n==1?" card":" cards"));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(min,W,1);
             row.addView(cell,lp);
         }
     }
-    private void distribution(LinearLayout legend,String caption,JSONObject data) {
+    private void distribution(LinearLayout legend,String caption,JSONObject data,boolean large) {
         Map<String,Integer> items=new TreeMap<>();
         for(Iterator<String> it=data.keys();it.hasNext();){
             String key=it.next();
             if(!key.isEmpty()&&!"RESOURCE".equals(key)&&data.optInt(key)>0)items.put(key,data.optInt(key));
         }
         if(items.isEmpty())return;
-        add(legend,a.heading(caption,16),18);
+        add(legend,a.heading(caption,16),24);
         LinearLayout bar=a.box(false);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(F,a.dp(10));lp.topMargin=a.dp(8);
         legend.addView(bar,lp);
@@ -316,17 +379,23 @@ final class EditorPages {
                 case "WHITE":color=0xffc4cbd4;break;
                 default:color=GOLD;
             }
-            View part=new View(a);part.setBackground(a.pill(color,4));
+            View part=new View(a);part.setBackgroundColor(color);
             LinearLayout.LayoutParams span=new LinearLayout.LayoutParams(0,F,e.getValue());
             if(index>0)span.setMarginStart(a.dp(2));
             bar.addView(part,span);
-            if(index++%2==0){line=a.box(false);add(legend,line,8);}
+            if(large||index%2==0){line=a.box(false);add(legend,line,8);}
+            index++;
             String name=e.getKey().substring(0,1)+e.getKey().substring(1).toLowerCase(Locale.ROOT);
-            TextView key=a.text(name+"  "+e.getValue(),13,INK,false);
+            LinearLayout item=a.box(false);
+            TextView key=a.text(name,13,INK,false);
             android.graphics.drawable.Drawable dot=a.pill(color,6);dot.setBounds(0,0,a.dp(10),a.dp(10));
             key.setCompoundDrawablesRelative(dot,null,null,null);key.setCompoundDrawablePadding(a.dp(6));
-            split(line,key,6);
+            item.addView(key,a.flex());
+            addSpaced(item,a.text(e.getValue().toString(),13,INK,true));
+            item.setContentDescription(name+" "+e.getValue());
+            split(line,item,24);
         }
+        if(!large&&index%2!=0)split(line,new Space(a),24);
         if(a.motion()){
             bar.setPivotX(0);bar.setScaleX(0);
             bar.animate().scaleX(1).setDuration(185).setInterpolator(a.ease);

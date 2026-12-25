@@ -290,7 +290,14 @@ impl Session {
             "versions"=>return Ok(self.history.versions(key,deck).to_string()),
             "analysis" => {
                 let a = rules::Analysis::new(cat,deck);
+                // Keep the original display strings for older clients. The table needs
+                // separate fields, including when a card name contains punctuation.
+                let pilot_rows = |rows: &[rules::Link]| rows.iter().map(|row| {
+                    json!({"unit":row.unit,"detail":if row.pilots.is_empty() {&row.condition} else {&row.pilots}})
+                }).collect::<Vec<_>>();
                 return Ok(json!({"lines":a.lines(), "score":rules::score(deck.matches.iter()),
+                    "underfilledOnly":underfilled_only(&a,deck.count("MAIN"),cat.rules.main_deck_size),
+                    "pilotMatches":pilot_rows(&a.links), "pilotRequirements":pilot_rows(&a.unlinked),
                     "rules":cat.rules.name,"resources":deck.count("RESOURCE"),"side":deck.count("CONSIDERING"),
                     "levels":a.levels, "costs":a.costs, "types":a.types, "colors":a.colors,
                     "errors":a.errors, "warnings":a.warnings, "links":a.links, "unlinked":a.unlinked,
@@ -485,6 +492,11 @@ mod mobile_tests {
         run(&mut s, "side", "SMP-005", 1);
         let missing = run(&mut s, "analysis", "", 0);
         assert_eq!(missing["links"], json!([]));
+        assert_eq!(missing["pilotMatches"], json!([]));
+        assert_eq!(
+            missing["pilotRequirements"],
+            json!([{"unit":"Aegis Prototype","detail":"Captain Mira Sol"}])
+        );
         assert_eq!(
             missing["unlinked"],
             json!(["Aegis Prototype   →   Captain Mira Sol"])
@@ -493,6 +505,7 @@ mod mobile_tests {
         run(&mut s, "step", "SMP-010", 1);
         let mixed = run(&mut s, "analysis", "", 0);
         assert_eq!(mixed["links"], missing["unlinked"]);
+        assert_eq!(mixed["pilotMatches"], missing["pilotRequirements"]);
         assert_eq!(
             mixed["unlinked"],
             json!(["Inferno Lancer   →   Ace Rook Vance"])
@@ -505,9 +518,11 @@ mod mobile_tests {
         run(&mut s, "init", catalog::SAMPLE, 0);
         let draft = run(&mut s, "step", "SMP-001", 1);
         assert_eq!(draft["underfilledOnly"], true);
+        assert_eq!(run(&mut s, "analysis", "", 0)["underfilledOnly"], true);
         run(&mut s, "step", "SMP-008", 1);
         let invalid = run(&mut s, "step", "SMP-015", 1);
         assert_eq!(invalid["underfilledOnly"], false);
+        assert_eq!(run(&mut s, "analysis", "", 0)["underfilledOnly"], false);
         assert_eq!(invalid["issues"].as_array().unwrap().len(), 2);
         assert_eq!(s.library_info()["rows"][0]["issueCount"], 2);
         let fixed = run(&mut s, "step", "SMP-015", -1);

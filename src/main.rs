@@ -2738,7 +2738,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                     35..=37 => {
                         assert_eq!(a.get_screen(), 3, "Settings navigation");
                         assert_eq!(a.get_settings_section(), step as i32 - 35);
-                        click(91., 132. + (step - 34) as f32 * 44.);
+                        click(91., sweep::sidebar_row(step - 34));
                     }
                     38 => {
                         assert_eq!(a.get_settings_section(), 3);
@@ -2777,12 +2777,12 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                     44 => {
                         assert_eq!(a.get_editor_section(), 4);
                         click(231., 28.);
-                        click(90., 176.);
+                        click(90., sweep::sidebar_row(1));
                         assert!(a.get_sync_sending(), "Send decks in Sync sidebar");
                     }
                     45 => {
                         assert_eq!(a.get_screen(), 4);
-                        click(90., 132.);
+                        click(90., sweep::sidebar_row(0));
                         assert!(!a.get_sync_sending(), "Devices in Sync sidebar");
                         // Only replace the in-memory view in this isolated screenshot session.
                         let mut st = state.borrow_mut();

@@ -2,6 +2,11 @@
 use super::*;
 use std::time::Instant;
 
+// Settings and Sync share the same sidebar. Aim for the center of each row.
+pub(super) fn sidebar_row(index: usize) -> f32 {
+    92. + index as f32 * 44.
+}
+
 #[derive(Default)]
 struct Sweep {
     start: Option<Instant>,
@@ -1044,7 +1049,7 @@ pub(super) fn settings_review(
             let right = center + 364_f32.min((size.width - rail) / 2. - 32.) - 18.;
             let click = |x, y| pointer(&a, x, y, true);
             let row = |y| click(right - 70., y);
-            let section = |i| click(84., 132. + i as f32 * 44.);
+            let section = |i| click(84., sidebar_row(i));
             let segment = |i: i32, y| click(right - 257. + i as f32 * 101., y);
             let press = |key: Key| {
                 let text: slint::SharedString = key.into();
@@ -1426,7 +1431,9 @@ pub(super) fn check_tour(a: &App, step: usize, click: impl Fn(f32, f32)) {
         }
         3 => {
             assert_eq!(a.get_dialog(), 21);
-            click(x + 220., y + 207.);
+            // Close sits 44 px above the bottom of the centered Card list.
+            let height = (size.height - 24.).min(544.);
+            click(x + 212., y + height / 2. - 44.);
         }
         4 => {
             stop(1);

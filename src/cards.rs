@@ -127,11 +127,6 @@ impl State {
             .filter_map(|(label, value)| value.map(|v| row(label, &v.to_string())))
             .collect(),
         ));
-        let set = [c.set_code.as_str(), &c.rarity]
-            .into_iter()
-            .filter(|v| !v.is_empty())
-            .collect::<Vec<_>>()
-            .join(" · ");
         let reprint = c
             .variants
             .get(index)
@@ -143,7 +138,8 @@ impl State {
                 ("Traits", c.traits.join(", ")),
                 ("Zones", c.zones.join(", ")),
                 ("Link", c.link.clone().unwrap_or_default()),
-                ("Set", set),
+                ("Set", c.set_code.clone()),
+                ("Rarity", c.rarity.clone()),
                 ("Reprint", reprint.to_owned()),
             ]
             .into_iter()
