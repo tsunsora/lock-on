@@ -1,5 +1,12 @@
 # Changelog
 
+## 26.12.71 (2026-12-24)
+
+- **Android deck editor.** On small screens with larger text, Add and the quantity buttons stay in view after you search for a card and close the keyboard. Long deck names can wrap to a second line.
+- **Card search.** Full card numbers fit in narrow search fields on both platforms. Windows list rows now show the card number beneath the name.
+- **Compact Windows layouts.** Card details, filters, export options and Save details fit better at larger text sizes. Hover previews stay below the filters, and Back to top stays clear of the cards.
+- **Windows keyboard and mouse controls.** Tab through deck details, text edits, match results and export options. Click the search icon or the space around the text to start typing.
+
 ## 26.12.70 (2026-12-24)
 
 - **Card details on both platforms.** Compare Cost, Level, AP and HP at a glance. Ability headings, limits and costs are easier to scan, and Set and Rarity have separate labels.
