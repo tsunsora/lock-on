@@ -1,5 +1,13 @@
 # Changelog
 
+## 26.12.70 (2026-12-24)
+
+- **Card details on both platforms.** Compare Cost, Level, AP and HP at a glance. Ability headings, limits and costs are easier to scan, and Set and Rarity have separate labels.
+- **Windows deck library.** The selected sidebar row shows which decks you’re viewing. Search has more room, and each deck shows its status and count beneath the artwork.
+- **Windows deck editor.** When you inspect a card, the Move action appears only if you have a copy to move. You can still choose it as the deck cover.
+- **Android Analysis.** Tap the first issue to see the rest. Drafts that only need more cards show their progress in the deck header. Open **Links** to compare units with their pilots or see which pilots are missing.
+- **Larger text on Android.** Pilot names, chart labels and card details adapt to narrow screens and larger text sizes.
+
 ## 26.12.69 (2026-12-24)
 
 - **Deck layouts.** Switch between grid and list while keeping the same card in view. On Android, switching during a scroll stops the old motion, and artwork loads without moving the quantity controls.
