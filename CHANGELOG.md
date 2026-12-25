@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.12.72 (2026-12-25)
+
+- **New default theme.** Windows and Android now use charcoal with warm amber highlights in Twilight and darker amber on warm white in Sky. Saved custom colors and explicit system color choices still apply.
+- **Back to top on Windows.** The button fades in as you scroll. Select it for a short, smooth return, or use the mouse wheel or grab the scrollbar to take control. Reduced motion takes you straight to the first row.
+- **Clearer feedback.** Color filters ease between selections on both platforms. Windows also adds subtle transitions to stat filters, list rows, the editor divider and theme choices.
+
 ## 26.12.71 (2026-12-24)
 
 - **Android deck editor.** On small screens with larger text, Add and the quantity buttons stay in view after you search for a card and close the keyboard. Long deck names can wrap to a second line.
