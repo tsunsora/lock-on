@@ -212,6 +212,7 @@ impl Session {
     pub fn library_info(&self) -> Value {
         let cat = self.catalog.as_ref().expect("initialized");
         let mut folders = self.history.kept_folders.clone();
+        let groups = self.history.heads_by_deck();
         let mut rows = Vec::new();
         for (i, (id, d)) in self.library.iter().enumerate() {
             if self.draft {
@@ -233,7 +234,7 @@ impl Session {
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
-            let heads = self.history.heads(id);
+            let heads = groups.get(id.as_str()).map_or(&[][..], Vec::as_slice);
             let analysis = rules::Analysis::validation(cat, d);
             let main = d.count("MAIN");
             let issues = if crate::underfilled_only(&analysis, main, cat.rules.main_deck_size) {
@@ -270,10 +271,13 @@ impl Session {
         let cat = self.catalog.as_ref().ok_or("Missing catalog")?;
         let private = op == "load"
             && serde_json::from_str::<Value>(arg).is_ok_and(|v| v.get("revisions").is_some());
-        if op == "load" && (!self.draft || !self.history.revisions.is_empty()) {
+        let loading = matches!(op, "load" | "loadJournal");
+        if loading && (!self.draft || !self.history.revisions.is_empty()) {
             return Err("Library already open".into());
         }
-        let mut h = if private {
+        let mut h = if op == "loadJournal" {
+            History::load_journal(arg)?
+        } else if private {
             History::load(arg)?
         } else {
             self.history.clone()
@@ -282,7 +286,9 @@ impl Session {
         let mut focus = key.clone();
         let quantity_edit = matches!(op, "step" | "adjust" | "move" | "side" | "addPrinting");
         let mut edited = None;
+        let mut amended = false;
         match op {
+            "loadJournal" => {}
             "load" if private => {}
             "restore" => {
                 if !self.draft {
@@ -427,6 +433,7 @@ impl Session {
                     && (0..1_800_000).contains(&(history::now() - last.created_at))
                 {
                     let last = std::sync::Arc::make_mut(last);
+                    amended = true;
                     last.snapshot = next.clone();
                     last.created_at = history::now();
                 } else {
@@ -437,35 +444,26 @@ impl Session {
                 }
             }
         }
-        let validate = |library: &[(String, Deck)]| -> Result<Vec<u8>> {
-            // Release the backup buffer before allocating the journal.
-            transfer::encode(library, i64::MAX)?;
-            let encoded = serde_json::to_vec(&h).map_err(|_| "Unable to encode history")?;
-            if encoded.len() > 2 * transfer::MAX_BYTES {
-                return Err("Library history exceeds 64 MiB".into());
-            }
-            Ok(encoded)
-        };
-        let (previous, encoded) = if let Some(next) = edited {
-            // A quantity edit cannot change deck order or any other deck. Keep
-            // the combined backup limit and roll back before publishing on failure.
-            let old = std::mem::replace(&mut self.library[self.active].1, next);
-            let encoded = match validate(&self.library) {
-                Ok(bytes) => bytes,
-                Err(error) => {
-                    self.library[self.active].1 = old;
-                    return Err(error);
-                }
+        let mut sizes = self.sizes;
+        let start = self.history.revisions.len() - usize::from(amended);
+        let (previous, sizes, encoded) = if let Some(next) = edited {
+            sizes.backup = if sizes.backup == 0 {
+                // First edit of a previously unsaved draft.
+                transfer::encode(&[(key.clone(), next.clone())], i64::MAX)?.len()
+            } else {
+                sizes.edited_backup(d, &next)?
             };
+            let (sizes, encoded) = sizes.batch(&h, start, amended)?;
+            let old = std::mem::replace(&mut self.library[self.active].1, next);
             self.draft = false;
-            (Some(old), encoded)
+            (Some(old), sizes, encoded)
         } else {
             let mut library = h.live();
             let draft = library.is_empty();
             if draft {
                 library.push(crate::named("My deck"));
             }
-            let active = if op == "load" {
+            let active = if loading {
                 if n < 0 || n as usize >= library.len() {
                     return Err("Invalid saved library selection".into());
                 }
@@ -473,11 +471,12 @@ impl Session {
             } else {
                 library.iter().position(|(k, _)| *k == focus).unwrap_or(0)
             };
-            let encoded = validate(&library)?;
+            sizes.backup = transfer::encode(&library, i64::MAX)?.len();
+            let (sizes, encoded) = sizes.batch(&h, start, false)?;
             self.library = library;
             self.active = active;
             self.draft = draft;
-            (None, encoded)
+            (None, sizes, encoded)
         };
         self.open_quantity_edit = if quantity_edit {
             h.revisions.last().map(|r| r.revision_id.clone())
@@ -486,7 +485,8 @@ impl Session {
         };
         // The next atomic save consumes the exact bytes we just validated.
         // A profile load doesn't need a save and must not retain a second copy.
-        self.pending_history = (op != "load").then_some(encoded);
+        self.pending_history = (!loading).then_some(encoded);
+        self.sizes = sizes;
         self.history = h;
         self.practice = Default::default();
         Ok(previous)

@@ -59,6 +59,22 @@ fn validate(deck: &str, snapshot: &Deck) -> Result<()> {
 }
 
 impl History {
+    // Parents always precede their children, and IDs are unique across decks.
+    // Keep the same newest-first order (including tombstones) as heads().
+    pub fn heads_by_deck(&self) -> HashMap<&str, Vec<&Revision>> {
+        let mut parents = HashSet::new();
+        let mut groups = HashMap::<_, Vec<_>>::new();
+        for r in self.revisions.iter().rev() {
+            if !parents.contains(&r.revision_id) {
+                groups
+                    .entry(r.deck_id.as_str())
+                    .or_default()
+                    .push(r.as_ref());
+            }
+            parents.extend(r.parents.iter());
+        }
+        groups
+    }
     pub fn heads(&self, key: &str) -> Vec<&Revision> {
         let mut parents = HashSet::new();
         self.revisions
@@ -117,17 +133,44 @@ impl History {
             .collect()
     }
     pub fn state(&self, library: &Library) -> Value {
+        let groups = self.heads_by_deck();
         let decks: Vec<_> = library
             .iter()
             .filter_map(|(key, d)| {
-                let heads: Vec<_> = self.heads(key).iter().map(|r| &r.revision_id).collect();
-                (!heads.is_empty()).then(|| json!({"deckId":key,"heads":heads,"snapshot":d}))
+                let heads: Vec<_> = groups
+                    .get(key.as_str())?
+                    .iter()
+                    .map(|r| &r.revision_id)
+                    .collect();
+                Some(json!({"deckId":key,"heads":heads,"snapshot":d}))
             })
             .collect();
         json!({"deviceId":self.device_id,"decks":decks,"dataFormatVersion":3,"revisions":self.revisions,"keptFolders":self.kept_folders})
     }
     pub fn load(text: &str) -> Result<Self> {
-        let mut h: History = serde_json::from_str(text).map_err(|_| "Invalid library history")?;
+        let h: History = serde_json::from_str(text).map_err(|_| "Invalid library history")?;
+        h.validated()
+    }
+    pub fn load_journal(text: &str) -> Result<Self> {
+        let mut rows = text.split('\n');
+        let mut h: History = serde_json::from_str(rows.next().unwrap_or_default())
+            .map_err(|_| "Invalid journal header")?;
+        if !h.revisions.is_empty() {
+            return Err("Unexpected revisions in journal header".into());
+        }
+        for row in rows {
+            h.revisions
+                .push(serde_json::from_str(row).map_err(|_| "Invalid journal row")?);
+        }
+        let count = h.revisions.len();
+        let h = h.validated()?;
+        if h.revisions.len() != count {
+            return Err("Duplicate journal row".into());
+        }
+        Ok(h)
+    }
+    fn validated(self) -> Result<Self> {
+        let mut h = self;
         if h.device_id.trim().is_empty() {
             return Err("Invalid device ID".into());
         }
@@ -214,15 +257,23 @@ impl History {
         if mirror && req["expectedRevisions"].as_u64() != Some(self.revisions.len() as u64) {
             return Err("Library changed. Review again.".into());
         }
-        let rows = req["revisions"].as_array().ok_or("Missing revisions")?;
+        // Incremental merge keeps complete response pages intact through Java
+        // so numeric snapshot extensions survive the trip unchanged.
+        let pages = match (&req["pages"], mirror) {
+            (Value::Array(pages), false) => pages.as_slice(),
+            _ => std::slice::from_ref(&req),
+        };
         let mut batch = Vec::new();
-        for v in rows {
-            let r: Revision = serde_json::from_value(v.clone()).map_err(|_| "Invalid revision")?;
-            // Reject unsupported nested metadata instead of silently dropping it.
-            if json!(r) != *v {
-                return Err("Incomplete or unsupported revision".into());
+        for page in pages {
+            for v in page["revisions"].as_array().ok_or("Missing revisions")? {
+                let r: Revision =
+                    serde_json::from_value(v.clone()).map_err(|_| "Invalid revision")?;
+                // Reject unsupported nested metadata instead of silently dropping it.
+                if json!(r) != *v {
+                    return Err("Incomplete or unsupported revision".into());
+                }
+                batch.push(Arc::new(r));
             }
-            batch.push(Arc::new(r));
         }
         // A mirror receives the complete source journal. Check its heads separately
         // from ours so missing rows cannot masquerade as intentional deletions.
@@ -301,26 +352,11 @@ impl History {
         self.undo = None;
         Ok(())
     }
-    pub fn versions(&self, key: &str, current: &Deck) -> Value {
-        let heads = self.heads(key);
-        let rows: Vec<_> = self
-            .revisions
-            .iter()
-            .rev()
-            .filter(|r| r.deck_id == key)
-            .map(|r| {
-                json!({
-                    "id":r.revision_id,"head":heads.iter().any(|h|h.revision_id==r.revision_id),
-                    "time":r.created_at, "deck":r.snapshot, "changes":crate::rules::changes(&r.snapshot,current)
-                })
-            })
-            .collect();
-        json!({"conflict":heads.len()>1,"versions":rows,"heads":heads.iter().map(|r|&r.revision_id).collect::<Vec<_>>()})
-    }
     pub fn restore(&mut self, key: &str, arg: &str, resolve: bool) -> Result<()> {
         let req: Value = serde_json::from_str(arg).map_err(|_| "Select a version")?;
         let heads = self.heads(key);
-        if resolve != (heads.len() > 1)
+        if req.get("deckId").is_some_and(|id| id != key)
+            || resolve != (heads.len() > 1)
             || req["heads"] != json!(heads.iter().map(|r| &r.revision_id).collect::<Vec<_>>())
         {
             return Err("Versions changed. Review again.".into());

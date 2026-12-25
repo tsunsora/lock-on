@@ -171,8 +171,11 @@ impl Updates {
         app.set_update_action("".into());
         app.set_update_status(status.into());
         app.set_update_progress(-1);
+        let notify = crate::worker_finished(app);
         std::thread::spawn(move || {
-            let _ = tx.send(job(&tx));
+            if tx.send(job(&tx)).is_ok() {
+                notify();
+            }
         });
     }
     fn check(&mut self, app: &App) {

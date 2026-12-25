@@ -8,7 +8,7 @@ use crate::{
 use base64::{Engine, engine::general_purpose::STANDARD};
 use regex::Regex;
 use serde_json::Value;
-use std::{cell::LazyCell, collections::HashMap, sync::LazyLock};
+use std::sync::LazyLock;
 pub fn sorted<'a>(d: &'a Deck, c: &'a Catalog, order: i32) -> Vec<&'a Entry> {
     let mut entries: Vec<_> = d.entries.iter().collect();
     entries.sort_by_key(|e| {
@@ -306,27 +306,12 @@ fn parse(input: &str, c: &Catalog, name: &str, allow_backup: bool) -> Result<(Ve
     });
     static AFTER: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^(.*\S)\s+([xX×]?)(\d+)$").unwrap());
-    let names = LazyCell::new(|| {
-        let mut names: HashMap<String, Vec<_>> = HashMap::new();
-        for card in c.cards.iter().filter(|v| v.playable()) {
-            names
-                .entry(crate::model::fold(&card.name))
-                .or_default()
-                .push(card);
-        }
-        names
-    });
     let resolve = |id: &str| -> Option<(String, Option<String>)> {
         if c.card(id).is_some() {
             return Some((id.into(), None));
         }
-        if let Some((card, p)) = c.cards.iter().find_map(|v| {
-            v.variants
-                .iter()
-                .find(|p| p.0.eq_ignore_ascii_case(id))
-                .map(|p| (v, p))
-        }) {
-            return Some((card.card_number.clone(), Some(p.0.clone())));
+        if let Some((card, printing)) = c.printing(id) {
+            return Some((card.card_number.clone(), Some(printing.to_owned())));
         }
         let (base, _) = id.split_once('_')?;
         c.card(base).map(|_| (base.to_string(), None))
@@ -353,11 +338,11 @@ fn parse(input: &str, c: &Catalog, name: &str, allow_backup: bool) -> Result<(Ve
             .trim()
             .to_lowercase();
         // "Side 7" is a card, while a lone "Resource" is a heading.
-        let named = line.contains(' ') && names.contains_key(&crate::model::fold(line));
+        let named = line.contains(' ') && c.cards_named(line).next().is_some();
         let card = named
-            || AFTER.captures(line).is_some_and(|m| {
-                !m[2].is_empty() && names.contains_key(&crate::model::fold(&m[1]))
-            });
+            || AFTER
+                .captures(line)
+                .is_some_and(|m| !m[2].is_empty() && c.cards_named(&m[1]).next().is_some());
         if lower.starts_with("tags:") {
             d.tags = line
                 .split_once(':')
@@ -433,12 +418,10 @@ fn parse(input: &str, c: &Catalog, name: &str, allow_backup: bool) -> Result<(Ve
                 ids = known;
             }
         } else {
-            match names
-                .get(&crate::model::fold(label.trim()))
-                .map(Vec::as_slice)
-            {
-                Some([card]) => ids = vec![card.card_number.clone()],
-                Some([card, other, ..]) => {
+            let mut matches = c.cards_named(label.trim());
+            match (matches.next(), matches.next()) {
+                (Some(card), None) => ids = vec![card.card_number.clone()],
+                (Some(card), Some(other)) => {
                     return Err(format!(
                         "{} matches {} and {}. Use a card number.",
                         card.name, card.card_number, other.card_number

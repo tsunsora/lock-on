@@ -124,12 +124,12 @@ final class DeckTools {
         if(g.has("id"))b.setNeutralButton("Remove",(d,i)->confirm(a,"Remove game?",g.optString("result")+"  "+g.optString("opponent"),"Remove",()->a.send("removeMatch",g.optString("id"),0)));
         b.show();
     }
-    static void reviewVersion(MainActivity a,JSONObject response,JSONObject row){
-        boolean conflict=response.optBoolean("conflict");
+    static void reviewVersion(MainActivity a,JSONObject row,String request){
+        boolean conflict=row.optBoolean("conflict");
         JSONObject deck=row.optJSONObject("deck");
         StringBuilder details=new StringBuilder(deck.optBoolean("deleted")?"Deleted · ":"")
             .append(deck.optString("name")).append("\n").append(date(row.optLong("time")))
-            .append("  ·  ").append(deck.optJSONArray("matches").length()).append(" games\n")
+            .append("  ·  ").append(deck.optInt("games")).append(" games\n")
             .append(value(deck,"folder")).append("  ").append(join(deck.optJSONArray("tags"),", "))
             .append("\n").append(deck.optString("notes")).append("\n\n");
         details.append("Current → selected\n").append(join(row.optJSONArray("changes"),"\n")).append("\n\n");
@@ -141,7 +141,7 @@ final class DeckTools {
         if(conflict)details.append("\nGame logs from all versions will be combined.");
         else details.append("\nYour current name, folder, notes, tags and match history will be kept.");
         confirm(a,conflict?"Keep this version?":"Restore these cards?",details.toString(),deck.optBoolean("deleted")?"Keep deletion":conflict?"Keep":"Restore",
-            ()->a.send(conflict?"resolve":"restoreVersion",obj("id",row.optString("id"),"heads",response.optJSONArray("heads")).toString(),0));
+            ()->a.send(conflict?"resolve":"restoreVersion",request,0));
     }
     private static void detailArt(MainActivity a,ImageView art,JSONObject card,String color){
         String key=card.optString("art");

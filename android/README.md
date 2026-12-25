@@ -24,7 +24,7 @@
 
 Read the [backup and transfer guide](../docs/RUST_MIGRATION.md). From **Settings → Data → Backups & migration**, use a regular JSON backup for active decks or a private archive for history. Import once. Repeated imports add copies. **Save private archive** includes subsequent edits. **Save an original archive** retrieves the unchanged imported file. Private archives contain deleted data and are unencrypted. Keep an independent copy outside the app.
 
-The [Rust core](core/src/lib.rs) shares Windows models, rules, list and backup formats, catalog parsing and practice logic. The [Android activity](src/MainActivity.java) uses a serial JNI queue and private atomic storage. Upgrading reads the earlier single deck or v1 library and leaves the old data in place. Import files and combined active deck backups are limited to 32 MiB. The local history file has a 64 MiB limit. Unknown cards or incompatible decks may open read-only.
+The [Rust core](core/src/lib.rs) shares Windows models, rules, list and backup formats, catalog parsing and practice logic. The [Android activity](src/MainActivity.java) uses a serial JNI queue and a [private SQLite journal](src/LibraryJournal.java). Upgrading reads an earlier single deck, v1 or v2 library and leaves the old data in place. The first successful commit completes migration. Older versions cannot read later changes, so export a backup before downgrading. Import files and combined active deck backups are limited to 32 MiB. The encoded history limit is 64 MiB. Unknown cards or incompatible decks may open read-only.
 
 ## Build on Windows
 

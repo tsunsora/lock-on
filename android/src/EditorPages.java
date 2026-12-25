@@ -595,10 +595,11 @@ final class EditorPages {
     private View history(ScrollView scroll){
         LinearLayout shell=column(a);
         shell.addView(scroll,new LinearLayout.LayoutParams(F,0,1));
-        a.query("versions","",0,data->{
-            if(!shell.isAttachedToWindow())return;
+        String deck=a.editorState.key;
+        a.query("versions",deck,0,data->{
+            if(!shell.isAttachedToWindow()||!deck.equals(a.editorState.key)||!deck.equals(data.optString("deckId")))return;
             boolean conflict=data.optBoolean("conflict");
-            versions(data,conflict);
+            versions(scroll,data,conflict);
             if(!conflict){
                 TextView keep=a.primary("Keep as a version",v->{
                     if(a.ready)a.apply("keepVersion","",0,()->a.notice("Version kept"));
@@ -607,29 +608,27 @@ final class EditorPages {
                 lp.setMargins(a.dp(16),a.dp(12),a.dp(16),a.dp(24));
                 shell.addView(keep,lp);
             }
-        },error->add(body,empty(a,"Versions unavailable",error),0));
+        },error->{
+            if(shell.isAttachedToWindow()&&deck.equals(a.editorState.key))add(body,empty(a,"Versions unavailable",error),0);
+        });
         return shell;
     }
     private LinearLayout expanded;
-    private void versions(JSONObject data,boolean conflict){
-        JSONArray all=data.optJSONArray("versions");
+    private void versions(ScrollView scroll,JSONObject data,boolean conflict){
+        int total=data.optInt("total");
+        JSONArray rows=data.optJSONArray("versions");
         LinearLayout current=tile(a);
         add(current,a.heading(conflict?"Review conflicting versions":"Current deck",17),0);
         add(current,a.text(count(a.snapshot,"MAIN")+" main  ·  "+count(a.snapshot,"CONSIDERING")+" side",14,SUB,false),4);
         add(body,current,0);
-        ArrayList<JSONObject> rows=new ArrayList<>();
-        for(int i=0;i<all.length();i++){
-            JSONObject item=all.optJSONObject(i);
-            if(item.optBoolean("head")==conflict && (conflict||!item.optJSONObject("deck").optBoolean("deleted")))rows.add(item);
-        }
-        if(rows.isEmpty()){
+        if(total==0){
             add(current,a.text("Keep a version to compare future edits.",14,SUB,false),10);
             return;
         }
         if(conflict)add(current,a.text("Choose a version to review. Match logs from all versions will be combined.",14,SUB,false),8);
         else {
-            JSONArray diff=rows.get(0).optJSONArray("changes");
-            add(current,a.text("Current deck → version "+rows.size(),14,SUB,true),12);
+            JSONArray diff=rows.optJSONObject(0).optJSONArray("changes");
+            add(current,a.text("Current deck → version "+total,14,SUB,true),12);
             LinearLayout changes=column(a);
             add(current,changes,8);
             int limit=Math.min(3,diff.length());
@@ -647,16 +646,61 @@ final class EditorPages {
                 add(current,more,10);
             }
         }
-        add(body,title(a,(conflict?"Choose a version":"Earlier versions")+"  ·  "+rows.size()),14);
-        appendRows(rows.size(),i->{
-            JSONObject item=rows.get(i),deck=item.optJSONObject("deck");
+        add(body,title(a,(conflict?"Choose a version":"Earlier versions")+"  ·  "+total),14);
+        new VersionList(data,scroll).append(rows);
+    }
+
+    // Every page, comparison and confirmation belongs to the original set of heads.
+    private final class VersionList {
+        final String deck;
+        final JSONArray heads;
+        final boolean conflict;
+        final int total;
+        final ScrollView scroll;
+        int shown;
+        boolean loading;
+
+        VersionList(JSONObject data,ScrollView scroll){
+            deck=data.optString("deckId");heads=data.optJSONArray("heads");
+            conflict=data.optBoolean("conflict");total=data.optInt("total");
+            this.scroll=scroll;
+            scroll.setOnScrollChangeListener((view,x,y,oldX,oldY)->{
+                if(!loading&&y>oldY&&y+view.getHeight()+a.dp(480)>=body.getHeight())more();
+            });
+        }
+        boolean active(){
+            return body.isAttachedToWindow()&&deck.equals(a.editorState.key);
+        }
+        boolean matches(JSONObject reply){
+            JSONArray returned=reply.optJSONArray("heads");
+            if(!active()||!deck.equals(reply.optString("deckId"))||returned==null||heads.length()!=returned.length())return false;
+            for(int i=0;i<heads.length();i++)if(!heads.optString(i).equals(returned.optString(i)))return false;
+            return true;
+        }
+        void append(JSONArray rows){
+            for(int i=0;i<rows.length();i++)add(body,cell(rows.optJSONObject(i),shown++),8);
+            if(shown==total)scroll.setOnScrollChangeListener(null);
+        }
+        void more(){
+            loading=true;
+            a.query("versionPage",DeckTools.obj("deckId",deck,"heads",heads).toString(),shown,page->{
+                if(!matches(page)||shown!=page.optInt("offset"))return;
+                append(page.optJSONArray("versions"));
+                loading=false;
+            },error->{
+                if(!active())return;
+                a.notice(error);
+                add(body,a.button("Retry loading versions",v->{body.removeView(v);more();}),8);
+            });
+        }
+        View cell(JSONObject item,int index){
             LinearLayout cell=tile(a);
-            String title=conflict?(deck.optBoolean("deleted")?"Deleted · ":"")+deck.optString("name"):"Version "+(rows.size()-i);
+            String title=conflict?(item.optBoolean("deleted")?"Deleted · ":"")+item.optString("name"):"Version "+(total-index);
             TextView heading=a.text(title,15,INK,true);
             heading.setCompoundDrawablesRelative(null,null,a.inlineIcon("chev",SUB),null);
             heading.setCompoundDrawablePadding(a.dp(8));
             add(cell,heading,0);
-            add(cell,a.text(DeckTools.date(item.optLong("time"))+"   ·   "+count(deck,"MAIN")+" main   ·   "+count(deck,"CONSIDERING")+" side",13,SUB,false),6);
+            add(cell,a.text(DeckTools.date(item.optLong("time"))+"   ·   "+item.optInt("main")+" main   ·   "+item.optInt("side")+" side",13,SUB,false),6);
             a.interactive(cell,14);
             cell.setOnClickListener(v->{
                 boolean opening=expanded!=cell;
@@ -672,18 +716,45 @@ final class EditorPages {
                 heading.setCompoundDrawablesRelative(null,null,a.inlineIcon("chevd",MINT),null);
                 cell.setBackground(a.pill(RAISED,14));
                 LinearLayout details=column(a);
-                add(details,a.text("Current → selected",13,SUB,true),0);
-                JSONArray changes=item.optJSONArray("changes");
-                for(int k=0;k<changes.length();k++)add(details,a.text(changes.optString(k),14,INK,false),5);
-                add(details,a.primary(conflict?"Review this version":"Restore these cards",button->DeckTools.reviewVersion(a,data,item)),12);
                 add(cell,details,12);
+                String id=item.optString("id");
+                String request=DeckTools.obj("deckId",deck,"heads",heads,"id",id).toString();
+                if(item.has("changes")){
+                    comparison(details,id,request,item.optJSONArray("changes"));
+                    return;
+                }
+                TextView loadingText=a.text("Loading changes…",13,SUB,false);
+                add(details,loadingText,0);
+                a.query("versionChanges",request,0,reply->{
+                    // A collapse and reopen creates a different details view.
+                    if(details.getParent()!=cell||!matches(reply)||!id.equals(reply.optString("id")))return;
+                    unfold(cell);
+                    details.removeView(loadingText);
+                    comparison(details,id,request,reply.optJSONArray("changes"));
+                },error->{
+                    if(active()&&details.getParent()==cell)loadingText.setText(error);
+                });
             });
             return cell;
-        });
+        }
+        void comparison(LinearLayout details,String id,String request,JSONArray changes){
+            add(details,a.text("Current → selected",13,SUB,true),0);
+            for(int k=0;k<changes.length();k++)add(details,a.text(changes.optString(k),14,INK,false),5);
+            add(details,a.primary(conflict?"Review this version":"Restore these cards",button->{
+                button.setEnabled(false);
+                a.query("versionReview",request,0,reply->{
+                    button.setEnabled(true);
+                    if(button.isShown()&&details.getParent()==expanded&&matches(reply)&&id.equals(reply.optString("id")))
+                        DeckTools.reviewVersion(a,reply,request);
+                },error->{
+                    button.setEnabled(true);
+                    if(button.isShown()&&active())a.notice(error);
+                });
+            }),12);
+        }
     }
 
-    // Histories can be long after syncing. Build rows in batches on approach
-    // instead of inflating every version or game as soon as a page opens.
+    // Build game rows in batches on approach.
     private void appendRows(int count,java.util.function.IntFunction<View> row){
         ScrollView scroll=(ScrollView)body.getParent();
         class Batch implements Runnable {

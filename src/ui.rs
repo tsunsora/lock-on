@@ -1903,6 +1903,7 @@ export component App inherits Window {
     changed card-viewport => { if (root.catalog-shown) { root.move-grid(-1); } }
     callback move-grid(int);
     callback drain-art();
+    callback poll-background(bool);
     in property <bool> warming;
     Timer { interval: root.grid-loading ? 8ms : 12ms; running: root.loading || root.warming; triggered => {root.drain-art();} }
     callback open-deck(string);

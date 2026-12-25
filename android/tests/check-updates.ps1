@@ -3,7 +3,7 @@ param([string]$JsonJar)
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$true
 $work=New-Item -ItemType Directory -Force -Path "$PSScriptRoot/../out/update-tests"
-# Android supplies org.json at runtime. Only this desktop test uses the JVM build.
+# Android supplies org.json at runtime. The JVM tests share this pinned build.
 if (!$JsonJar) {
     $JsonJar=Join-Path $work 'json-20250107.jar'
     if (!(Test-Path -LiteralPath $JsonJar)) {
@@ -15,5 +15,12 @@ if (!$JsonJar) {
 }
 $java=if ($env:JAVA_HOME) {Join-Path $env:JAVA_HOME 'bin/java'} else {'java'}
 $javac=if ($env:JAVA_HOME) {Join-Path $env:JAVA_HOME 'bin/javac'} else {'javac'}
-& $javac --release 8 -encoding UTF-8 -cp $JsonJar -d $work.FullName "$PSScriptRoot/../src/UpdateRelease.java" "$PSScriptRoot/UpdateReleaseTest.java"
-& $java -cp ($work.FullName+[IO.Path]::PathSeparator+$JsonJar) app.lockon.rustlab.UpdateReleaseTest
+$tests='UpdateRelease','SyncMerge'
+$sources=foreach ($test in $tests) {
+    "$PSScriptRoot/../src/$test.java"
+    "$PSScriptRoot/${test}Test.java"
+}
+& $javac --release 8 -encoding UTF-8 -cp $JsonJar -d $work.FullName @sources
+foreach ($test in $tests) {
+    & $java -cp ($work.FullName+[IO.Path]::PathSeparator+$JsonJar) "app.lockon.rustlab.${test}Test"
+}

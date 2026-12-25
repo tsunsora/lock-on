@@ -1518,6 +1518,15 @@ impl State {
         Ok(())
     }
 }
+// The channel owns the result. A failed wake or a nested event loop can
+// leave it there safely until the next housekeeping tick.
+fn worker_finished(a: &App) -> impl FnOnce() + Send + 'static {
+    let weak = a.as_weak();
+    move || {
+        let _ = weak.upgrade_in_event_loop(|a| a.invoke_poll_background(false));
+    }
+}
+
 fn wire(a: &App, state: State) -> Rc<RefCell<State>> {
     a.on_active(active);
     a.on_deck_positions(|groups, columns, step| {
@@ -1542,6 +1551,29 @@ fn wire(a: &App, state: State) -> Rc<RefCell<State>> {
         .max(0)
     });
     let state = Rc::new(RefCell::new(state));
+    let (shared, weak) = (state.clone(), a.as_weak());
+    a.on_poll_background(move |maintenance| {
+        let Some(a) = weak.upgrade() else { return };
+        let Ok(mut s) = shared.try_borrow_mut() else {
+            return;
+        };
+        if s.reset_requested {
+            return;
+        }
+        let result = if maintenance {
+            window::poll(&mut s, &a)
+        } else {
+            Ok(())
+        };
+        // A persistent background failure should only notify once per outage.
+        let error = result.and_then(|_| s.poll(&a)).err();
+        if s.panels.last_poll_error != error {
+            if let Some(e) = &error {
+                a.invoke_show_toast(e.as_str().into(), ToastKind::Error);
+            }
+            s.panels.last_poll_error = error;
+        }
+    });
     macro_rules! wire{
         ($handler:ident,|$s:ident,$app:ident $(,$arg:ident)*| $body:block)=>{{
             let weak=a.as_weak();let shared=state.clone();
@@ -2006,7 +2038,11 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
     assert_eq!(s.deck().matches.len(), 1);
     s.act(a, "versions", 0)?;
     assert!(!s.versions.is_empty());
+    let rows = a.get_history_rows();
+    assert_eq!(rows.row_count(), s.versions.len());
+    assert!(s.show_history(a, Some(s.versions.len())).is_err());
     s.act(a, "section-action", 0)?;
+    assert!(a.get_history_rows() == rows);
     assert!(a.get_version_deltas().row_count() > 0 && a.get_version_index() == 0);
     s.act(a, "restore", 0)?;
     assert_eq!(s.deck().count("MAIN"), d.count("MAIN"));
@@ -2295,7 +2331,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
         _ => state.render(&a, 0),
     }
     if !testing {
-        state.weekly_check()?;
+        state.weekly_check(&a)?;
         state.welcome(&a)?;
     }
     if launch_review {
@@ -2508,7 +2544,8 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                     }
                 }
                 if step == 65 {
-                    state.borrow_mut().poll(&a).unwrap();
+                    // Review mode has no housekeeping tick. Require the poster
+                    // worker to wake the UI and deliver its result on its own.
                     if a.get_export_busy() || preview_ticks == 0 {
                         preview_ticks += 1;
                         assert!(preview_ticks < 80, "Image rendering timed out");
@@ -3032,24 +3069,12 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
             },
         );
     } else {
-        let mut last_poll_error = None;
         tick.start(
             slint::TimerMode::Repeated,
             Duration::from_millis(950),
             move || {
                 if let Some(a) = weak.upgrade() {
-                    let mut s = state.borrow_mut();
-                    if s.reset_requested {
-                        return;
-                    }
-                    // A persistent background failure should only notify once per outage.
-                    let error = window::poll(&mut s, &a).and_then(|_| s.poll(&a)).err();
-                    if last_poll_error != error {
-                        if let Some(e) = &error {
-                            a.invoke_show_toast(e.as_str().into(), ToastKind::Error);
-                        }
-                        last_poll_error = error;
-                    }
+                    a.invoke_poll_background(true);
                 }
             },
         );

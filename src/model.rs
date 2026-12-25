@@ -46,10 +46,20 @@ pub fn editor_key<'a>(
 #[derive(Deserialize)]
 pub struct Catalog {
     pub cards: Vec<Card>,
+    #[serde(default, rename = "catalogId")]
+    pub catalog_id: serde_json::Value,
+    #[serde(default)]
+    pub name: serde_json::Value,
+    #[serde(default)]
+    pub version: serde_json::Value,
     #[serde(skip)]
     pub(super) by_id: HashMap<String, usize>,
     #[serde(skip)]
     search_index: OnceLock<SearchIndex>,
+    #[serde(skip)]
+    list_names: OnceLock<HashMap<String, Vec<usize>>>,
+    #[serde(skip)]
+    list_printings: OnceLock<HashMap<String, (usize, usize)>>,
     #[serde(skip)]
     filter_options: [OnceLock<FilterOptions>; 2],
     #[serde(skip)]
@@ -176,6 +186,8 @@ impl Catalog {
     }
     pub fn prepare(&mut self) {
         self.search_index.take();
+        self.list_names.take();
+        self.list_printings.take();
         self.filter_options = Default::default();
         self.by_id = self
             .cards
@@ -216,6 +228,37 @@ impl Catalog {
             return self.cards.iter().find(|c| c.card_number == id);
         }
         self.by_id.get(id).map(|&i| &self.cards[i])
+    }
+    pub(crate) fn cards_named(&self, name: &str) -> impl Iterator<Item = &Card> {
+        let names = self.list_names.get_or_init(|| {
+            let mut names = HashMap::<String, Vec<usize>>::new();
+            for (i, card) in self.cards.iter().enumerate() {
+                if card.playable() {
+                    names.entry(fold(&card.name)).or_default().push(i);
+                }
+            }
+            names
+        });
+        names
+            .get(&fold(name))
+            .into_iter()
+            .flatten()
+            .map(|&i| &self.cards[i])
+    }
+    pub(crate) fn printing(&self, id: &str) -> Option<(&Card, &str)> {
+        let printings = self.list_printings.get_or_init(|| {
+            let mut printings = HashMap::new();
+            for (i, card) in self.cards.iter().enumerate() {
+                for (j, (id, _)) in card.variants.iter().enumerate() {
+                    // Older custom catalogs can repeat a printing. Keep the first match.
+                    printings.entry(id.to_ascii_uppercase()).or_insert((i, j));
+                }
+            }
+            printings
+        });
+        let &(i, j) = printings.get(&id.to_ascii_uppercase())?;
+        let card = &self.cards[i];
+        Some((card, &card.variants[j].0))
     }
     pub fn search(&self, text: &str, color: &str, kind: &str) -> Vec<&Card> {
         let needle = fold(text.trim());
@@ -571,6 +614,33 @@ mod tests {
         cat.prepare();
         assert_eq!(cat.filter_options(true).stats[1], ["5"]);
         assert_eq!(cat.filter_options(false).stats[1], ["3", "4", "5"]);
+    }
+    #[test]
+    fn list_indexes_keep_playable_ambiguity_and_first_printing_until_reprepared() {
+        let mut cat = data();
+        cat.cards.truncate(3);
+        for (i, card) in cat.cards.iter_mut().enumerate() {
+            card.kind = if i == 1 { "UNIT_TOKEN" } else { "UNIT" }.into();
+            card.name = "Sidé 7".into();
+            card.variants = vec![("Foil".into(), String::new())];
+        }
+        cat.printings.clear();
+        cat.prepare();
+        assert!(cat.list_names.get().is_none() && cat.list_printings.get().is_none());
+        let matches: Vec<_> = cat.cards_named("SIDE 7").collect();
+        assert_eq!(matches.len(), 2);
+        assert!(std::ptr::eq(matches[0], &cat.cards[0]));
+        assert!(std::ptr::eq(matches[1], &cat.cards[2]));
+        assert!(cat.list_printings.get().is_none());
+        let (first, printing) = cat.printing("FOIL").unwrap();
+        assert!(std::ptr::eq(first, &cat.cards[0]));
+        assert_eq!(printing, "Foil");
+        cat.cards[0].name = "Renamed".into();
+        cat.cards[0].variants.clear();
+        cat.prepare();
+        assert_eq!(cat.cards_named("side 7").count(), 1);
+        assert_eq!(cat.cards_named("renamed").count(), 1);
+        assert!(std::ptr::eq(cat.printing("foil").unwrap().0, &cat.cards[1]));
     }
     #[test]
     fn repeated_prepare_retains_printing_ids_and_artwork() {

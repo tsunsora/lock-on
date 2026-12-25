@@ -24,7 +24,8 @@ import org.json.*;
 public final class MainActivity extends Activity {
     static { System.loadLibrary("lockon_mobile"); }
     private static native String request(String op, String arg, int n);
-    private static native byte[] savedHistory();
+    private static native byte[] savedHistory(int stored);
+    private static LibraryJournal journal;
     // Serialize requests across configuration changes so saves finish before a new init.
     static final ExecutorService calls = Executors.newSingleThreadExecutor();
     final ThreadPoolExecutor images = new ThreadPoolExecutor(3,3,0,TimeUnit.SECONDS,new LinkedBlockingQueue<>());
@@ -690,27 +691,37 @@ public final class MainActivity extends Activity {
             }catch(Exception e){runOnUiThread(()->notice("Save failed: "+e.getMessage()));}
         });
     }
-    // Leave v1 intact. Commit the selected immutable catalog, settings and history together.
-    AtomicFile libraryFile(){return new AtomicFile(new File(getFilesDir(),"library-v2"));}
+    // The old AtomicFiles stay intact after migration.
     boolean exists(AtomicFile f){return f.getBaseFile().exists()||new File(f.getBaseFile()+".bak").exists();}
     JSONObject initialize()throws Exception{
         storageReady=false;
-        AtomicFile file=libraryFile();
-        boolean current=exists(file);
-        if(!current)file=new AtomicFile(new File(getFilesDir(),"library-v1"));
+        if(journal==null)journal=new LibraryJournal(new File(getFilesDir(),"library-v3.sqlite"));
+        LibraryJournal.Profile profile=journal.load();
         int index=0;
         String saved=null;
         preferences=new JSONObject();catalogPath="";
-        if(exists(file)){
-            try(DataInputStream input=new DataInputStream(file.openRead())){
-                index=input.readInt();
-                if(current){
-                    preferences=new JSONObject(input.readUTF());catalogPath=input.readUTF();
-                    if(!catalogPath.isEmpty()&&!catalogPath.matches("catalog-[0-9a-f-]+[.]json"))throw new IOException("Invalid catalog reference");
+        boolean resume;
+        if(profile!=null){
+            index=profile.selected;
+            preferences=new JSONObject(profile.settings);
+            catalogPath=profile.catalog;
+            saved=profile.history;
+            resume=getPreferences(0).getLong("resumeGeneration",0)==journal.generation();
+        }else{
+            AtomicFile file=new AtomicFile(new File(getFilesDir(),"library-v2"));
+            resume=exists(file);
+            if(!resume)file=new AtomicFile(new File(getFilesDir(),"library-v1"));
+            if(exists(file)){
+                try(DataInputStream input=new DataInputStream(file.openRead())){
+                    index=input.readInt();
+                    if(resume){
+                        preferences=new JSONObject(input.readUTF());catalogPath=input.readUTF();
+                    }
+                    saved=read(input,64*1024*1024);
                 }
-                saved=read(input,64*1024*1024);
             }
         }
+        if(!catalogPath.isEmpty()&&!catalogPath.matches("catalog-[0-9a-f-]+[.]json"))throw new IOException("Invalid catalog reference");
         String raw=read(catalogPath.isEmpty()?getAssets().open("catalog.json"):openFileInput(catalogPath));
         cardFile=new JSONObject(raw);
         String old=saved==null?getPreferences(0).getString("deck",""):"";
@@ -723,34 +734,23 @@ public final class MainActivity extends Activity {
             cardBack=Bitmap.createBitmap(stack,0,0,stack.getWidth(),424);
             cardBack.prepareToDraw();
         }
-        if(saved!=null)call("loadProfile",saved,index);
+        if(saved!=null)call(profile==null?"loadProfile":"loadJournal",saved,index);
         else if(!old.isEmpty())call("restoreProfile",old,0);
         // A v1 migration or missing selection uses the original library index.
-        String selected=current?getPreferences(0).getString("resumeDeck",""):"";
+        String selected=resume?getPreferences(0).getString("resumeDeck",""):"";
         String launch=phone.launchPage();
         initialDeck=!launch.equals("CARDS")&&!(launch.equals("EDITOR")&&phone.startsInAdd());
         initialView=editorState.initial(selected,initialDeck,launch.equals("CARDS"));
         JSONObject result=call("startView",initialView.view(),initialDeck?1:0);
-        if(!current)save(result.getInt("active"));
+        if(profile==null)save(result.getInt("active"));
         storageReady=true;
         return result;
     }
     void save(int selected)throws Exception{
-        byte[] bytes=savedHistory();
-        if(bytes==null)throw new IOException("Could not encode the library");
-        if(bytes.length>64*1024*1024)throw new IOException("Library exceeds 64 MiB");
-        AtomicFile file=libraryFile();
-        FileOutputStream stream=file.startWrite();
-        try{
-            DataOutputStream out=new DataOutputStream(stream);
-            out.writeInt(selected);
-            out.writeUTF(preferences.toString());out.writeUTF(catalogPath);
-            out.write(bytes);out.flush();stream.getFD().sync();
-            file.finishWrite(stream);
-        }catch(Exception e){file.failWrite(stream);throw e;}
-        // Full saves commit the selected index and history together, including
-        // after import, deletion or sync. An older selection must not override it.
-        if(getPreferences(0).contains("resumeDeck"))getPreferences(0).edit().remove("resumeDeck").apply();
+        journal.save(selected,preferences.toString(),catalogPath,savedHistory(journal.count()));
+        // The generation also invalidates a previous selection if the process
+        // stops after the commit but before the preference cleanup completes.
+        if(getPreferences(0).contains("resumeDeck"))getPreferences(0).edit().remove("resumeDeck").remove("resumeGeneration").apply();
     }
     void query(String op,String arg,int n,java.util.function.Consumer<JSONObject> callback){
         query(op,arg,n,callback,this::notice);
@@ -859,7 +859,7 @@ public final class MainActivity extends Activity {
                     runOnUiThread(()->notice("Backup saved"));return;
                 }
                 if(switching){
-                    getPreferences(0).edit().putString("resumeDeck",target.id).apply();
+                    getPreferences(0).edit().putString("resumeDeck",target.id).putLong("resumeGeneration",journal.generation()).apply();
                 }else if(step||change){
                     mutated=true;
                     if(op.equals("archive"))retain(value);

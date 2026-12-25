@@ -497,7 +497,7 @@ impl Host {
         match path {
             "hello" => {
                 return Ok(
-                    json!({"app":"lock-on","protocolVersion":1,"minProtocolVersion":1,"dataFormatVersion":3,"deviceId":self.uid,"deviceName":self.name,"appVersion":env!("CARGO_PKG_VERSION"),"receivesDecks":true,"mirrors":true,"atomicMirror":true,"catalog":fingerprint()?}),
+                    json!({"app":"lock-on","protocolVersion":1,"minProtocolVersion":1,"dataFormatVersion":3,"deviceId":self.uid,"deviceName":self.name,"appVersion":env!("CARGO_PKG_VERSION"),"receivesDecks":true,"mirrors":true,"atomicMirror":true,"mergeDiff":true,"catalog":fingerprint()?}),
                 );
             }
             "pair" => {
@@ -661,6 +661,8 @@ impl Host {
             auth.ok_or("Unauthorized")?
         };
         match path {
+            "sync/diff" => self.db.merge_diff(&v),
+            "sync/rows" => self.db.merge_rows(&v),
             "sync/push" => self.db.push(&v),
             "sync/pull" => self.db.pull(
                 after,
@@ -787,7 +789,14 @@ async fn route(
     };
     let post = matches!(
         path,
-        "pair" | "sync/push" | "share" | "mirror" | "shares/answer" | "mirror/requests/answer"
+        "pair"
+            | "sync/push"
+            | "sync/diff"
+            | "sync/rows"
+            | "share"
+            | "mirror"
+            | "shares/answer"
+            | "mirror/requests/answer"
     );
     if method != if post { Method::POST } else { Method::GET } {
         return StatusCode::METHOD_NOT_ALLOWED.into_response();
@@ -910,10 +919,15 @@ mod tests {
         let url = format!("https://127.0.0.1:{}/v1", host.port);
         let read =
             |r: ureq::Response| serde_json::from_reader::<_, Value>(r.into_reader()).unwrap();
-        assert_eq!(
-            read(agent.get(&format!("{url}/hello")).call().unwrap())["dataFormatVersion"],
-            3
-        );
+        let hello = read(agent.get(&format!("{url}/hello")).call().unwrap());
+        assert_eq!(hello["dataFormatVersion"], 3);
+        assert_eq!(hello["mergeDiff"], true);
+        for endpoint in ["sync/diff", "sync/rows"] {
+            assert!(matches!(
+                agent.post(&format!("{url}/{endpoint}")).send_string("{}"),
+                Err(ureq::Error::Status(401, _))
+            ));
+        }
         assert!(matches!(
             agent.get(&format!("{url}/sync/pull")).call(),
             Err(ureq::Error::Status(401, _))
@@ -982,6 +996,21 @@ mod tests {
                 .to_string()
         });
         let auth = format!("Bearer {token}");
+        let post = |path: &str, data: Value| {
+            read(
+                agent
+                    .post(&format!("{url}/{path}"))
+                    .set("Authorization", &auth)
+                    .send_string(&data.to_string())
+                    .unwrap(),
+            )
+        };
+        let plan = post("sync/diff", json!({"hashes":[]}));
+        assert_eq!(plan["send"], json!([]));
+        let subset = post("sync/rows", json!({"rows":plan["receive"]}));
+        let again = post("sync/diff", json!({"hashes":[plan["receive"][0][1]]}));
+        assert_eq!(again, json!({"send":[],"receive":[]}));
+        // Existing clients still replay complete history using the v1 cursor.
         let page = read(
             agent
                 .get(&format!("{url}/sync/pull"))
@@ -990,6 +1019,7 @@ mod tests {
                 .unwrap(),
         );
         assert_eq!(page["revisions"][0]["snapshot"]["name"], "Example");
+        assert_eq!(subset["revisions"], page["revisions"]);
         let reply = read(
             agent
                 .post(&format!("{url}/sync/push"))

@@ -9,6 +9,7 @@ import android.view.*;
 import android.widget.*;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import static app.lockon.rustlab.SyncMerge.obj;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
@@ -173,12 +174,6 @@ final class SyncTools {
         a.alert(title).setMessage(body)
                 .setPositiveButton(action,(d,i)->accept.run())
                 .setNegativeButton("Cancel",(d,i)->decline.run()).setOnCancelListener(d->decline.run()).show();
-    }
-    private static JSONObject obj(Object... kv) {
-        JSONObject o = new JSONObject();
-        try { for (int i=0;i<kv.length;i+=2) o.put((String)kv[i],kv[i+1]); }
-        catch (JSONException e) { throw new IllegalArgumentException(e); }
-        return o;
     }
     private static String uuid() { return UUID.randomUUID().toString(); }
     private static JSONObject call(SyncTransport client,String path,String token,JSONObject body) throws Exception {
@@ -611,7 +606,7 @@ final class SyncTools {
             }
         }).setNegativeButton("Close",null).show();
     }
-    private final class Connection {
+    private final class Connection extends SyncMerge {
         final SyncTransport client;
         final String token;
         final JSONObject identity;
@@ -622,53 +617,25 @@ final class SyncTools {
             token=keys.token(p);
         }
         JSONObject get(String path) throws Exception { return call(client,path,token,null); }
+        // Invitations and share answers may legitimately return HTTP 204.
         JSONObject post(String path,JSONObject body) throws Exception { return call(client,path,token,body); }
-
-        // Replay immutable history on a manual sync. ID-based deduplication on both
-        // sides makes an interrupted exchange safe without a separate cursor file.
-        int push(JSONArray rows) throws Exception {
-            int sent=0;
-            for (int offset=0;offset<rows.length();) {
-                JSONArray page=new JSONArray();
-                int bytes=0;
-                while (offset<rows.length() && page.length()<200) {
-                    JSONObject revision=rows.getJSONObject(offset);
-                    int n=revision.toString().getBytes(StandardCharsets.UTF_8).length;
-                    if (bytes+n>4*1024*1024 && page.length()>0) break;
-                    page.put(revision); bytes+=n; offset++;
-                }
-                String batch=uuid();
-                JSONObject ack=post("sync/push",obj("batchId",batch,"revisions",page));
-                if (!batch.equals(ack.getString("batchId")) || ack.getInt("received")+ack.getInt("alreadyKnown")!=page.length())
-                    throw new IOException("Desktop did not confirm the revision batch.");
-                sent+=ack.getInt("received");
-            }
-            return sent;
+        String postRaw(String path,String body) throws Exception {
+            String reply=client.request(path,token,body);
+            if(reply==null)throw new IOException("Desktop did not return a response.");
+            return reply;
         }
-        JSONArray pull(Map<String,JSONObject> known) throws Exception {
-            JSONArray rows=new JSONArray();
-            int bytes=0;
-            long cursor=0;
-            for (;;) {
-                JSONObject page=get("sync/pull?after="+cursor+"&limit=200");
-                long next=page.getLong("nextCursor");
-                JSONArray batch=page.getJSONArray("revisions");
-                boolean more=page.getBoolean("hasMore");
-                if (batch.length()>200 || next<cursor || (more && batch.length()==0) || (next==cursor && batch.length()>0))
-                    throw new IOException("Desktop returned an invalid cursor.");
-                for(int i=0;i<batch.length();i++) {
-                    JSONObject revision=batch.getJSONObject(i);
-                    // Skip only byte-identical replays. Same-ID differences still go
-                    // to Rust for structural comparison and collision detection.
-                    JSONObject prior=known.get(revision.getString("revisionId"));
-                    String text=revision.toString();
-                    if (prior!=null && text.equals(prior.toString())) continue;
-                    bytes+=text.getBytes(StandardCharsets.UTF_8).length;
-                    if (bytes>32*1024*1024) throw new IOException("Incoming history exceeds the phone library limit.");
-                    rows.put(revision);
-                }
-                if (!more) return rows;
-                cursor=next;
+
+        // Called on the network worker after /hello negotiates the protocol.
+        // Rust and profile access stay on the activity's serial queue.
+        JSONObject localQuery(String op,String arg) throws Exception {
+            try {
+                return MainActivity.calls.submit(()->{
+                    if (!a.storageReady) throw new IOException("Reopen the app to load your decks.");
+                    return a.call(op,arg,0);
+                }).get();
+            } catch (ExecutionException e) {
+                if (e.getCause() instanceof IOException) throw (IOException)e.getCause();
+                throw e;
             }
         }
     }
@@ -681,7 +648,7 @@ final class SyncTools {
         String message=merging ? "Share all deck revisions, including deletion records, with "+peer.optString("name")+". Concurrent edits are kept for review."
                 : "Replace the "+target+" library, folders, supported settings and card list with the other device’s data. This can remove decks from view. Back up both devices first.";
         confirm(merging ? "Merge both libraries?" : "Replace data on "+target+"?",message,action,
-                ()->a.query("syncState","",0,local->{
+                ()->a.query(merging?"syncId":"syncState","",0,local->{
                     if (!device.equals(local.optString("deviceId"))) { a.show("Profile changed","Reopen Sync.");return; }
                     JSONObject settings=merging || taking ? null : a.syncSettings();
                     JSONObject catalog=merging || taking ? null : a.syncCatalog();
@@ -701,20 +668,8 @@ final class SyncTools {
     }
     private JSONObject exchange(JSONObject peer,String mode,JSONObject local,JSONObject settings,JSONObject catalog,JSONObject offer) throws Exception {
         Connection c=new Connection(peer);
+        if ("MERGE".equals(mode)) return c.merge(c.identity,local);
         JSONArray outbound=local.getJSONArray("revisions");
-        if ("MERGE".equals(mode)) {
-            int sent=c.push(outbound);
-            Map<String,JSONObject> known=new HashMap<>();
-            for(int i=0;i<outbound.length();i++) {
-                JSONObject row=outbound.getJSONObject(i);
-                known.put(row.getString("revisionId"),row);
-            }
-            JSONArray incoming=c.pull(known);
-            int received=0;
-            for(int i=0;i<incoming.length();i++) if(!known.containsKey(incoming.getJSONObject(i).getString("revisionId"))) received++;
-            String payload=incoming.length()==0 ? "" : obj("revisions",incoming).toString();
-            return obj("payload",payload,"summary",sent+" new revisions sent, "+received+" received. Check the library for conflicts.");
-        }
         if (!c.identity.optBoolean("mirrors")) throw new IOException("This desktop cannot match devices.");
         JSONObject remote=c.get("mirror/state");
         if (!peer.getString("id").equals(remote.getString("deviceId")) || remote.getInt("dataFormatVersion")!=3)

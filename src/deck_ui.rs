@@ -252,24 +252,24 @@ impl State {
             })
             .collect()
     }
-    pub(super) fn show_history(&mut self, a: &App, selected: Option<usize>) -> Result<()> {
-        if selected.is_none() {
-            self.versions = self.db.versions(&self.record().id, false)?;
+    fn history_rows(&self) -> Vec<ui::HistoryRow> {
+        fn counts(d: &Deck) -> HashMap<(&str, &str), i32> {
+            d.entries
+                .iter()
+                .map(|e| ((e.section.as_str(), e.card_number.as_str()), e.quantity))
+                .collect()
         }
-        let d = self.deck();
         let n = self.versions.len();
-        let mut rows = Vec::new();
+        let mut rows = Vec::with_capacity(n);
+        let mut new = self
+            .versions
+            .first()
+            .map(|v| counts(&v.deck))
+            .unwrap_or_default();
         for (i, v) in self.versions.iter().enumerate() {
             let meta = if let Some(previous) = self.versions.get(i + 1) {
                 let before = &previous.deck;
-                let counts = |d: &Deck| {
-                    d.entries
-                        .iter()
-                        .map(|e| ((e.section.clone(), e.card_number.clone()), e.quantity))
-                        .collect::<HashMap<_, _>>()
-                };
                 let old = counts(before);
-                let new = counts(&v.deck);
                 let added: i32 = new
                     .iter()
                     .map(|(k, q)| (*q - old.get(k).copied().unwrap_or(0)).max(0))
@@ -278,6 +278,7 @@ impl State {
                     .iter()
                     .map(|(k, q)| (*q - new.get(k).copied().unwrap_or(0)).max(0))
                     .sum();
+                new = old;
                 let mut info = if added + removed == 0 {
                     "Same cards".into()
                 } else {
@@ -296,6 +297,15 @@ impl State {
                 local: v.local,
             });
         }
+        rows
+    }
+    pub(super) fn show_history(&mut self, a: &App, selected: Option<usize>) -> Result<()> {
+        if selected.is_none() {
+            self.versions = self.db.versions(&self.record().id, false)?;
+            a.set_history_rows(items(self.history_rows()));
+        }
+        let d = self.deck();
+        let n = self.versions.len();
         let mut changes = Vec::new();
         if let Some(i) = selected {
             let v = self.versions.get(i).ok_or("Version no longer available.")?;
@@ -304,7 +314,6 @@ impl State {
         } else if let Some(last) = self.versions.first() {
             changes = self.compare(&last.deck, d);
         }
-        a.set_history_rows(items(rows));
         a.set_version_deltas(items(changes));
         a.set_version_index(selected.map_or(-1, |i| i as i32));
         a.set_show_changes(false);

@@ -125,6 +125,36 @@ pub fn check(file: &Value) -> Result<String> {
 pub fn raw(db: &Store) -> Result<Value> {
     serde_json::from_str(&db.get("catalog", SAMPLE)?).map_err(err)
 }
+pub fn metadata(db: &Store, loaded: &Catalog, generation: u64) -> Result<Value> {
+    // Sync can replace the stored catalog before the next UI refresh.
+    if generation != db.catalog_generation()? {
+        return raw(db);
+    }
+    Ok(json!({
+        "catalogId": loaded.catalog_id,
+        "name": loaded.name,
+        "version": loaded.version,
+    }))
+}
+#[test]
+fn metadata_uses_the_installed_generation() {
+    let dir = std::env::temp_dir().join(crate::store::id());
+    let db = Store::open(&dir, &[], None).unwrap();
+    let loaded = load(&db).unwrap();
+    let generation = db.catalog_generation().unwrap();
+    let v = metadata(&db, &loaded, generation).unwrap();
+    let sample = raw(&db).unwrap();
+    assert!(v.get("cards").is_none());
+    for key in ["catalogId", "name", "version"] {
+        assert_eq!(v[key], sample[key]);
+    }
+    let replacement = json!({"catalogId":"new","name":"Replacement","version":42,"cards":[]});
+    db.set("catalog", &replacement.to_string()).unwrap();
+    let v = metadata(&db, &loaded, generation).unwrap();
+    for key in ["catalogId", "name", "version"] {
+        assert_eq!(v[key], replacement[key]);
+    }
+}
 pub fn install(db: &Store, file: &Value) -> Result<()> {
     db.set("catalog", &check(file)?)
 }

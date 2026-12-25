@@ -6,9 +6,12 @@ mod catalog_tools;
 mod editor;
 mod exchange;
 mod history;
+mod journal;
+mod merge;
 #[cfg(test)]
 mod parity_tests;
 mod practice;
+mod versions;
 use catalog_tools::release_rank;
 
 #[allow(dead_code)]
@@ -43,6 +46,7 @@ use std::{
 struct Session {
     catalog: Option<Catalog>,
     history: history::History,
+    sizes: journal::Sizes,
     pending_history: Option<Vec<u8>>,
     // Never persisted. Restart, explicit checkpoints and sync all close edit groups.
     open_quantity_edit: Option<String>,
@@ -127,6 +131,21 @@ struct Sections<'a> {
 }
 
 type Entries<'a> = HashMap<&'a str, Sections<'a>>;
+
+// Match the tile and the Android row's fallback when sideArt is absent.
+fn displayed_art<'a>(card: &'a model::Card, deck: &Deck) -> (Option<&'a str>, Option<&'a str>) {
+    let entry = |side| {
+        deck.entries
+            .iter()
+            .find(|e| e.card_number == card.card_number && e.section == card.section(side))
+    };
+    let side = entry(true);
+    let main = editor::artwork(card, entry(false).or(side));
+    (
+        main,
+        side.and_then(|e| editor::artwork(card, Some(e))).or(main),
+    )
+}
 
 fn tiles<'a>(
     cat: &'a Catalog,
@@ -221,16 +240,6 @@ fn can_edit(cat: &Catalog, deck: &Deck) -> bool {
 }
 
 impl Session {
-    fn take_history(&mut self) -> Result<Vec<u8>, String> {
-        match self.pending_history.take() {
-            Some(bytes) => Ok(bytes),
-            // Settings and first launch save without changing history.
-            None => {
-                serde_json::to_vec(&self.history).map_err(|_| "Unable to encode history".into())
-            }
-        }
-    }
-
     fn request(&mut self, op: &str, arg: &str, n: i32) -> Result<String, String> {
         if matches!(op, "init" | "prepare") {
             let mut cat: Catalog = serde_json::from_str(arg).map_err(|_| "Invalid catalog")?;
@@ -250,11 +259,11 @@ impl Session {
         }
         // Keep profile loading separate from building the one visible page.
         // Legacy selection indices are still validated against the loaded history.
-        if matches!(op, "loadProfile" | "restoreProfile") {
-            let action = if op == "loadProfile" {
-                "load"
-            } else {
-                "restore"
+        if matches!(op, "loadProfile" | "loadJournal" | "restoreProfile") {
+            let action = match op {
+                "loadProfile" => "load",
+                "loadJournal" => "loadJournal",
+                _ => "restore",
             };
             self.mutate(action, arg, n)?;
             return Ok("{}".into());
@@ -269,32 +278,59 @@ impl Session {
             self.open_quantity_edit = None;
         }
         match op {
-            "init"|"filters"|"keepVersion"=>(),
+            "init" | "filters" | "keepVersion" => (),
             // Wide view needs only the selected deck, independent of the catalog pane.
-            "deckPane"=>return encode_reply(DeckPane {
-                id:key,
-                rows:tiles(cat,deck,"",&catalog_tools::Filters::default(),&BTreeSet::new(),true),
-            }),
-            "syncId"=>return Ok(json!({"deviceId":self.history.device_id,"count":self.history.revisions.len()}).to_string()),
-            "syncState"=>return Ok(self.history.state(&self.library).to_string()),
+            "deckPane" => {
+                return encode_reply(DeckPane {
+                    id: key,
+                    rows: tiles(
+                        cat,
+                        deck,
+                        "",
+                        &catalog_tools::Filters::default(),
+                        &BTreeSet::new(),
+                        true,
+                    ),
+                });
+            }
+            "syncId" => {
+                return Ok(
+                    json!({"deviceId":self.history.device_id,"count":self.history.revisions.len()})
+                        .to_string(),
+                );
+            }
+            "mergeIndex" => {
+                self.open_quantity_edit = None;
+                return merge::index(&self.history);
+            }
+            "mergeRows" => return merge::rows(&self.history, arg),
+            "syncState" => return Ok(self.history.state(&self.library).to_string()),
             "shareCopies" => {
-                if self.draft {return Err("Open a saved deck first".into());}
-                return editor::shared_copies(&self.library,arg);
+                if self.draft {
+                    return Err("Open a saved deck first".into());
+                }
+                return editor::shared_copies(&self.library, arg);
             }
             "shareCopy" => {
-                if self.draft {return Err("Open a saved deck first".into());}
+                if self.draft {
+                    return Err("Open a saved deck first".into());
+                }
                 return serde_json::to_string(&editor::shared_copy(deck.clone())?)
-                    .map_err(|_|"Could not prepare a copy".into());
+                    .map_err(|_| "Could not prepare a copy".into());
             }
-            "library"=>return Ok(self.library_info().to_string()),
-            "versions"=>return Ok(self.history.versions(key,deck).to_string()),
+            "library" => return Ok(self.library_info().to_string()),
+            "versions" | "versionPage" | "versionChanges" | "versionReview" => {
+                return self.history.versions(key, deck, op, arg, n);
+            }
             "analysis" => {
-                let a = rules::Analysis::new(cat,deck);
+                let a = rules::Analysis::new(cat, deck);
                 // Keep the original display strings for older clients. The table needs
                 // separate fields, including when a card name contains punctuation.
-                let pilot_rows = |rows: &[rules::Link]| rows.iter().map(|row| {
+                let pilot_rows = |rows: &[rules::Link]| {
+                    rows.iter().map(|row| {
                     json!({"unit":row.unit,"detail":if row.pilots.is_empty() {&row.condition} else {&row.pilots}})
-                }).collect::<Vec<_>>();
+                }).collect::<Vec<_>>()
+                };
                 return Ok(json!({"lines":a.lines(), "score":rules::score(deck.matches.iter()),
                     "underfilledOnly":underfilled_only(&a,deck.count("MAIN"),cat.rules.main_deck_size),
                     "pilotMatches":pilot_rows(&a.links), "pilotRequirements":pilot_rows(&a.unlinked),
@@ -303,42 +339,62 @@ impl Session {
                     "errors":a.errors, "warnings":a.warnings, "links":a.links, "unlinked":a.unlinked,
                     "burst":a.burst, "blocker":a.blocker}).to_string());
             }
-            "cardInfo"=>return editor::card_info(cat,deck,arg),
-            "practice"=>return practice::request(&mut self.practice,cat,deck,arg),
-            "exchange"=>return exchange::request(cat,deck,arg,n),
-            #[cfg(test)]
-            "persist"=>return Ok(json!({"backup":String::from_utf8(self.take_history()?).unwrap(),"active":self.active}).to_string()),
+            "cardInfo" => return editor::card_info(cat, deck, arg),
+            "practice" => return practice::request(&mut self.practice, cat, deck, arg),
+            "exchange" => return exchange::request(cat, deck, arg, n),
             "switch" => {
-                if n < 0 || n as usize >= self.library.len() {return Err("No such deck".into());}
-                if !arg.is_empty() {
-                    let view:View=serde_json::from_str(arg).map_err(|_|"Invalid view")?;
-                    if self.library[n as usize].0!=view.id {return Err("Deck list changed. Select the deck again.".into());}
-                    self.filters=view.filters;
-                    self.query=view.query;
-                    self.deck_only=true;
+                if n < 0 || n as usize >= self.library.len() {
+                    return Err("No such deck".into());
                 }
-                self.active=n as usize;
-                self.practice=Default::default();
+                if !arg.is_empty() {
+                    let view: View = serde_json::from_str(arg).map_err(|_| "Invalid view")?;
+                    if self.library[n as usize].0 != view.id {
+                        return Err("Deck list changed. Select the deck again.".into());
+                    }
+                    self.filters = view.filters;
+                    self.query = view.query;
+                    self.deck_only = true;
+                }
+                self.active = n as usize;
+                self.practice = Default::default();
             }
             "export" => {
-                if self.library.iter().any(|(k,_)|self.history.conflict(k)){return Err("Resolve deck conflicts before exporting".into())}
-                let decks=if self.draft{&[][..]}else{&self.library[..]};
+                let groups = self.history.heads_by_deck();
+                if self
+                    .library
+                    .iter()
+                    .any(|(k, _)| groups.get(k.as_str()).is_some_and(|heads| heads.len() > 1))
+                {
+                    return Err("Resolve deck conflicts before exporting".into());
+                }
+                let decks = if self.draft {
+                    &[][..]
+                } else {
+                    &self.library[..]
+                };
                 return Ok(json!({"backup":transfer::encode(decks, history::now())?, "active":self.active}).to_string());
             }
-            "search" => {self.query=arg.to_owned();self.deck_only=n==1;}
+            "search" => {
+                self.query = arg.to_owned();
+                self.deck_only = n == 1;
+            }
             "view" | "startView" | "bindView" => {
-                let view:View=serde_json::from_str(arg).map_err(|_|"Invalid view")?;
-                if op=="startView" && let Some(i)=self.library.iter().position(|(id,_)|*id==view.id) {
-                    self.active=i;
+                let view: View = serde_json::from_str(arg).map_err(|_| "Invalid view")?;
+                if op == "startView"
+                    && let Some(i) = self.library.iter().position(|(id, _)| *id == view.id)
+                {
+                    self.active = i;
                 }
-                self.filters=view.filters;
-                self.query=view.query;
-                self.deck_only=n==1;
+                self.filters = view.filters;
+                self.query = view.query;
+                self.deck_only = n == 1;
                 // Java already has the matching page. Keep future edits and
                 // searches bound to it without serializing that page again.
-                if op=="bindView" {return Ok("{}".into());}
+                if op == "bindView" {
+                    return Ok("{}".into());
+                }
             }
-            _=>previous=self.mutate(op,arg,n)?,
+            _ => previous = self.mutate(op, arg, n)?,
         }
         let cat = self.catalog.as_ref().ok_or("Load a catalog first")?;
         let deck = &self.library[self.active].1;
@@ -377,7 +433,8 @@ impl Session {
             // A first or last side copy can switch the displayed printing.
             // Repeated copies keep the same artwork and filter membership.
             let compact = if op == "side" {
-                side > 0 && before.copies(arg, card.section(true)) > 0
+                (side > 0 && before.copies(arg, card.section(true)) > 0)
+                    || displayed_art(card, &before) == displayed_art(card, deck)
             } else {
                 !self
                     .filters
@@ -416,9 +473,15 @@ static STATE: Mutex<Option<Session>> = Mutex::new(None);
 pub extern "system" fn Java_app_lockon_rustlab_MainActivity_savedHistory(
     env: JNIEnv,
     _: JClass,
+    stored: jni::sys::jint,
 ) -> jbyteArray {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let bytes = STATE.lock().ok()?.as_mut()?.take_history().ok()?;
+        let bytes = STATE
+            .lock()
+            .ok()?
+            .as_mut()?
+            .take_batch(stored.try_into().ok()?)
+            .ok()?;
         env.byte_array_from_slice(&bytes).ok().map(|a| a.into_raw())
     }))
     .ok()
@@ -531,23 +594,56 @@ mod mobile_tests {
     }
 
     #[test]
-    fn repeated_side_copies_patch_counts_only_in_the_catalog() {
+    fn side_copies_patch_counts_only_in_the_catalog_with_unchanged_art() {
         let mut s = Session::default();
         run(&mut s, "init", catalog::SAMPLE, 0);
         run(&mut s, "step", "SMP-001", 1);
-        let first = run(&mut s, "side", "SMP-001", 1);
-        assert!(first["cards"].is_array());
-        for (delta, count) in [(1, 2), (-1, 1)] {
+        for (delta, count) in [(1, 1), (1, 2), (-1, 1), (-1, 0)] {
             let patch = run(&mut s, "side", "SMP-001", delta);
             assert!(patch.get("cards").is_none());
             assert_eq!(patch["qty"], 1);
             assert_eq!(patch["side"], count);
             assert_eq!(patch["total"], 1);
         }
-        assert!(run(&mut s, "side", "SMP-001", -1)["cards"].is_array());
         run(&mut s, "search", "", 1);
-        run(&mut s, "side", "SMP-001", 1);
         assert!(run(&mut s, "side", "SMP-001", 1)["cards"].is_array());
+        assert!(run(&mut s, "side", "SMP-001", 1)["cards"].is_array());
+    }
+
+    #[test]
+    fn side_boundaries_check_both_printings_including_the_main_fallback() {
+        let mut source: Value = serde_json::from_str(catalog::SAMPLE).unwrap();
+        source["printings"][0]["artworkUrl"] = json!("base");
+        source["printings"][1]["artworkUrl"] = json!("alternate");
+        let choice = r#"{"id":"SMP-001","printing":"SMP-001-P1"}"#;
+        for main in ["none", "base", "alternate"] {
+            for side in ["none", "base", "alternate"] {
+                let mut s = Session::default();
+                run(&mut s, "init", &source.to_string(), 0);
+                let add = |s: &mut Session, art, n| match art {
+                    "base" => {
+                        run(s, if n == 0 { "step" } else { "side" }, "SMP-001", 1);
+                    }
+                    "alternate" => {
+                        run(s, "addPrinting", choice, n);
+                    }
+                    _ => {}
+                };
+                add(&mut s, main, 0);
+                add(&mut s, side, 1);
+                let reply = run(
+                    &mut s,
+                    "side",
+                    "SMP-001",
+                    if side == "none" { 1 } else { -1 },
+                );
+                let changed = (main == "alternate") != (side == "alternate");
+                assert_eq!(reply["cards"].is_array(), changed, "{main} + {side}");
+                if !changed {
+                    assert_eq!(reply["side"], i32::from(side == "none"));
+                }
+            }
+        }
     }
 
     #[test]
@@ -972,9 +1068,17 @@ mod mobile_tests {
             side.len(),
             repeated.len()
         );
-        assert!(repeated.len() < side.len() / 100);
-        run(&mut s, "side", "EB01-001", -1);
-        run(&mut s, "side", "EB01-001", -1);
+        for (reply, count) in [
+            (side, 1),
+            (repeated, 2),
+            (s.request("side", "EB01-001", -1).unwrap(), 1),
+            (s.request("side", "EB01-001", -1).unwrap(), 0),
+        ] {
+            assert!(reply.len() < full.len() / 100);
+            let patch: Value = serde_json::from_str(&reply).unwrap();
+            assert_eq!(patch["side"], count);
+            assert!(patch.get("cards").is_none());
+        }
         assert_eq!(
             run(&mut s, "view", view, 0),
             serde_json::from_str::<Value>(&full).unwrap()

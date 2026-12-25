@@ -39,13 +39,13 @@ fn only_unpublished_taps_are_grouped() {
     assert_eq!(info["rows"][0]["games"], 0);
 }
 fn restart(s: &mut Session) -> Session {
-    let data = request(s, "persist", "", 0);
+    let data = s.take_batch(0).unwrap();
     let mut fresh = start();
     request(
         &mut fresh,
-        "load",
-        data["backup"].as_str().unwrap(),
-        data["active"].as_u64().unwrap() as i32,
+        "loadJournal",
+        std::str::from_utf8(&data[4..]).unwrap(),
+        s.active as i32,
     );
     fresh
 }
@@ -101,9 +101,18 @@ fn metadata_folders_and_versions() {
     assert_eq!(state(&mut s)["keptFolders"], json!(["Empty", "Favorites"]));
     request(&mut s, "match", r#"{"result":"DRAW","opponent":"Blue"}"#, 0);
     request(&mut s, "step", "SMP-001", 1);
-    let v = request(&mut s, "versions", "", 0);
+    let deck_id = s.library[0].0.clone();
+    let v = request(&mut s, "versions", &deck_id, 0);
+    assert_eq!(v["deckId"], deck_id);
+    assert!(s.open_quantity_edit.is_none());
     let original = v["versions"].as_array().unwrap().last().unwrap();
-    let arg = json!({"id":original["id"],"heads":v["heads"]}).to_string();
+    let arg = json!({"deckId":deck_id,"id":original["id"],"heads":v["heads"]}).to_string();
+    let diff = request(&mut s, "versionChanges", &arg, 0);
+    let review = request(&mut s, "versionReview", &arg, 0);
+    assert_eq!(review["changes"], diff["changes"]);
+    assert_eq!(review["deck"]["name"], "Old");
+    assert_eq!(review["id"], original["id"]);
+    assert_eq!(review["heads"], v["heads"]);
     request(&mut s, "restoreVersion", &arg, 0);
     let restored = &s.library[0].1;
     assert!(restored.entries.is_empty());
@@ -150,6 +159,34 @@ fn card_actions_keep_variants_and_limits() {
     assert_eq!(info["side"], 2);
     assert!(info["lines"].as_array().unwrap().len() > 1);
 }
+#[test]
+fn grouped_heads_keep_deleted_branches_conflicts_and_order() {
+    let mut source = start();
+    request(&mut source, "new", "One", 0);
+    request(&mut source, "new", "Two", 0);
+    let mut fork = restart(&mut source);
+    request(&mut fork, "deleteDeck", "", 0);
+    request(&mut source, "step", "SMP-001", 1);
+    merge(&mut source, &state(&mut fork));
+    let info = source.library_info();
+    let sync = source.history.state(&source.library);
+    let groups = source.history.heads_by_deck();
+    assert_eq!(groups.len(), 2);
+    for (i, (key, _)) in source.library.iter().enumerate() {
+        let expected = source.history.heads(key);
+        assert_eq!(json!(groups[key.as_str()]), json!(expected));
+        let ids = expected.iter().map(|r| &r.revision_id).collect::<Vec<_>>();
+        assert_eq!(sync["decks"][i]["heads"], json!(ids));
+        assert_eq!(info["rows"][i]["conflict"], i == 1);
+        assert_eq!(
+            info["rows"][i]["updated"],
+            expected.iter().map(|r| r.created_at).max().unwrap()
+        );
+    }
+    assert!(groups[source.library[1].0.as_str()][0].snapshot.deleted);
+    assert!(source.request("export", "", 0).is_err());
+}
+
 #[test]
 fn merge_is_idempotent_and_conflicting_games_are_combined() {
     let mut a = start();
@@ -425,11 +462,17 @@ fn save_reuses_the_validated_journal_and_preserves_the_selected_deck() {
     assert_eq!(reply["active"], 1);
     assert!(s.pending_history.is_some());
     assert!(s.request("step", "SMP-002", -1).is_err());
-    let bytes = s.take_history().unwrap();
+    let bytes = s.take_batch(0).unwrap();
     assert!(s.pending_history.is_none());
-    assert_eq!(s.take_history().unwrap(), bytes);
+    assert_eq!(s.take_batch(0).unwrap(), bytes);
     let mut fresh = start();
-    let page = request(&mut fresh, "load", std::str::from_utf8(&bytes).unwrap(), 1);
+    request(
+        &mut fresh,
+        "loadJournal",
+        std::str::from_utf8(&bytes[4..]).unwrap(),
+        1,
+    );
+    let page = request(&mut fresh, "search", "", 1);
     assert!(fresh.pending_history.is_none());
     assert_eq!(page["deck"]["name"], "Two");
     assert_eq!(page["total"], 1);
@@ -445,7 +488,7 @@ fn switch_builds_only_the_destination_view_without_mutating_history() {
     request(&mut s, "step", "SMP-008", 1);
     request(&mut s, "new", "Next", 0);
     request(&mut s, "search", "Crimson", 0);
-    let previous = s.take_history().unwrap();
+    let previous = s.take_batch(0).unwrap();
     let view =
         json!({"id":s.library[0].0,"query":"Orbital","filters":{"colors":["BLUE"],"sort":3}});
     assert!(s.request("switch", &view.to_string(), 1).is_err());
@@ -460,7 +503,7 @@ fn switch_builds_only_the_destination_view_without_mutating_history() {
     assert_eq!(page["cards"][1]["id"], "SMP-002");
     assert_eq!(page["sideOrder"], json!([0, 1]));
     assert!(s.deck_only && s.pending_history.is_none());
-    assert_eq!(s.take_history().unwrap(), previous);
+    assert_eq!(s.take_batch(0).unwrap(), previous);
 }
 
 #[test]
@@ -469,7 +512,7 @@ fn startup_resolves_saved_id_with_fallback_to_the_atomic_profile() {
     request(&mut source, "new", "First", 0);
     request(&mut source, "new", "Second", 0);
     let first = source.library[0].0.clone();
-    let saved = String::from_utf8(source.take_history().unwrap()).unwrap();
+    let saved = serde_json::to_string(&source.history).unwrap();
     for (id, name) in [
         (first.as_str(), "First"),
         ("missing", "Second"),

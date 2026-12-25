@@ -243,6 +243,7 @@ mod tests {
         for card in &mut c.cards {
             card.name = "Zaku Ⅱ".into();
         }
+        c.prepare();
         assert!(
             import("4 Zaku II", &c, "")
                 .err()

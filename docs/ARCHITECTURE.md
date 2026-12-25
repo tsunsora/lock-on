@@ -6,7 +6,9 @@
 
 - Windows opens a SQLite database in `native-profile/native.sqlite` under the active data directory. [Store](../src/store.rs) tracks revisions, parent links, settings and paired devices. A successful edit updates the cached record after commit if its generation and folder still match. A stale generation or a structural change triggers a library reload. The desktop app loads the installed catalog and uses a separate disk cache for artwork.
 - The [Windows window state](../src/window/placement.rs) is stored under `appWindow` in the local profile database. On exit, including for in-app updates, the app saves the normal client size in logical pixels, the outer window position in signed desktop pixels and the maximized flag. Older profiles keep their saved size. If the saved title bar is off screen, Windows chooses a new position. The record stays out of backups and sync.
-- Android stores private app data with atomic file updates. [History](../android/core/src/history.rs) manages deck revisions. The activity sends edits through a serial JNI queue and saves the validated journal. Opening another deck replaces the Android editor and stores the selected deck ID in private preferences. The next full save records the current selection and clears the preference. Startup falls back to the saved index when the ID is missing or no longer valid.
+- The Windows connection builds a temporary index of revision heads at startup. Triggers maintain it in the same transaction as each revision and parent link. This relies on the single profile writer and append-only graph. Reset clears the graph and index together.
+- Android sends edits through a serial JNI queue. [History](../android/core/src/history.rs) keeps prior snapshots immutable except for the last unpublished group of quantity edits. [Rust](../android/core/src/journal.rs) validates the changed snapshot and accounts for the exact encoded size of the history and active backup. [LibraryJournal](../android/src/LibraryJournal.java) commits the new or amended revisions, metadata, selected index, settings and catalog path together in private SQLite storage. Large records span multiple rows for Android cursor compatibility. After a failed write the activity reloads the last commit.
+- First launch after upgrade reads the previous private library and leaves the old files intact. Only a successful initial transaction makes the new database authoritative. Older app versions cannot see subsequent edits. Opening another deck records its ID and the current commit generation in private preferences. A later commit invalidates the hint. Startup uses the saved index when the hint is missing, stale or no longer valid.
 - The [catalog format](CATALOG_FORMAT.md) describes cards, printings and optional rulesets. Both apps can start with the bundled sample. The full release adds the card catalog and artwork for offline use.
 - [Rules](../src/rules.rs) check decks against the selected ruleset. [Transfer validation](../src/transfer.rs) also allows incomplete decks and unknown card numbers so a saved list can move between different catalogs.
 
@@ -20,6 +22,8 @@ A revision holds a deck snapshot, a revision ID, the device that made it and its
 
 When separate devices edit the same version independently, both new heads remain available for review. Resolving a conflict creates a revision referencing the reviewed heads. If the heads change while the user is comparing versions, the app requires another review. Match records are combined by ID. Restoring an earlier card list keeps the current metadata and match records.
 
+Windows reuses the version list during selection. Android loads [32 summaries at a time](../android/core/src/versions.rs) and fetches extra comparisons and confirmation details for the selected revision. Each request checks the original deck ID and ordered heads.
+
 ## Local network
 
 The [Windows sync host](../src/sync.rs) listens for HTTPS requests on an available port from 53340 through 53349. Discovery uses the `_lockon._tcp.local.` service. Android can select a nearby computer, scan a QR code or enter the address manually. While Sync is open, the [Android client](../android/src/SyncTools.java) can also receive a desktop invitation. Both participants compare the displayed digits before confirming. See [Android transport](../android/src/SyncTransport.java) and [key storage](../android/src/SyncKeys.java).
@@ -29,6 +33,8 @@ The [Windows sync host](../src/sync.rs) listens for HTTPS requests on an availab
 | Send a copy | The recipient gets a separate deck. Notes and tags travel with the cards. The source folder and match history stay behind. |
 | Merge | The peers exchange deck revisions in batches. Independent edits can require conflict review. Each device keeps its catalog. |
 | Mirror | The receiving library is replaced by the sender's library. Back up both devices first. |
+
+When both peers support [incremental merge](../android/src/SyncMerge.java), they compare fingerprints of complete revisions, including parents and snapshot extensions. The [host](../src/store/merge.rs) identifies missing rows in each direction. Both peers recheck requested rows before sending them in journal order. A retry compares the actual histories again, so a missed acknowledgement or restored profile needs no saved checkpoint. Preparing the comparison still scans both histories. Older peers and oversized comparisons use full replay. Mirror always requires the complete source graph.
 
 ## Backup and recovery
 

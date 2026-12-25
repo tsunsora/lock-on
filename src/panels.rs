@@ -55,6 +55,7 @@ enum Work {
 #[derive(Default)]
 pub struct Panels {
     pub(super) review_exports: Option<PathBuf>,
+    pub(super) last_poll_error: Option<String>,
     pub scale: f32,
     renamed: bool,
     job: Option<Receiver<Result<Work>>>,
@@ -140,15 +141,18 @@ impl State {
         if self.panels.job.is_some() {
             return Err("Another task is running.".into());
         }
-        self.start_job(job);
+        self.start_job(a, job);
         a.invoke_show_toast("Working…".into(), ToastKind::Working);
         a.set_dialog(0);
         Ok(())
     }
-    fn start_job(&mut self, job: impl FnOnce() -> Result<Work> + Send + 'static) {
+    fn start_job(&mut self, a: &App, job: impl FnOnce() -> Result<Work> + Send + 'static) {
         let (tx, rx) = mpsc::channel();
+        let notify = worker_finished(a);
         std::thread::spawn(move || {
-            let _ = tx.send(job());
+            if tx.send(job()).is_ok() {
+                notify();
+            }
         });
         self.panels.job = Some(rx);
     }
@@ -307,7 +311,7 @@ impl State {
             .filter(|e| !ids.contains(e.card_number.as_str()))
             .map(|e| e.card_number.as_str())
             .collect();
-        let installed = catalog::raw(&self.db)?;
+        let installed = self.catalog_metadata()?;
         let update = file["catalogId"] == installed["catalogId"];
         let newer = file["version"].as_u64() > installed["version"].as_u64();
         let printings = file["printings"].as_array().map_or(0, Vec::len);
@@ -388,15 +392,18 @@ impl State {
             ))
         })
     }
-    pub(super) fn weekly_check(&mut self) -> Result<()> {
+    fn catalog_metadata(&self) -> Result<Value> {
+        catalog::metadata(&self.db, &self.catalog, self.loaded_catalog)
+    }
+    pub(super) fn weekly_check(&mut self, a: &App) -> Result<()> {
         let last = self.db.get("catalogChecked", "0")?.parse().unwrap_or(0_i64);
         if catalog::prefs(&self.db)?["settings.catalogChecks"] != "false"
             && store::now().saturating_sub(last) >= 604800000
         {
-            let v = catalog::raw(&self.db)?;
+            let v = self.catalog_metadata()?;
             if v["catalogId"] == "gcg-api-en" {
                 let (db, current) = (self.db.clone(), v["version"].as_u64().unwrap_or(0));
-                self.start_job(move || {
+                self.start_job(a, move || {
                     Ok(match newer_catalog(&db, current) {
                         Ok(true) => Work::Checked("New card list in Settings".into()),
                         _ => Work::Quiet,
@@ -982,7 +989,7 @@ impl State {
                 a.invoke_show_toast("Conflict resolved".into(), ToastKind::Success);
             }
             "catalog" => {
-                let v = catalog::raw(&self.db)?;
+                let v = self.catalog_metadata()?;
                 let official = v["catalogId"] == "gcg-api-en";
                 a.set_catalog_update(official && self.db.get("catalogUpdate", "false")? == "true");
                 a.set_catalog_official(official);
@@ -1038,7 +1045,7 @@ impl State {
                     return Err("Review the pending download first.".into());
                 }
                 if i == 0 && a.get_catalog_official() && !a.get_catalog_update() {
-                    let current = catalog::raw(&self.db)?["version"].as_u64().unwrap_or(0);
+                    let current = self.catalog_metadata()?["version"].as_u64().unwrap_or(0);
                     self.check_catalog(a, current)?;
                     a.set_hint("Checking…".into());
                     a.set_dialog(21);
@@ -1073,9 +1080,11 @@ impl State {
                 self.catalog_preview(a, serde_json::from_str(catalog::SAMPLE).map_err(err)?)?;
             }
             "install-art" => {
-                let v = catalog::raw(&self.db)?;
+                let db = self.db.clone();
                 let dir = self.art_dir.clone();
-                self.work(a, move || catalog::art(&v, &dir).map(Work::Artwork))?
+                self.work(a, move || {
+                    catalog::art(&catalog::raw(&db)?, &dir).map(Work::Artwork)
+                })?
             }
             "choose" if dialog == 25 => {
                 if let Some(v) = self.panels.preview.take()

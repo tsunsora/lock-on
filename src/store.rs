@@ -1,3 +1,4 @@
+mod merge;
 use crate::model::Deck;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -121,13 +122,14 @@ fn folders(c: &Connection) -> Result<BTreeSet<String>> {
     serde_json::from_str(&get(c, "folders")?.unwrap_or_else(|| "[]".into())).map_err(err)
 }
 fn heads(c: &Connection, id: Option<&str>) -> Result<Vec<Revision>> {
-    // A nullable OR predicate prevents SQLite from using bydeck for a single edit.
+    // Drive the join from the small set of heads. Fetch data by rowid so
+    // amendments are visible without duplicating or maintaining snapshots.
     let query = match id {
         Some(_) => {
-            "select data from rev r where r.deck=?1 and not exists(select 1 from edges where parent=r.rid) order by r.ts desc,r.rid"
+            "select r.data from live l cross join rev r on r.seq=l.seq where l.deck=?1 order by r.ts desc,r.rid"
         }
         None => {
-            "select data from rev r where not exists(select 1 from edges where parent=r.rid) order by r.ts desc,r.rid"
+            "select r.data from live l cross join rev r on r.seq=l.seq order by r.ts desc,r.rid"
         }
     };
     let mut st = c.prepare_cached(query).map_err(err)?;
@@ -386,6 +388,19 @@ impl Store {
         create table if not exists edges(child text references rev(rid),parent text references rev(rid),primary key(child,parent));
         create index if not exists children on edges(parent);
         create table if not exists peers(device text primary key,name text,hash text unique);
+        -- The profile has a single writer connection. Rebuild once on open,
+        -- including conflicts and tombstones. Only reset removes edges and
+        -- it deletes the revisions in the same transaction.
+        create temp table live(seq integer primary key,deck text not null,rid text unique);
+        create index temp.live_by_deck on live(deck);
+        insert into live select seq,deck,rid from main.rev r
+            where not exists(select 1 from main.edges where parent=r.rid);
+        create temp trigger new_head after insert on main.rev
+            begin insert into live values(new.seq,new.deck,new.rid); end;
+        create temp trigger retire_head after insert on main.edges
+            begin delete from live where rid=new.parent; end;
+        create temp trigger remove_head after delete on main.rev
+            begin delete from live where seq=old.seq; end;
         create temp table catalog_changes(n integer not null);
         insert into catalog_changes values(0);
         create temp trigger catalog_insert after insert on main.config when new.k='catalog'
@@ -892,6 +907,51 @@ mod tests {
             assert_eq!(a.conflict, b.conflict);
             assert_eq!(json!(a.deck), json!(b.deck));
         }
+    }
+    #[test]
+    fn heads_survive_rollback_reopen_and_reset() {
+        let dir = std::env::temp_dir().join(id());
+        let store = Store::open(
+            &dir,
+            &[Deck {
+                name: "Test".into(),
+                ..Default::default()
+            }],
+            None,
+        )
+        .unwrap();
+        let mut branch = store.pull(0, 10).unwrap()["revisions"][0].clone();
+        branch["parents"] = json!([branch["revisionId"]]);
+        branch["revisionId"] = json!("left");
+        let mut deleted = branch.clone();
+        deleted["revisionId"] = json!("right");
+        deleted["snapshot"]["deleted"] = json!(true);
+        store.push(&json!({"revisions":[branch,deleted]})).unwrap();
+        let check = |store: &Store| {
+            store
+                .tx(|c| {
+                    for key in [Some("prototype-0"), None] {
+                        let rows = heads(c, key)?;
+                        assert_eq!(
+                            rows.iter()
+                                .map(|r| r.revision_id.as_str())
+                                .collect::<Vec<_>>(),
+                            ["left", "right"]
+                        );
+                        assert!(rows[1].snapshot.deleted);
+                    }
+                    Ok(())
+                })
+                .unwrap();
+        };
+        check(&store);
+        assert!(store.reset(|| Err("rollback".into())).is_err());
+        check(&store);
+        drop(store);
+        let store = Store::open(&dir, &[], None).unwrap();
+        check(&store);
+        store.reset(|| Ok(())).unwrap();
+        assert!(store.tx(|c| heads(c, None)).unwrap().is_empty());
     }
     #[test]
     fn cached_edits_match_database_order_and_revision_coalescing() {
