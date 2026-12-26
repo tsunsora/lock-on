@@ -17,12 +17,7 @@ pub fn backup(lib: &Library) -> Result<String> {
     if lib.decks.iter().any(|r| r.conflict) {
         return Err("Resolve deck conflicts before exporting a backup.".into());
     }
-    let decks: Vec<_> = lib
-        .decks
-        .iter()
-        .map(|r| (r.id.clone(), r.deck.clone()))
-        .collect();
-    transfer::encode(&decks, now())
+    transfer::encode_refs(lib.decks.iter().map(|r| (r.id.as_str(), &r.deck)), now())
 }
 pub fn save_backup(path: &Path, lib: &Library) -> Result<()> {
     save_new(path, &backup(lib)?)

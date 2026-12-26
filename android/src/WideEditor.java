@@ -98,7 +98,7 @@ final class WideEditor {
             EditorPages.split(row,targets[i],8);
         }
         style=a.iconButton("list","Deck list view",v->{
-            list.changeLayout(adapter,()->{grid=!grid;columns();});
+            setGrid(!grid);
             if(!shown.isEmpty())showResults();
         });
         LinearLayout.LayoutParams viewSpace=new LinearLayout.LayoutParams(a.dp(48),a.dp(48));
@@ -121,6 +121,9 @@ final class WideEditor {
     void attach(View catalog){
         if(catalog.getParent()!=null)((ViewGroup)catalog.getParent()).removeView(catalog);
         root.addView(catalog,0,new LinearLayout.LayoutParams(leftWidth(a.getResources().getDisplayMetrics().widthPixels),F));
+    }
+    void setGrid(boolean value){
+        if(grid!=value)list.changeLayout(adapter,()->{grid=value;columns();});
     }
     int leftWidth(int total){
         return Math.max(a.dp(360),Math.min(total-a.dp(380),Math.round(total*fraction)));

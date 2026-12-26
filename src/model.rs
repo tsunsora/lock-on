@@ -2,13 +2,15 @@ use memchr::memmem::Finder;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{BTreeSet, HashMap},
+    borrow::Cow,
+    collections::{BTreeSet, HashMap, HashSet},
     fs,
     path::Path,
     sync::OnceLock,
     time::Instant,
 };
 
+pub const COLORS: [&str; 6] = ["*", "BLUE", "GREEN", "RED", "WHITE", "PURPLE"];
 pub const TYPES: [&str; 10] = [
     "*",
     "UNIT",
@@ -56,6 +58,8 @@ pub struct Catalog {
     pub(super) by_id: HashMap<String, usize>,
     #[serde(skip)]
     search_index: OnceLock<SearchIndex>,
+    #[serde(skip)]
+    pub(crate) pilot_index: OnceLock<Vec<(usize, crate::rules::Pilot)>>,
     #[serde(skip)]
     list_names: OnceLock<HashMap<String, Vec<usize>>>,
     #[serde(skip)]
@@ -138,7 +142,82 @@ pub struct FilterOptions {
     pub stats: [Vec<String>; 4],
 }
 
+// List tokens ignore ASCII case and accept both -P1 and _P1 for a parallel.
+pub(crate) fn list_id(id: &str) -> Cow<'_, str> {
+    let mut value = Cow::Borrowed(id);
+    if id.bytes().any(|b| b.is_ascii_lowercase()) {
+        value = Cow::Owned(id.to_ascii_uppercase());
+    }
+    if value.contains("-P") {
+        value = Cow::Owned(value.replace("-P", "_P"));
+    }
+    value
+}
+
 impl Catalog {
+    /// Check new installs before prepare consumes the list of printings.
+    /// Windows also accepts legacy lists with unused, unlinked printings.
+    pub fn checked(
+        file: &serde_json::Value,
+        require_linked_printings: bool,
+    ) -> Result<Self, String> {
+        if file["catalogId"]
+            .as_str()
+            .is_none_or(|s| s.trim().is_empty())
+            || file["version"].as_u64().is_none()
+            || file.get("formatVersion").is_some_and(|v| v != 1)
+            || file.get("format").is_some_and(|v| v != "lock-on-catalog")
+        {
+            return Err("Unsupported card catalog or version".into());
+        }
+        let cat = Self::deserialize(file).map_err(|e| e.to_string())?;
+        let mut ids = HashMap::with_capacity(cat.cards.len());
+        if cat.cards.is_empty()
+            || cat.cards.iter().any(|c| {
+                c.name.trim().is_empty()
+                    || c.card_number.trim().is_empty()
+                    || c.card_number.contains(['\r', '\n'])
+                    || ids
+                        .insert(c.card_number.to_ascii_uppercase(), c.card_number.as_str())
+                        .is_some()
+                    || c.colors.iter().any(|v| !COLORS[1..].contains(&v.as_str()))
+            })
+        {
+            return Err("Empty catalog, invalid card, duplicate ID or unknown color".into());
+        }
+        let mut prints = HashSet::with_capacity(cat.printings.len());
+        for p in &cat.printings {
+            let id = list_id(&p.printing_id);
+            if id.trim().is_empty()
+                || id.contains(['\r', '\n'])
+                || ids
+                    .get(id.as_ref())
+                    .is_some_and(|&card| card != p.card_number)
+                || !prints.insert(id)
+                || require_linked_printings
+                    && ids.get(&p.card_number.to_ascii_uppercase()).copied()
+                        != Some(p.card_number.as_str())
+            {
+                return Err("Invalid, duplicate or unlinked printing".into());
+            }
+        }
+        cat.rules.validate_limits()?;
+        let mut rules = HashSet::new();
+        for r in cat.rulesets.iter().flatten() {
+            let id = r["id"]
+                .as_str()
+                .filter(|id| !id.trim().is_empty())
+                .ok_or("Missing rule ID")?;
+            if !rules.insert(id) {
+                return Err("Duplicate rule ID".into());
+            }
+            crate::rules::Rules::deserialize(r)
+                .map_err(|e| e.to_string())?
+                .validate_limits()?;
+        }
+        Ok(cat)
+    }
+
     pub fn filter_options(&self, editing: bool) -> &FilterOptions {
         self.filter_options[usize::from(editing)].get_or_init(|| {
             let mut kinds = BTreeSet::new();
@@ -186,6 +265,10 @@ impl Catalog {
     }
     pub fn prepare(&mut self) {
         self.search_index.take();
+        self.pilot_index.take();
+        if self.catalog_id == "gcg-api-en" {
+            self.repair_mixed_links();
+        }
         self.list_names.take();
         self.list_printings.take();
         self.filter_options = Default::default();
@@ -223,6 +306,35 @@ impl Catalog {
             c.art = c.variants.first().map(|(_, url)| url.clone());
         }
     }
+    // Older gcg-api conversions tagged every alternative as a trait if
+    // just one was a trait. Only repair names independently referenced as
+    // pilots in the same catalog, and never reinterpret an actual trait.
+    fn repair_mixed_links(&mut self) {
+        let mut names: HashSet<_> = self
+            .cards
+            .iter()
+            .filter_map(|c| c.link.as_deref())
+            .filter(|s| !s.contains(" / ") && !s.starts_with("Pilot with trait ("))
+            .map(str::to_owned)
+            .collect();
+        for t in self.cards.iter().flat_map(|c| &c.traits) {
+            names.remove(t);
+        }
+        for link in self.cards.iter_mut().filter_map(|c| c.link.as_mut()) {
+            if link.contains(" / ") && link.contains("Pilot with trait (") {
+                *link = link
+                    .split(" / ")
+                    .map(|part| {
+                        part.strip_prefix("Pilot with trait (")
+                            .and_then(|s| s.strip_suffix(')'))
+                            .filter(|s| names.contains(*s))
+                            .unwrap_or(part)
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" / ");
+            }
+        }
+    }
     pub fn card(&self, id: &str) -> Option<&Card> {
         if self.by_id.is_empty() {
             return self.cards.iter().find(|c| c.card_number == id);
@@ -251,12 +363,12 @@ impl Catalog {
             for (i, card) in self.cards.iter().enumerate() {
                 for (j, (id, _)) in card.variants.iter().enumerate() {
                     // Older custom catalogs can repeat a printing. Keep the first match.
-                    printings.entry(id.to_ascii_uppercase()).or_insert((i, j));
+                    printings.entry(list_id(id).into_owned()).or_insert((i, j));
                 }
             }
             printings
         });
-        let &(i, j) = printings.get(&id.to_ascii_uppercase())?;
+        let &(i, j) = printings.get(list_id(id).as_ref())?;
         let card = &self.cards[i];
         Some((card, &card.variants[j].0))
     }
@@ -424,7 +536,7 @@ impl SearchText {
     }
 }
 
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 #[serde(default)]
 pub struct Deck {
@@ -439,7 +551,7 @@ pub struct Deck {
     pub other: HashMap<String, serde_json::Value>,
     pub cover_card: Option<String>,
 }
-#[derive(Clone, Serialize, Deserialize, Default)]
+#[derive(Clone, Serialize, Deserialize, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 #[serde(default)]
 pub struct Game {
@@ -579,6 +691,29 @@ mod tests {
     use super::*;
     fn data() -> Catalog {
         serde_json::from_str(include_str!("../assets/sample-catalog.json")).unwrap()
+    }
+    #[test]
+    fn new_catalogs_reject_ambiguous_printings_and_rules() {
+        use serde_json::json;
+        let mut file: serde_json::Value =
+            serde_json::from_str(include_str!("../assets/sample-catalog.json")).unwrap();
+        file["printings"] = json!([{"printingId":"SMP-001","cardNumber":"SMP-001"},
+                                   {"printingId":"SMP-001_p1","cardNumber":"SMP-001"}]);
+        assert!(Catalog::checked(&file, true).is_ok());
+        for id in ["", "SMP-002", "smp-001", "SMP-001-P1", "SMP-001_P1"] {
+            let mut bad = file.clone();
+            bad["printings"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"printingId":id,"cardNumber":"SMP-001"}));
+            assert!(Catalog::checked(&bad, false).is_err(), "{id}");
+        }
+        file["rulesets"] = json!([{"id":"a"},{"id":"a"}]);
+        assert!(Catalog::checked(&file, true).is_err());
+        file["rulesets"] = json!([]);
+        file["printings"] = json!([{"printingId":"unused","cardNumber":"missing"}]);
+        assert!(Catalog::checked(&file, false).is_ok());
+        assert!(Catalog::checked(&file, true).is_err());
     }
     #[test]
     fn folding() {

@@ -17,7 +17,15 @@ public final class SyncMergeTest extends SyncMerge {
 
     JSONObject localQuery(String op,String arg) {
         calls.add(op);
-        if (op.equals("syncState")) return obj("deviceId","phone","revisions",phone);
+        if (op.equals("replayPage")) {
+            JSONObject page=new JSONObject(arg);
+            JSONArray revisions=page.getJSONArray("revisions"),rows=new JSONArray();
+            for (int i=0;i<revisions.length();i++) {
+                JSONObject r=revisions.getJSONObject(i);
+                rows.put(new JSONArray().put("hash"+r.getString("revisionId").substring(1)).put(r.toString()));
+            }
+            return page.put("revisions",rows);
+        }
         if (op.equals("mergeIndex")) {
             JSONArray hashes=new JSONArray();
             for (int i=0;i<phone.length();i++) hashes.put("hash"+i);
@@ -33,7 +41,8 @@ public final class SyncMergeTest extends SyncMerge {
         String payload=obj("batchId","test","revisions",rows).toString();
         return obj("batchId","test","count",rows.length(),"payload",payload);
     }
-    String postRaw(String path,String body) throws Exception {
+    String requestRaw(String path,String body) throws Exception {
+        if (body==null) return get(path).toString();
         return reply(path,new JSONObject(body)).toString();
     }
     JSONObject reply(String path,JSONObject request) throws Exception {
@@ -69,8 +78,11 @@ public final class SyncMergeTest extends SyncMerge {
     }
     JSONObject get(String path) {
         calls.add(path);
-        require(path.equals("sync/pull?after=0&limit=200"));
-        return obj("hasMore",false,"nextCursor",desktop.length(),"revisions",desktop);
+        require(path.startsWith("sync/pull?after=") && path.endsWith("&limit=200"));
+        int cursor=Integer.parseInt(path.substring(path.indexOf('=')+1,path.indexOf('&')));
+        JSONArray rows=new JSONArray();
+        while(cursor<desktop.length() && rows.length()<200) rows.put(desktop.getJSONObject(cursor++));
+        return obj("hasMore",cursor<desktop.length(),"nextCursor",cursor,"revisions",rows);
     }
     private String run(boolean incremental) throws Exception {
         JSONObject hello=incremental ? obj("mergeDiff",true) : new JSONObject();
@@ -97,22 +109,32 @@ public final class SyncMergeTest extends SyncMerge {
         for (int i=0;i<401;i++) initial.phone.put(row(i));
         require(initial.run(true).isEmpty() && initial.pushed==401 && initial.decoded==401);
         require(Collections.frequency(initial.calls,"mergeRows")==3);
+        SyncMergeTest replayPages=new SyncMergeTest();
+        for (int i=0;i<401;i++) replayPages.phone.put(row(i));
+        require(replayPages.run(false).isEmpty() && replayPages.pushed==401);
+        require(Collections.frequency(replayPages.calls,"replayPage")==3);
+        require(Collections.frequency(replayPages.calls,"mergeRows")==3);
         for (boolean advertised:new boolean[]{false,true}) {
             SyncMergeTest legacy=new SyncMergeTest();
             legacy.phone.put(row(0));
             legacy.desktop.put(row(0)).put(row(1));
             legacy.fullReplay=true;
             JSONArray fresh=new JSONObject(legacy.run(advertised)).getJSONArray("revisions");
-            require(legacy.pushed==1 && legacy.calls.contains("syncState") && !legacy.calls.contains("mergeRows"));
+            require(legacy.pushed==1 && legacy.calls.contains("mergeRows") && legacy.calls.contains("replayPage"));
             require(legacy.calls.contains("sync/diff")==advertised && fresh.length()==1);
         }
         SyncMerge opaque=new SyncMerge() {
             JSONObject get(String path) { throw new AssertionError(); }
             JSONObject localQuery(String op,String arg) {
                 if (op.equals("mergeIndex")) return obj("deviceId","phone","hashes",new JSONArray().put("h"));
+                if (op.equals("replayPage")) {
+                    require(arg.contains("\"ext\":1.0"));
+                    JSONArray rows=new JSONArray().put(new JSONArray().put("g").put("{\"ext\":1.0}"));
+                    return obj("nextCursor",1,"hasMore",false,"revisions",rows);
+                }
                 return obj("batchId","test","count",1,"payload","{\"batchId\":\"test\",\"revisions\":[{\"ext\":1.0}]}");
             }
-            String postRaw(String path,String body) {
+            String requestRaw(String path,String body) {
                 if (path.equals("sync/diff")) return "{\"send\":[[0,\"h\"]],\"receive\":[[1,\"g\"]]}";
                 if (path.equals("sync/push")) {
                     require(body.contains("\"ext\":1.0"));
@@ -123,6 +145,18 @@ public final class SyncMergeTest extends SyncMerge {
         };
         String payload=opaque.merge(obj("mergeDiff",true),obj("deviceId","phone","count",1)).getString("payload");
         require(payload.contains("\"ext\":1.0"));
+        String replay=opaque.merge(new JSONObject(),obj("deviceId","phone","count",1)).getString("payload");
+        require(replay.equals("{\"revisions\":[{\"ext\":1.0}]}"));
+        String rows="[{\"ext\":1.0,\"large\":18446744073709551615}]";
+        JSONObject local=obj("deviceId","phone","decks",rows,"revisions",rows,"keptFolders",new JSONArray());
+        String outgoing=outgoingMirror(local,new JSONObject(),"Phone",obj("catalogId","test","version",3),42,"quoted\"id");
+        require(outgoing.contains("\"decks\":"+rows) && outgoing.contains("\"revisions\":"+rows));
+        JSONObject parsed=new JSONObject(outgoing);
+        require(parsed.getLong("expectedGeneration")==42 && parsed.getString("requestId").equals("quoted\"id"));
+        require(parsed.getJSONObject("state").getString("catalog").equals("test@3"));
+        String incoming=incomingMirror("{\"decks\":"+rows+"}",new Pulled(1,rows),12);
+        require(incoming.contains("\"decks\":"+rows) && incoming.contains("\"revisions\":"+rows));
+        require(new JSONObject(incoming).getInt("expectedRevisions")==12);
         System.out.println("Incremental and legacy merge checks passed.");
     }
 }

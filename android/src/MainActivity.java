@@ -25,6 +25,7 @@ public final class MainActivity extends Activity {
     static { System.loadLibrary("lockon_mobile"); }
     private static native String request(String op, String arg, int n);
     private static native byte[] savedHistory(int stored);
+    private static native byte[] privateArchive(String catalog,String settings);
     private static LibraryJournal journal;
     // Serialize requests across configuration changes so saves finish before a new init.
     static final ExecutorService calls = Executors.newSingleThreadExecutor();
@@ -521,7 +522,6 @@ public final class MainActivity extends Activity {
     void showPage(String page){phone.show(page,true);}
     void openSection(String section){phone.showEditor(section,true);}
     void navigationChanged(){phone.navigationChanged();}
-    void browserDefaultsChanged(){editorState.defaultsChanged();}
     void filtersChanged(){if(phone!=null)phone.browser.filtersChanged();}
     void showTour(){
         if(isFinishing()||isDestroyed()||!ready||tour!=null)return;
@@ -666,43 +666,18 @@ public final class MainActivity extends Activity {
             return StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes.toByteArray())).toString();
         }
     }
-    // Accessed only on the serial calls worker. Keep at most two ordinary pages
-    // (e.g. Deck and Add). A mutation must evict both before a compact quantity
-    // response can modify any of their rows on the UI thread.
-    private final java.util.LinkedHashMap<String,JSONObject> pages=
-        new java.util.LinkedHashMap<>(4,.75f,true);
+    private final CatalogPages pages=new CatalogPages(MainActivity::request);
     JSONObject call(String op,String arg,int n)throws Exception{
-        String key=null;
-        JSONObject cached=null;
-        if(op.equals("view")){
-            key=n+":"+arg;
-            cached=pages.get(key);
-            // A hit still restores Rust's query, filters and deck-only mode.
-            if(cached!=null)op="bindView";
-        }else if(!op.equals("library")&&!op.equals("cardInfo")&&!op.equals("deckPane")){
-            pages.clear();
-        }
-        JSONObject reply=new JSONObject(request(op,arg,n));
-        if(reply.has("error"))throw new IOException(reply.getString("error"));
-        if(cached!=null)return cached;
-        if(key!=null&&reply.getJSONArray("cards").length()<=1500){
-            if(pages.size()==2)pages.remove(pages.keySet().iterator().next());
-            pages.put(key,reply);
-        }
-        return reply;
+        JSONArray all=cardFile==null?null:cardFile.optJSONArray("cards");
+        return pages.call(op,arg,n,all==null?0:all.length());
     }
     void saveDocument(Uri uri,int code){
         calls.execute(()->{
             try{
-                JSONObject doc=cardFile;
-                if(code==PRIVATE_EXPORT){
-                    JSONObject state=call("syncState","",0);
-                    doc=new JSONObject().put("format","lock-on-archive").put("formatVersion",1)
-                        .put("revisions",state.getJSONArray("revisions")).put("keptFolders",state.getJSONArray("keptFolders"))
-                        .put("catalog",cardFile).put("settings",preferences);
-                }
-                byte[] data=doc.toString().getBytes(StandardCharsets.UTF_8);
-                if(data.length>32*1024*1024)throw new IOException("Archive exceeds the 32 MiB import limit");
+                if(!storageReady)throw new IOException("Reopen the app to load your decks");
+                String catalog=cardFile.toString();
+                byte[] data=code==PRIVATE_EXPORT?privateArchive(catalog,preferences.toString()):catalog.getBytes(StandardCharsets.UTF_8);
+                if(data==null||data.length>32*1024*1024)throw new IOException("Could not prepare file. The import limit is 32 MiB.");
                 try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){
                     if(out==null)throw new IOException("Cannot open destination");
                     out.write(data);
@@ -830,7 +805,7 @@ public final class MainActivity extends Activity {
         boolean focus=switching||op.equals("new")||op.equals("duplicate")||op.equals("importFile")
             ||op.equals("paste")||op.equals("receiveCopies")||op.equals("archive")||op.equals("undoDelete");
         if(change){editorState.remember();ready=false;search.removeCallbacks(filter);search.setEnabled(false);}
-        EditorState.Position target=switching?editorState.destination(n):null;
+        EditorState.Position target=switching?editorState.destination(arg):null;
         final int selected=active;
         final int id=(searchOnly||change)?++generation:generation;
         calls.execute(()->{

@@ -42,14 +42,17 @@ pub fn convert(input: &Value, version: u64) -> Result<Value, String> {
         let rarity = s("rarity").replace(' ', "");
         let standard = printing == id;
         if standard || !cards.contains_key(id) {
-            let mut link = s("link").trim_matches(['[', ']']).to_string();
+            let raw_link = s("link");
+            let mut link = raw_link.trim_matches(['[', ']']).to_string();
             let trait_link = link.to_lowercase().contains("trait");
             if let Some(refs) = x["link_refs"].as_array().filter(|v| !v.is_empty()) {
                 link = refs
                     .iter()
                     .filter_map(Value::as_str)
                     .map(|v| {
-                        if trait_link {
+                        // The feed can list both (Trait) and [Name] in either
+                        // order. link_refs does not necessarily follow that order.
+                        if trait_link && !raw_link.contains(&format!("[{v}]")) {
                             format!("Pilot with trait ({v})")
                         } else {
                             v.to_string()
@@ -79,8 +82,18 @@ pub fn convert(input: &Value, version: u64) -> Result<Value, String> {
         };
         printings.push(json!({"printingId":printing,"cardNumber":id,"setCode":s("set_code"),"rarity":rarity,"language":"en","label":label,"isAlternateArt":!standard,"artworkUrl":s("image_url").starts_with("https://").then_some(s("image_url"))}));
     }
-    printings.sort_by_key(|p| p["printingId"].as_str().unwrap_or("").to_string());
+    printings.sort_by(|a, b| a["printingId"].as_str().cmp(&b["printingId"].as_str()));
     Ok(
-        json!({"format":"lock-on-catalog","formatVersion":1,"catalogId":"gcg-api-en","name":"Gundam Card Game (EN) · gcg-api","version":version,"source":"gcg-api · ODbL 1.0 · Card art and text © Bandai","cards":cards.values().collect::<Vec<_>>(),"printings":printings}),
+        json!({"format":"lock-on-catalog","formatVersion":1,"catalogId":"gcg-api-en","name":"Gundam Card Game (EN) · gcg-api","version":version,"source":"gcg-api · ODbL 1.0 · Card art and text © Bandai","cards":cards.into_values().collect::<Vec<_>>(),"printings":printings}),
     )
+}
+
+#[test]
+fn named_and_trait_links_are_classified_independently() {
+    let feed = json!([{"card_type":"UNIT","card_number":"A","product_id":"A",
+        "name":"Test","link":"(Group) Trait / [Pilot A]","link_refs":["Pilot A","Group"]}]);
+    assert_eq!(
+        convert(&feed, 1).unwrap()["cards"][0]["link"],
+        "Pilot A / Pilot with trait (Group)"
+    );
 }

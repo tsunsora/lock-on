@@ -189,6 +189,39 @@ impl State {
         self.page_images.replace(batch);
     }
 
+    // List rows use small thumbnails. On a layout switch, keep the deck
+    // model and its scroll anchor, but bind the image size for the new view.
+    pub(super) fn refresh_deck_art(&self, a: &App) {
+        if !self.catalog.art || a.get_screen() != 2 {
+            return;
+        }
+        let deck = self.deck();
+        let rows = a.get_rows();
+        let mut images = Batch::default();
+        if a.get_page_loading() && a.get_deck_cover().size().width == 0 {
+            a.set_deck_cover(images.image(
+                self,
+                self.cover(deck).and_then(|c| self.art_key(c, deck)),
+                Slot::Banner,
+            ));
+        }
+        for (i, mut tile) in rows.iter().enumerate() {
+            let Some(c) = self.catalog.card(&tile.id) else {
+                continue;
+            };
+            let print = self.preferred_in(c, deck, tile.in_side);
+            let key = c.variants.get(print).map(|v| &v.1).or(c.art.as_ref());
+            let image = images.image(self, key, Slot::Row(i));
+            // Keep a displayed thumbnail while fetching an evicted preview.
+            if image.size().width > 0 && image != tile.art {
+                tile.art = image;
+                tile.filled = true;
+                rows.set_row_data(i, tile);
+            }
+        }
+        self.page_art(a, images);
+    }
+
     pub(super) fn detail_art(&self, a: &App, mut batch: Batch) {
         a.set_detail_loading(batch.start(self));
         self.detail_images.replace(batch);
@@ -254,6 +287,20 @@ impl State {
                 assert!(tile.filled && tile.art.size().width > 0);
             }
         }
+        self.open(a, "prototype-0");
+        finish(self);
+        let rows = a.get_rows();
+        let widths: Vec<_> = rows.iter().map(|tile| tile.art.size().width).collect();
+        self.act(a, "toggle-view", 0).unwrap();
+        finish(self);
+        assert!(rows == a.get_rows());
+        if 30. * self.panels.scale * self.catalog.scale <= 72. {
+            assert!(rows.iter().all(|tile| tile.art.size().width <= 72));
+        }
+        self.act(a, "toggle-view", 0).unwrap();
+        finish(self);
+        assert!(rows == a.get_rows());
+        assert!(rows.iter().map(|tile| tile.art.size().width).eq(widths));
         self.navigate(a, 1);
         if let Some(card) = self.catalog.cards.iter().find(|c| c.variants.len() >= 2) {
             self.show_browser_card(a, card, 0);

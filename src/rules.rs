@@ -36,12 +36,23 @@ pub struct Combo {
     reason: String,
 }
 impl Rules {
+    pub fn validate_limits(&self) -> Result<(), String> {
+        if !(1..=5000).contains(&self.main_deck_size)
+            || self.max_copies < 1
+            || self.max_colors == 0
+            || self.restricted.values().any(|&n| n < 0)
+            || self.resource_max_copies.is_some_and(|n| n < 0)
+        {
+            return Err("Invalid ruleset limits".into());
+        }
+        Ok(())
+    }
     pub fn limit(&self, c: &Card, side: bool) -> i32 {
         if !c.playable() {
             return 0;
         }
         if side {
-            return i32::MAX;
+            return crate::transfer::MAX_COPIES;
         }
         self.restricted
             .get(&c.card_number)
@@ -51,6 +62,7 @@ impl Rules {
             } else {
                 self.max_copies
             })
+            .clamp(0, crate::transfer::MAX_COPIES)
     }
 }
 pub fn colors<'a>(d: &Deck, cat: &'a Catalog) -> BTreeSet<&'a str> {
@@ -96,7 +108,7 @@ impl serde::Serialize for Link {
     }
 }
 
-struct Pilot {
+pub(crate) struct Pilot {
     label: String,
     names: Vec<String>,
     traits: Vec<String>,
@@ -138,7 +150,7 @@ impl Pilot {
                 None => self
                     .names
                     .iter()
-                    .any(|n| !n.is_empty() && choice.contains(n.as_str())),
+                    .any(|n| !n.is_empty() && choice.trim().trim_matches(['[', ']']) == n),
             }
         })
     }
@@ -146,9 +158,17 @@ impl Pilot {
 
 pub fn matching_pilots<'a>(cat: &'a Catalog, condition: &str) -> impl Iterator<Item = &'a Card> {
     let link = condition.to_lowercase();
-    cat.cards
+    cat.pilot_index
+        .get_or_init(|| {
+            cat.cards
+                .iter()
+                .enumerate()
+                .filter_map(|(i, card)| Pilot::from_card(card).map(|pilot| (i, pilot)))
+                .collect()
+        })
         .iter()
-        .filter(move |c| Pilot::from_card(c).is_some_and(|pilot| pilot.matches(&link)))
+        .filter(move |(_, pilot)| pilot.matches(&link))
+        .map(|(i, _)| &cat.cards[*i])
 }
 
 #[derive(Default)]
@@ -339,23 +359,37 @@ pub fn score<'a>(games: impl Iterator<Item = &'a Game>) -> String {
         (w as f64 * 100.0 / (w + l + d) as f64).round() as i32
     )
 }
-pub fn changes(old: &Deck, now: &Deck) -> Vec<String> {
-    let keys: BTreeSet<_> = old
-        .entries
-        .iter()
-        .chain(&now.entries)
-        .map(|e| (&e.section, &e.card_number))
-        .collect();
-    let mut rows = vec![];
-    for (zone, id) in keys {
-        let (a, b) = (now.copies(id, zone), old.copies(id, zone));
-        if a != b {
-            rows.push(format!(
-                "{}   {id}      {a} → {b}",
-                if zone == "CONSIDERING" { "SIDE" } else { zone }
-            ));
+// Both viewers use the same section/number order. Keep references to the
+// printings so an art-only change is visible without copying either deck.
+pub fn card_changes<'a>(
+    from: &'a Deck,
+    to: &'a Deck,
+) -> impl Iterator<Item = (&'a str, &'a str, i32, i32)> {
+    let mut cards = BTreeMap::new();
+    for (i, deck) in [from, to].into_iter().enumerate() {
+        for e in &deck.entries {
+            let key = (e.section.as_str(), e.card_number.as_str());
+            let pair = cards.entry(key).or_insert([(0, None); 2]);
+            pair[i].0 += e.quantity;
+            pair[i].1 = e.printing_id.as_deref();
         }
     }
+    cards
+        .into_iter()
+        .filter_map(|((zone, id), [a, b])| (a != b).then_some((zone, id, a.0, b.0)))
+}
+
+pub fn changes(old: &Deck, now: &Deck) -> Vec<String> {
+    let mut rows: Vec<_> = card_changes(now, old)
+        .map(|(zone, id, a, b)| {
+            let zone = if zone == "CONSIDERING" { "SIDE" } else { zone };
+            if a == b {
+                format!("{zone}   {id}      Art changed")
+            } else {
+                format!("{zone}   {id}      {a} → {b}")
+            }
+        })
+        .collect();
     if rows.is_empty() {
         rows.push("Same card counts".into())
     }
@@ -364,6 +398,72 @@ pub fn changes(old: &Deck, now: &Deck) -> Vec<String> {
 #[cfg(test)]
 mod test {
     use super::*;
+    #[test]
+    fn mixed_legacy_links_match_whole_names_and_real_traits_after_reindexing() {
+        let mut cat: Catalog = serde_json::from_value(serde_json::json!({
+            "catalogId":"gcg-api-en","cards":[
+                {"cardNumber":"A","type":"UNIT","name":"One","link":"Pilot A"},
+                {"cardNumber":"B","type":"UNIT","name":"Two","link":"Pilot with trait (Pilot A) / Pilot with trait (Group)"},
+                {"cardNumber":"C","type":"PILOT","name":"Pilot"},
+                {"cardNumber":"D","type":"COMMAND","name":"Dual","text":"【Pilot】[Pilot A]"},
+                {"cardNumber":"E","type":"PILOT","name":"Other","traits":["Group"]}
+            ]
+        })).unwrap();
+        cat.prepare();
+        let condition = cat.card("B").unwrap().link.clone().unwrap();
+        assert_eq!(condition, "Pilot A / Pilot with trait (Group)");
+        let ids = |c: &Catalog| {
+            matching_pilots(c, &condition)
+                .map(|p| p.card_number.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&cat), ["D", "E"]);
+        cat.cards[3].text.clear();
+        cat.prepare();
+        assert_eq!(ids(&cat), ["E"]);
+    }
+    #[test]
+    fn version_changes_include_art_and_keep_sections_and_direction() {
+        let current: Deck = serde_json::from_value(serde_json::json!({"entries":[
+            {"cardNumber":"A","quantity":3},
+            {"cardNumber":"B","quantity":2,"section":"RESOURCE"},
+            {"cardNumber":"A","quantity":1,"section":"CONSIDERING","printingId":"alternate"}
+        ]}))
+        .unwrap();
+        let mut prior = current.clone();
+        prior.entries.reverse();
+        assert_eq!(changes(&prior, &current), ["Same card counts"]);
+        prior.entries[0].printing_id = None;
+        assert_eq!(changes(&prior, &current), ["SIDE   A      Art changed"]);
+        prior.entries.pop();
+        prior.entries[1].quantity = 4;
+        assert_eq!(
+            changes(&prior, &current),
+            [
+                "SIDE   A      Art changed",
+                "MAIN   A      3 → 0",
+                "RESOURCE   B      2 → 4"
+            ]
+        );
+    }
+
+    #[test]
+    fn quantity_controls_stop_at_the_storage_limit() {
+        let mut cat: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        cat.rules.max_copies = 1500;
+        let c = &cat.cards[0];
+        for side in [false, true] {
+            let limit = cat.rules.limit(c, side);
+            let mut d = Deck {
+                name: "Large".into(),
+                ..Deck::default()
+            };
+            d.adjust(c, c.section(side), 1000, limit);
+            d.adjust(c, c.section(side), 1, limit);
+            assert_eq!(d.count(c.section(side)), 1000);
+            crate::transfer::validate_snapshot(&d).unwrap();
+        }
+    }
     #[test]
     fn links_cover_every_trait_command_pilots_and_name_aliases() {
         let mut cat: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();

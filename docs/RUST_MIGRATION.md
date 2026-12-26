@@ -12,6 +12,8 @@ On Windows, close the app and back up your existing folder. If you installed wit
 
 ## Preserve history with a private archive
 
+Saving a private archive starts a new version on your next edit. This keeps the exported version available if you restore it on another device and merge the two libraries later.
+
 Finish edits and let any sync complete. Save the archive outside the app.
 
 - On Windows, choose **Settings → Data & updates → Private archive → Save archive**.

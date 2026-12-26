@@ -2,12 +2,145 @@
 use super::*;
 use model::fold;
 
-fn win_rate(d: &Deck) -> i32 {
-    if d.matches.is_empty() {
-        return -1;
+// A library refresh supplies an ordered snapshot. Keep only derived data
+// for that snapshot, never image handles or copies of the decks.
+#[derive(Default)]
+pub(super) struct LibraryIndex {
+    generation: Option<(u64, u64)>,
+    rows: Vec<LibraryRow>,
+    search: Vec<Vec<Rc<str>>>,
+}
+
+struct LibraryRow {
+    legal: bool,
+    colors: Vec<String>,
+    win_rate: i32,
+    record: String,
+}
+
+impl LibraryIndex {
+    fn prepare(&mut self, library: &Library, catalog: &Catalog, loaded_catalog: u64, query: &str) {
+        let generation = (library.generation, loaded_catalog);
+        if self.generation != Some(generation) || self.rows.len() != library.decks.len() {
+            self.rows = library
+                .decks
+                .iter()
+                .map(|r| {
+                    let status = Analysis::validation(catalog, &r.deck);
+                    let (win_rate, record) = match_record(&r.deck);
+                    LibraryRow {
+                        legal: !r.conflict && status.legal(),
+                        colors: status.colors.into_keys().collect(),
+                        win_rate,
+                        record,
+                    }
+                })
+                .collect();
+            self.search.clear();
+            self.generation = Some(generation);
+        }
+        if !query.is_empty() && self.search.is_empty() {
+            // Fold repeated card names and numbers once, on the first search.
+            // Search fields separately to avoid matches spanning two tags.
+            let mut fields = HashMap::<&str, Rc<str>>::new();
+            self.search = library
+                .decks
+                .iter()
+                .map(|r| {
+                    let d = &r.deck;
+                    let cards = d.entries.iter().flat_map(|entry| {
+                        std::iter::once(entry.card_number.as_str())
+                            .chain(catalog.card(&entry.card_number).map(|c| c.name.as_str()))
+                    });
+                    std::iter::once(d.name.as_str())
+                        .chain(d.tags.iter().map(String::as_str))
+                        .chain(cards)
+                        .map(|s| fields.entry(s).or_insert_with(|| Rc::from(fold(s))).clone())
+                        .collect()
+                })
+                .collect();
+        }
     }
-    (100.0 * d.matches.iter().filter(|g| g.result == "WIN").count() as f64 / d.matches.len() as f64)
-        .round() as i32
+
+    fn matches(&self, i: usize, query: &str) -> bool {
+        query.is_empty() || self.search[i].iter().any(|field| field.contains(query))
+    }
+}
+
+#[test]
+fn library_search_follows_edits_conflicts_and_catalog_replacements() {
+    let mut catalog: Catalog = serde_json::from_str(catalog::SAMPLE).unwrap();
+    let card = &mut catalog.cards[0];
+    card.kind = "UNIT".into();
+    card.name = "Üso".into();
+    card.colors = vec!["BLUE".into()];
+    catalog.rules.main_deck_size = 1;
+    catalog.prepare();
+    let mut library = Library::default();
+    let mut deck = Deck {
+        name: "Launch".into(),
+        tags: vec!["one".into(), "two".into()],
+        ..Default::default()
+    };
+    deck.adjust(&catalog.cards[0], "MAIN", 1, 4);
+    deck.entries.push(model::Entry {
+        card_number: "UNKNOWN-1".into(),
+        section: "CONSIDERING".into(),
+        quantity: 1,
+        printing_id: None,
+    });
+    library.decks.push(Record {
+        deck,
+        ..Default::default()
+    });
+    let mut index = LibraryIndex::default();
+    index.prepare(&library, &catalog, 0, "");
+    assert!(index.search.is_empty() && index.matches(0, ""));
+    assert!(index.rows[0].legal);
+    assert_eq!(index.rows[0].colors, ["BLUE"]);
+    assert_eq!(index.rows[0].win_rate, -1);
+    assert!(index.rows[0].record.is_empty());
+    index.prepare(&library, &catalog, 0, "uso");
+    for query in ["uso", "launch", "one", "two", "unknown-1"] {
+        assert!(index.matches(0, query));
+    }
+    assert!(!index.matches(0, "one two"));
+    library.generation += 1;
+    library.decks[0].deck.name = "New name".into();
+    library.decks[0].deck.matches = ["WIN", "LOSS", "DRAW"]
+        .map(|result| Game {
+            result: result.into(),
+            ..Default::default()
+        })
+        .into();
+    library.decks[0].conflict = true;
+    index.prepare(&library, &catalog, 0, "new");
+    assert!(!index.rows[0].legal && !index.matches(0, "launch"));
+    assert!(index.matches(0, "new"));
+    assert_eq!(index.rows[0].win_rate, 33);
+    assert_eq!(index.rows[0].record, "1–1  ·  33%");
+    catalog.cards[0].name = "Replacement".into();
+    catalog.cards[0].colors = vec!["GREEN".into()];
+    catalog.prepare();
+    index.prepare(&library, &catalog, 1, "uso");
+    assert!(!index.matches(0, "uso") && index.matches(0, "replacement"));
+    assert_eq!(index.rows[0].colors, ["GREEN"]);
+}
+
+fn match_record(d: &Deck) -> (i32, String) {
+    if d.matches.is_empty() {
+        return (-1, String::new());
+    }
+    let (mut wins, mut losses) = (0, 0);
+    for game in &d.matches {
+        match game.result.as_str() {
+            "WIN" => wins += 1,
+            "LOSS" => losses += 1,
+            _ => (),
+        }
+    }
+    let rate = (100.0 * wins as f64 / d.matches.len() as f64).round() as i32;
+    (rate, format!("{wins}–{losses}  ·  {rate}%"))
 }
 fn age(ms: i64) -> String {
     match (now() - ms) / 60_000 {
@@ -296,42 +429,31 @@ impl State {
                 .position(|name| *name == self.prefs.folder)
                 .map_or(0, |i| i + 3)
         };
+        let mut index = self.library_index.borrow_mut();
+        index.prepare(&self.lib, &self.catalog, self.loaded_catalog, q);
         let mut list = vec![];
-        for r in &self.lib.decks {
+        for (i, r) in self.lib.decks.iter().enumerate() {
             let d = &r.deck;
-            if !q.is_empty()
-                && !fold(&d.name).contains(q)
-                && !d.tags.iter().any(|t| fold(t).contains(q))
-                && !d.entries.iter().any(|e| {
-                    fold(&e.card_number).contains(q)
-                        || self
-                            .catalog
-                            .card(&e.card_number)
-                            .is_some_and(|c| fold(&c.name).contains(q))
-                })
-            {
+            if !index.matches(i, q) {
                 continue;
             }
-            let status = if !r.conflict && Analysis::validation(&self.catalog, d).legal() {
-                1
-            } else {
-                2
-            };
+            let summary = &index.rows[i];
+            let status = if summary.legal { 1 } else { 2 };
             let folder = d
                 .folder
                 .as_ref()
-                .and_then(|f| rail[3..rail.len() - 1].iter().position(|v| v == f))
+                .and_then(|f| rail[3..rail.len() - 1].binary_search(f).ok())
                 .map_or(rail.len() - 1, |i| i + 3);
             counts[0] += 1;
             counts[status] += 1;
             counts[folder] += 1;
             if selected == 0 || selected == status || selected == folder {
-                list.push((r, status == 1))
+                list.push((r, summary))
             }
         }
         match self.prefs.sort {
             1 => list.sort_by_cached_key(|(r, _)| r.deck.name.to_lowercase()),
-            2 => list.sort_by_cached_key(|(r, _)| std::cmp::Reverse(win_rate(&r.deck))),
+            2 => list.sort_by_key(|(_, summary)| std::cmp::Reverse(summary.win_rate)),
             _ => list.sort_by_key(|(r, _)| std::cmp::Reverse(r.updated)),
         }
         a.set_library_sort(self.prefs.sort.clamp(0, 2));
@@ -360,9 +482,9 @@ impl State {
             a.set_library_cards(items(
                 list.into_iter()
                     .enumerate()
-                    .map(|(i, (r, legal))| {
+                    .map(|(i, (r, summary))| {
                         let d = &r.deck;
-                        let colors = rules::colors(d, &self.catalog);
+                        let colors = &summary.colors;
                         let cover = self.cover(d);
                         let art = images.image(
                             self,
@@ -371,8 +493,8 @@ impl State {
                         );
                         let mut tile = self.deck_tile(
                             r,
-                            legal,
-                            colors.iter().next().copied().unwrap_or(""),
+                            summary.legal,
+                            colors.first().map_or("", String::as_str),
                             art,
                         );
                         tile.tag = age(r.updated).into();
@@ -384,14 +506,7 @@ impl State {
                             .collect::<String>()
                             .to_uppercase()
                             .into();
-                        tile.info = if d.matches.is_empty() {
-                            String::new()
-                        } else {
-                            let wins = d.matches.iter().filter(|g| g.result == "WIN").count();
-                            let losses = d.matches.iter().filter(|g| g.result == "LOSS").count();
-                            format!("{wins}–{losses}  ·  {}%", win_rate(d))
-                        }
-                        .into();
+                        tile.info = summary.record.as_str().into();
                         tile.marks = items(
                             colors
                                 .iter()

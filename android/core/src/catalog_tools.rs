@@ -2,10 +2,7 @@ use super::Session;
 use crate::model::{Card, Catalog, Deck};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{
-    cmp::Reverse,
-    collections::{BTreeSet, HashSet},
-};
+use std::{cmp::Reverse, collections::BTreeSet};
 #[path = "../../../src/catalog_format.rs"]
 mod common;
 pub use common::release_rank;
@@ -135,67 +132,7 @@ pub fn results<'a>(
 }
 fn checked(text: &str) -> Result<Catalog, String> {
     let raw: Value = serde_json::from_str(text).map_err(|_| "Invalid catalog JSON")?;
-    if raw["catalogId"]
-        .as_str()
-        .is_none_or(|v| v.trim().is_empty())
-        || raw["version"].as_u64().is_none()
-        || raw.get("formatVersion").is_some_and(|v| v != 1)
-        || raw.get("format").is_some_and(|v| v != "lock-on-catalog")
-    {
-        return Err("Unsupported card catalog or version".into());
-    }
-    let mut cat: Catalog = serde_json::from_str(text).map_err(|_| "Invalid cards or rules")?;
-    let mut ids = HashSet::new();
-    if cat.cards.is_empty()
-        || cat.cards.iter().any(|c| {
-            c.name.trim().is_empty()
-                || c.card_number.trim().is_empty()
-                || !ids.insert(c.card_number.as_str())
-                || c.colors
-                    .iter()
-                    .any(|v| !["BLUE", "RED", "GREEN", "WHITE", "PURPLE"].contains(&v.as_str()))
-        })
-    {
-        return Err("Empty catalog, invalid card, duplicate ID or unknown color".into());
-    }
-    let mut prints = HashSet::new();
-    for p in raw["printings"].as_array().into_iter().flatten() {
-        let id = p["printingId"].as_str().ok_or("Missing printing ID")?;
-        if id.is_empty()
-            || !prints.insert(id)
-            || !ids.contains(p["cardNumber"].as_str().unwrap_or(""))
-        {
-            return Err("Duplicate or unlinked printing".into());
-        }
-    }
-    let mut rules = HashSet::new();
-    for r in raw["rulesets"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .chain(raw.get("rules"))
-    {
-        let parsed: crate::rules::Rules =
-            serde_json::from_value(r.clone()).map_err(|_| "Invalid rules")?;
-        if !(1..=5000).contains(&parsed.main_deck_size)
-            || parsed.max_copies < 1
-            || parsed.max_colors == 0
-            || parsed.restricted.values().any(|&n| n < 0)
-            || parsed.resource_max_copies.is_some_and(|n| n < 0)
-        {
-            return Err("Invalid ruleset limits".into());
-        }
-    }
-    for r in raw["rulesets"].as_array().into_iter().flatten() {
-        if !rules.insert(
-            r["id"]
-                .as_str()
-                .filter(|v| !v.is_empty())
-                .ok_or("Missing rule ID")?,
-        ) {
-            return Err("Duplicate rule ID".into());
-        }
-    }
+    let mut cat = Catalog::checked(&raw, true)?;
     cat.prepare();
     Ok(cat)
 }

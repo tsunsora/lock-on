@@ -160,7 +160,7 @@ final class CatalogTools {
             if(restart){cachePalette();a.recreate();}
             else {
                 if(key.equals("settings.autoDeckColors")||key.equals("settings.cardSort")||key.equals("settings.deckAsCards"))
-                    a.browserDefaultsChanged();
+                    a.editorState.defaultsChanged(key);
                 if(settingsPanel!=null)refreshPanel();
                 else a.notice("Setting saved");
             }

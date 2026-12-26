@@ -3867,7 +3867,11 @@ export component App inherits Window {
         }
         if root.editor-section==2: Rectangle {
             x:14px;y:110px;width:parent.width - 28px;height:parent.height - 124px;
-            if root.main-count < 11 || root.hand.length==0: Label {text:"Add at least 11 main deck cards to test your hand.";wrap:word-wrap;horizontal-alignment:center;}
+            if root.main-count < 11 || root.hand.length==0: Label {
+                text:root.main-count < 11 ? "Add at least 11 main deck cards to test your hand." :
+                    root.main-count > 5000 ? "Practice supports up to 5,000 main deck cards." : "Card numbers are too large for practice.";
+                wrap:word-wrap;horizontal-alignment:center;
+            }
             if root.main-count >= 11 && root.hand.length>0: Rectangle {
                 Heading {x:0px;y:0px;height:36px;width:parent.width - 108px;text:root.playing ? "Turn " + (root.draws+1) + "  ·  " + root.remaining + " left" : "Opening hand";}
                 Action {x:parent.width - 96px; y:0px;width:96px;height:34px;label:"Restart";fire=>{root.act("section-game",0);}}
@@ -3936,19 +3940,19 @@ export component App inherits Window {
                         pick := TouchArea {
                             mouse-cursor:pointer;
                             accessible-role:button; accessible-label:root.hand[i].title;
-                            accessible-action-default => { root.inspect(root.hand[i].id); }
+                            accessible-action-default => { root.act("inspect-hand", i); }
                             changed has-hover => {
                                 if self.has-hover { test-area.hovered=i; }
                                 else if test-area.hovered==i { test-area.hovered=-1; }
                             }
-                            clicked=>{root.inspect(root.hand[i].id);}
+                            clicked=>{root.act("inspect-hand", i);}
                         }
                         key := ButtonKeys {
                             changed has-focus => {
                                 if self.has-focus { test-area.focused-index=i; }
                                 else if test-area.focused-index==i { test-area.focused-index=-1; }
                             }
-                            activate => {root.inspect(root.hand[i].id);}
+                            activate => {root.act("inspect-hand", i);}
                         }
                     }
                     if test-area.show-shields: Rectangle {
@@ -3966,7 +3970,7 @@ export component App inherits Window {
                         arrival:clamp((deal-clock.elapsed - i*18ms)/190ms,0,1);
                         card:root.shields[i]; turn: !root.playing ? 0 : root.reveal ? self.progress : 1 - self.progress;
                         if root.playing && root.reveal: TouchArea {
-                            mouse-cursor:pointer;clicked=>{root.inspect(root.shields[i].id);}
+                            mouse-cursor:pointer;clicked=>{root.act("inspect-shield", i);}
                         }
                     }
                 }

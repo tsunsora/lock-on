@@ -12,6 +12,12 @@
 - The [catalog format](CATALOG_FORMAT.md) describes cards, printings and optional rulesets. Both apps can start with the bundled sample. The full release adds the card catalog and artwork for offline use.
 - [Rules](../src/rules.rs) check decks against the selected ruleset. [Transfer validation](../src/transfer.rs) also allows incomplete decks and unknown card numbers so a saved list can move between different catalogs.
 
+### Browsing and editing
+
+Windows caches library row summaries for the current library and catalog. The first search prepares the searchable fields. Android's [catalog page cache](../android/src/CatalogPages.java) runs on the serial JNI worker. When it has a complete set of card tiles, a search or sort can reuse them in the order returned by Rust. Even a cache hit rebinds the query so subsequent edits use the visible filters. Mutations invalidate the cached pages.
+
+Practice checks the Main count and expanded card number size before shuffling. Both clients cap the pile at 5,000 cards and 32 MiB of card numbers. Larger decks remain available for backup and editing.
+
 ### Resetting a local profile
 
 After explicit confirmation, Windows stops sync and skips the usual window save and install-on-exit. [Reset](../src/reset.rs) preserves the installed catalog, bundled artwork and separately saved files. [Store](../src/store.rs) clears revision edges, revisions, peers and configuration in one transaction, including the old pairing keys. It creates a new device ID in that transaction to prevent an automatic import from an older Rust profile. A reset sends no deck deletions to peers. Android asks the OS to clear this app's own data. Both platforms close the app and start fresh on the next launch.
@@ -22,7 +28,7 @@ A revision holds a deck snapshot, a revision ID, the device that made it and its
 
 When separate devices edit the same version independently, both new heads remain available for review. Resolving a conflict creates a revision referencing the reviewed heads. If the heads change while the user is comparing versions, the app requires another review. Match records are combined by ID. Restoring an earlier card list keeps the current metadata and match records.
 
-Windows reuses the version list during selection. Android loads [32 summaries at a time](../android/core/src/versions.rs) and fetches extra comparisons and confirmation details for the selected revision. Each request checks the original deck ID and ordered heads.
+Windows reuses the version list during selection. Android loads [32 summaries at a time](../android/core/src/versions.rs) and fetches extra comparisons and confirmation details for the selected revision. Each request checks the original deck ID and ordered heads. Windows also checks the previous snapshot before saving because an unpublished autosave can change without changing its ID. Both clients compare card counts and artwork by section and card number.
 
 ## Local network
 
@@ -39,3 +45,5 @@ When both peers support [incremental merge](../android/src/SyncMerge.java), they
 ## Backup and recovery
 
 A regular JSON backup carries current active decks. The private migration archive also includes history, deleted versions and conflicting revisions. Neither is a substitute for keeping pairing credentials private. The [migration guide](RUST_MIGRATION.md) covers importing each format and verifying the result. The [fixtures](../fixtures) contain synthetic examples for compatibility tests.
+
+Producing a private archive ends any open autosave group. Later edits get new revision IDs so a second device can restore the archive and merge even if the original device kept editing before its first sync. Android passes encoded history through Java during export, full replay and mirroring to preserve numeric extension fields.

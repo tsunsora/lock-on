@@ -6,12 +6,7 @@ use serde_json::json;
 
 pub fn request(p: &mut Practice, cat: &Catalog, deck: &Deck, arg: &str) -> Result<String, String> {
     match arg {
-        "deal" => {
-            if !(5..=5000).contains(&deck.count("MAIN")) {
-                return Err("Practice needs 5 to 5,000 main cards.".into());
-            }
-            *p = Practice::deal(deck);
-        }
+        "deal" => *p = Practice::deal(deck)?,
         "keep" | "draw" | "mulligan" => p.play(arg),
         "resume" => (),
         _ => return Err("Unknown practice action".into()),

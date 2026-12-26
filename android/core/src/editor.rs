@@ -1,6 +1,7 @@
 use crate::{
     Session,
     history::{self, History, Result},
+    journal::Batch,
     model::{Card, Catalog, Deck, Entry, Game},
     rules, transfer,
 };
@@ -275,6 +276,19 @@ impl Session {
         if loading && (!self.draft || !self.history.revisions.is_empty()) {
             return Err("Library already open".into());
         }
+        let (key, d) = &self.library[self.active];
+        let quantity_edit = matches!(op, "step" | "adjust" | "move" | "side" | "addPrinting");
+        if quantity_edit && let Some(last) = self.open_quantity_revision() {
+            let time = history::now();
+            if (0..1_800_000).contains(&time.saturating_sub(last.created_at)) {
+                if !crate::can_edit(cat, d) {
+                    return Err("This deck is read-only".into());
+                }
+                let mut next = d.clone();
+                edit(cat, &mut next, op, arg, n)?;
+                return self.amend_quantity(next, time).map(Some);
+            }
+        }
         let mut h = if op == "loadJournal" {
             History::load_journal(arg)?
         } else if private {
@@ -282,11 +296,8 @@ impl Session {
         } else {
             self.history.clone()
         };
-        let (key, d) = &self.library[self.active];
         let mut focus = key.clone();
-        let quantity_edit = matches!(op, "step" | "adjust" | "move" | "side" | "addPrinting");
         let mut edited = None;
-        let mut amended = false;
         match op {
             "loadJournal" => {}
             "load" if private => {}
@@ -423,37 +434,22 @@ impl Session {
                         next.folder = Some(name.to_string());
                     }
                 }
-                // Fold a burst of local quantity taps into one editable version.
-                // An ID made visible to sync is never amended.
-                if quantity_edit
-                    && let Some(last) = h.revisions.last_mut()
-                    && self.open_quantity_edit.as_ref() == Some(&last.revision_id)
-                    && last.deck_id == *key
-                    && last.origin_device_id == h.device_id
-                    && (0..1_800_000).contains(&(history::now() - last.created_at))
-                {
-                    let last = std::sync::Arc::make_mut(last);
-                    amended = true;
-                    last.snapshot = next.clone();
-                    last.created_at = history::now();
-                } else {
-                    h.commit(key, &next)?;
-                }
+                h.commit(key, &next)?;
                 if quantity_edit {
                     edited = Some(next);
                 }
             }
         }
         let mut sizes = self.sizes;
-        let start = self.history.revisions.len() - usize::from(amended);
+        let start = self.history.revisions.len();
         let (previous, sizes, encoded) = if let Some(next) = edited {
             sizes.backup = if sizes.backup == 0 {
                 // First edit of a previously unsaved draft.
-                transfer::encode(&[(key.clone(), next.clone())], i64::MAX)?.len()
+                transfer::encode_refs([(key.as_str(), &next)], i64::MAX)?.len()
             } else {
                 sizes.edited_backup(d, &next)?
             };
-            let (sizes, encoded) = sizes.batch(&h, start, amended)?;
+            let (sizes, encoded) = sizes.batch(&h, Batch::Append(start))?;
             let old = std::mem::replace(&mut self.library[self.active].1, next);
             self.draft = false;
             (Some(old), sizes, encoded)
@@ -472,7 +468,12 @@ impl Session {
                 library.iter().position(|(k, _)| *k == focus).unwrap_or(0)
             };
             sizes.backup = transfer::encode(&library, i64::MAX)?.len();
-            let (sizes, encoded) = sizes.batch(&h, start, false)?;
+            let batch = if loading {
+                Batch::Measure
+            } else {
+                Batch::Append(start)
+            };
+            let (sizes, encoded) = sizes.batch(&h, batch)?;
             self.library = library;
             self.active = active;
             self.draft = draft;

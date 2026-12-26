@@ -95,7 +95,8 @@ struct DeckStatus<'a> {
 struct Screen<'a> {
     #[serde(flatten)]
     status: DeckStatus<'a>,
-    ids: Vec<&'a str>,
+    #[serde(rename = "deckId")]
+    deck_id: &'a str,
     #[serde(flatten)]
     rows: Tiles<'a>,
     editable: bool,
@@ -240,6 +241,33 @@ fn can_edit(cat: &Catalog, deck: &Deck) -> bool {
 }
 
 impl Session {
+    // Catalog and settings are already encoded by JSONObject on the serial
+    // worker. Write the revisions directly so Android cannot coerce extension
+    // numbers (e.g. 1.0 to 1) or round IDs while re-encoding the history.
+    fn private_archive(&mut self, catalog: &str, settings: &str) -> Option<Vec<u8>> {
+        let mut bytes = format!(
+            r#"{{"format":"lock-on-archive","formatVersion":1,"catalog":{catalog},"settings":{settings},"keptFolders":"#
+        )
+        .into_bytes();
+        serde_json::to_writer(&mut bytes, &self.history.kept_folders).ok()?;
+        bytes.extend_from_slice(br#","revisions":["#);
+        for (i, revision) in self.history.revisions.iter().enumerate() {
+            if i > 0 {
+                bytes.push(b',');
+            }
+            serde_json::to_writer(&mut bytes, revision).ok()?;
+            if bytes.len() > transfer::MAX_BYTES {
+                return None;
+            }
+        }
+        bytes.extend_from_slice(b"]}");
+        if bytes.len() > transfer::MAX_BYTES {
+            return None;
+        }
+        self.open_quantity_edit = None;
+        Some(bytes)
+    }
+
     fn request(&mut self, op: &str, arg: &str, n: i32) -> Result<String, String> {
         if matches!(op, "init" | "prepare") {
             let mut cat: Catalog = serde_json::from_str(arg).map_err(|_| "Invalid catalog")?;
@@ -273,7 +301,13 @@ impl Session {
         let mut previous = None;
         if matches!(
             op,
-            "syncState" | "switch" | "versions" | "keepVersion" | "export"
+            "syncState"
+                | "mirrorState"
+                | "mirrorId"
+                | "switch"
+                | "versions"
+                | "keepVersion"
+                | "export"
         ) {
             self.open_quantity_edit = None;
         }
@@ -293,7 +327,7 @@ impl Session {
                     ),
                 });
             }
-            "syncId" => {
+            "syncId" | "mirrorId" => {
                 return Ok(
                     json!({"deviceId":self.history.device_id,"count":self.history.revisions.len()})
                         .to_string(),
@@ -304,6 +338,8 @@ impl Session {
                 return merge::index(&self.history);
             }
             "mergeRows" => return merge::rows(&self.history, arg),
+            "replayPage" => return merge::replay_page(arg),
+            "mirrorState" => return self.history.mirror_state(&self.library),
             "syncState" => return Ok(self.history.state(&self.library).to_string()),
             "shareCopies" => {
                 if self.draft {
@@ -378,8 +414,11 @@ impl Session {
                 self.query = arg.to_owned();
                 self.deck_only = n == 1;
             }
-            "view" | "startView" | "bindView" => {
+            "view" | "startView" | "bindView" | "catalogIds" => {
                 let view: View = serde_json::from_str(arg).map_err(|_| "Invalid view")?;
+                if op == "catalogIds" && n != 0 {
+                    return Err("Expected catalog view".into());
+                }
                 if op == "startView"
                     && let Some(i) = self.library.iter().position(|(id, _)| *id == view.id)
                 {
@@ -393,13 +432,28 @@ impl Session {
                 if op == "bindView" {
                     return Ok("{}".into());
                 }
+                // Java has all tiles for this deck and catalog. Reuse the same
+                // ordering and filters as tiles() and send only the matching IDs.
+                if op == "catalogIds" {
+                    #[derive(Serialize)]
+                    struct Selection<'a> {
+                        matches: Vec<&'a str>,
+                    }
+                    let colors = rules::colors(&self.library[self.active].1, cat);
+                    let cards =
+                        catalog_tools::results(cat, &self.query, &self.filters, &colors, None);
+                    return encode_reply(Selection {
+                        matches: cards.iter().map(|c| c.card_number.as_str()).collect(),
+                    });
+                }
             }
             _ => previous = self.mutate(op, arg, n)?,
         }
         let cat = self.catalog.as_ref().ok_or("Load a catalog first")?;
         let deck = &self.library[self.active].1;
         let mut analysis = rules::Analysis::validation(cat, deck);
-        let conflicted = self.history.conflict(&self.library[self.active].0);
+        let conflicted = self.open_quantity_revision().is_none()
+            && self.history.conflict(&self.library[self.active].0);
         let editable = !conflicted && can_edit(cat, deck);
         if conflicted {
             analysis
@@ -450,7 +504,7 @@ impl Session {
             }
         }
         encode_reply(Screen {
-            ids: self.library.iter().map(|(id, _)| id.as_str()).collect(),
+            deck_id: &self.library[self.active].0,
             rows: tiles(
                 cat,
                 deck,
@@ -466,6 +520,28 @@ impl Session {
 }
 
 static STATE: Mutex<Option<Session>> = Mutex::new(None);
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_lockon_rustlab_MainActivity_privateArchive(
+    mut env: JNIEnv,
+    _: JClass,
+    catalog: JString,
+    settings: JString,
+) -> jbyteArray {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let catalog: String = env.get_string(&catalog).ok()?.into();
+        let settings: String = env.get_string(&settings).ok()?.into();
+        let bytes = STATE
+            .lock()
+            .ok()?
+            .as_mut()?
+            .private_archive(&catalog, &settings)?;
+        env.byte_array_from_slice(&bytes).ok().map(|a| a.into_raw())
+    }))
+    .ok()
+    .flatten()
+    .unwrap_or(std::ptr::null_mut())
+}
 
 // The serial JNI queue saves immediately after a mutation. Avoid allocating
 // an escaped JSON envelope and a Java UTF-16 copy of the entire journal.
@@ -770,6 +846,38 @@ mod mobile_tests {
     }
 
     #[test]
+    fn compact_catalog_matches_full_pages_and_binds_future_edits() {
+        let mut s = Session::default();
+        run(&mut s, "init", catalog::SAMPLE, 0);
+        run(&mut s, "step", "SMP-001", 1);
+        run(&mut s, "step", "SMP-008", 1);
+        for sort in 0..=6 {
+            for query in ["", "smp", "missing"] {
+                let view = json!({
+                    "query":query,"filters":{"sort":sort,"deck_colors":true,"types":["UNIT"]}
+                })
+                .to_string();
+                let full = run(&mut s, "view", &view, 0);
+                let ids: Vec<_> = full["cards"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|c| &c["id"])
+                    .collect();
+                run(&mut s, "search", "", 1);
+                assert_eq!(run(&mut s, "catalogIds", &view, 0), json!({"matches":ids}));
+            }
+        }
+        assert!(s.request("catalogIds", "bad", 0).is_err());
+        assert!(s.request("catalogIds", r#"{"filters":{}}"#, 1).is_err());
+        // The most recent query has no results. Losing a color has no effect
+        // on its membership, so the next edit still returns just counts.
+        let edit = run(&mut s, "step", "SMP-008", -1);
+        assert_eq!(edit["qty"], 0);
+        assert!(edit.get("cards").is_none());
+    }
+
+    #[test]
     fn cached_view_rebinds_query_filters_and_deck_mode_without_rows() {
         let mut s = Session::default();
         run(&mut s, "init", catalog::SAMPLE, 0);
@@ -1052,6 +1160,13 @@ mod mobile_tests {
         assert!(edit.get("cards").is_none());
         let view = r#"{"filters":{"deck_colors":true}}"#;
         let full = s.request("view", view, 0).unwrap();
+        let ids = s.request("catalogIds", view, 0).unwrap();
+        eprintln!(
+            "Catalog {} bytes, ordered IDs {} bytes",
+            full.len(),
+            ids.len()
+        );
+        assert!(ids.len() < full.len() / 10);
         let last = s.request("step", "EB01-001", -1).unwrap();
         let first = s.request("step", "EB01-001", 1).unwrap();
         eprintln!(

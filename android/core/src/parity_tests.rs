@@ -238,6 +238,41 @@ fn mirror_preserves_prior_history_and_rejects_stale_request() {
     assert_eq!(b.history.revisions[0].snapshot.name, "Previous");
 }
 #[test]
+fn private_archive_keeps_numeric_extensions_and_freezes_exported_edits() {
+    let mut s = start();
+    let settings = r#"{"settings.start":"DECKS"}"#;
+    let empty = s.private_archive(catalog::SAMPLE, settings).unwrap();
+    let read = |data: &[u8]| transfer::archive(std::str::from_utf8(data).unwrap()).unwrap();
+    assert!(read(&empty).revisions.is_empty());
+
+    let mut backup: Value =
+        serde_json::from_str(include_str!("../../../fixtures/kotlin-backup.json")).unwrap();
+    backup["decks"][0]["snapshot"]["ext"] = json!({"number":1.0, "id":u64::MAX});
+    request(&mut s, "load", &backup.to_string(), 0);
+    request(&mut s, "new", "雪", 0);
+    request(&mut s, "step", "SMP-001", 1);
+    assert!(s.open_quantity_edit.is_some());
+    let data = s.private_archive(catalog::SAMPLE, settings).unwrap();
+    let archive = read(&data);
+    assert!(s.open_quantity_edit.is_none());
+    assert_eq!(archive.settings["settings.start"], "DECKS");
+    assert_eq!(json!(archive.kept_folders), json!(s.history.kept_folders));
+    assert_eq!(json!(archive.revisions), json!(s.history.revisions));
+    assert!(archive.revisions[0]["snapshot"]["ext"]["number"].is_f64());
+    assert_eq!(archive.revisions[0]["snapshot"]["ext"]["id"], u64::MAX);
+    let mut imported = start();
+    request(
+        &mut imported,
+        "archive",
+        std::str::from_utf8(&data).unwrap(),
+        0,
+    );
+    assert_eq!(json!(imported.library), json!(s.library));
+    request(&mut s, "step", "SMP-001", 1);
+    assert_eq!(s.history.revisions.len(), archive.revisions.len() + 1);
+}
+
+#[test]
 fn archive_reimport_isolated_and_all_history_roundtrips() {
     let mut a = start();
     let data = include_str!("../../../fixtures/kotlin-archive.json");
@@ -495,6 +530,8 @@ fn switch_builds_only_the_destination_view_without_mutating_history() {
     assert_eq!(s.active, 1);
     assert_eq!(s.query, "Crimson");
     let page = request(&mut s, "switch", &view.to_string(), 0);
+    assert_eq!(page["deckId"], view["id"]);
+    assert!(page.get("ids").is_none());
     assert_eq!(page["deck"]["name"], "First");
     assert_eq!(page["cards"].as_array().unwrap().len(), 2);
     assert_eq!(page["cards"][0]["id"], "SMP-001");

@@ -13,7 +13,7 @@ fn err(e: impl ToString) -> String {
     e.to_string()
 }
 fn validate(d: &Deck) -> Result<()> {
-    transfer::encode(&[("check".into(), d.clone())], 0).map(|_| ())
+    transfer::encode_refs([("check", d)], 0).map(|_| ())
 }
 
 #[path = "../../../src/lists.rs"]
@@ -36,14 +36,6 @@ fn qr(text: &str) -> Result<String> {
 fn preview(cat: &Catalog, input: &str) -> Result<String> {
     if input.len() > 1024 * 1024 {
         return Err("Use Import backup for files larger than 1 MiB".into());
-    }
-    if let Ok(v) = serde_json::from_str::<Value>(input.trim_start_matches('\u{feff}'))
-        && v["format"] == "lock-on-archive"
-    {
-        return Err(
-            "Use Settings → Backups & migration → Import private archive to keep your history."
-                .into(),
-        );
     }
     let decks = lists::import(input, cat, "")?;
     let mut summary = Vec::new();

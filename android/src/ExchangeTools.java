@@ -509,19 +509,27 @@ final class ExchangeTools {
 
     /** Draw in desktop poster coordinates except for the integer-pixel QR modules. */
     private static final class Poster {
-        private static final int WIDTH = 1200, HEADER = 428, ROW = 646, FOOTER = 464;
+        private static final int WIDTH = 1200, HEADER = 428, BANNER = 376, ROW = 646, FOOTER = 464;
         private static final float SCALE = WIDTH / 2160f;
-        private static final int BG = 0xff0d131e, PANEL = 0xff1e2c40, ACCENT = 0xff96cdff,
-                MUTED = 0xffb6c8df, INK = 0xfff7faff;
+        private static final int BG = 0xff0c1019, PANEL = 0xff1d2738,
+                MUTED = 0xffb0bdd2, INK = 0xfff6f9ff, RULE = 0xff3c4a61;
         private final MainActivity owner;
         private final Typeface heading;
         private final Canvas canvas = new Canvas();
         private final Paint brush = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+        private final Path quantity = new Path();
 
         Poster(MainActivity owner) {
             this.owner = owner;
             heading = Typeface.createFromAsset(owner.getAssets(), "quicksand-bold.ttf");
+            // Only the two outside corners of the quantity tab are round.
+            quantity.moveTo(12, 0);
+            quantity.lineTo(120, 0);
+            quantity.lineTo(94, 72);
+            quantity.arcTo(0, 48, 24, 72, 90, 90, false);
+            quantity.arcTo(0, 0, 24, 24, 180, 90, false);
+            quantity.close();
         }
 
         Bitmap draw(JSONObject data) throws Exception {
@@ -538,7 +546,7 @@ final class ExchangeTools {
                 float x = 72 + ((5 - cols) / 2f + i % 5) * 409;
                 card(cards.getJSONObject(i), x, HEADER + i / 5 * ROW);
             }
-            curve(data, bottom);
+            footer(data, bottom);
             canvas.restore();
             String grid = data.optString("grid");
             if (!grid.isEmpty()) {
@@ -575,19 +583,18 @@ final class ExchangeTools {
             return measured;
         }
 
-        private int color(String name) {
-            switch (name) {
-                case "BLUE": return 0xff3b7be8;
-                case "GREEN": return 0xff2e9e5b;
-                case "RED": return 0xffd9443b;
-                case "PURPLE": return 0xffa36dee;
-                case "WHITE": return 0xffd9dde6;
-                default: return 0xff7a8296;
-            }
-        }
-
-        private String countLabel(int total) {
-            return total + (total == 1 ? " card" : " cards");
+        private void reticle(float x, float y, float radius, int color) {
+            canvas.save();
+            canvas.translate(x, y);
+            canvas.scale(radius / 28f, radius / 28f);
+            brush.setColor(color);
+            brush.setStyle(Paint.Style.STROKE);
+            brush.setStrokeWidth(6);
+            canvas.drawCircle(0, 0, 18, brush);
+            canvas.drawLines(new float[]{-28,0,-18,0, 18,0,28,0, 0,-28,0,-18, 0,18,0,28}, brush);
+            brush.setStyle(Paint.Style.FILL);
+            canvas.drawCircle(0, 0, 6, brush);
+            canvas.restore();
         }
 
         // Follow the library's focal strip (src/art.rs). The pilot or unit can
@@ -621,84 +628,147 @@ final class ExchangeTools {
             return center / 100f;
         }
 
-        private void header(JSONObject data) throws Exception {
-            brush.setColor(0xff172538);
-            canvas.drawRect(0, 0, 2160, HEADER, brush);
-            Bitmap cover = art(data.optString("cover"), 1);
-            if (cover != null) {
-                int w = cover.getWidth(), h = cover.getHeight();
-                int height = Math.min(h, Math.max(1, Math.round(.76f * w * HEADER / 1480)));
-                int top = Math.max(0, Math.min(h - height, Math.round(coverCenter(cover) * h - height / 2f)));
-                Rect src = new Rect((int)(w * .17f), top, Math.round(w * .93f), top + height);
-                canvas.drawBitmap(cover, src, new Rect(680, 0, 2160, HEADER), brush);
-                cover.recycle();
-                brush.setShader(new LinearGradient(680, 0, 1820, 0,
-                        new int[]{0xff172538, 0x8c172538, 0x00172538}, new float[]{0, 800f/1140, 1}, Shader.TileMode.CLAMP));
-                canvas.drawRect(0, 0, 2160, HEADER, brush);
-            }
-            brush.setShader(new LinearGradient(0, 90, 0, HEADER, 0x000d131e, BG, Shader.TileMode.CLAMP));
-            canvas.drawRect(0, 0, 2160, HEADER, brush);
-            brush.setShader(null);
-            brush.setColor(ACCENT);
-            brush.setStyle(Paint.Style.STROKE);
-            brush.setStrokeWidth(7);
-            canvas.drawCircle(102, 92, 19, brush);
-            canvas.drawLines(new float[]{72,92,81,92, 123,92,132,92, 102,62,102,71, 102,113,102,122}, brush);
-            brush.setStyle(Paint.Style.FILL);
-            canvas.drawCircle(102, 92, 7, brush);
-            float split = 154 + line("LOCK ON", 154, 92, 260, 34, ACCENT, false) + 32;
-            brush.setColor(0xff54657b);
-            canvas.drawRect(split, 72, split + 3, 112, brush);
-            line("DECK LIST", split + 35, 92, 300, 34, MUTED, false);
+        private void stripe(float offset, float width, int color) {
+            Path stripe = new Path();
+            stripe.moveTo(1304 - offset, 0);
+            stripe.lineTo(1304 - offset + width, 0);
+            stripe.lineTo(1120 - offset + width, BANNER);
+            stripe.lineTo(1120 - offset, BANNER);
+            stripe.close();
+            brush.setColor(color);
+            canvas.drawPath(stripe, brush);
+        }
 
-            String name = data.getString("name").replace('\n', ' ').replace('\r', ' ');
+        private void banner(JSONObject data, int primary) throws Exception {
+            brush.setShader(new LinearGradient(0, 0, 1304, 0, 0xff182337, 0xff101725, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, 2160, BANNER, brush);
+            brush.setShader(null);
+            stripe(50, 10, 0xff000000 | data.getInt("secondary"));
+            stripe(32, 22, primary);
+
+            Path frame = new Path();
+            frame.moveTo(1304, 0);
+            frame.lineTo(2160, 0);
+            frame.lineTo(2160, BANNER);
+            frame.lineTo(1120, BANNER);
+            frame.close();
+            Bitmap cover = art(data.optString("cover"), 1);
+            if (cover == null) {
+                brush.setColor(primary);
+                brush.setAlpha(24);
+                canvas.drawPath(frame, brush);
+                reticle(1686, BANNER / 2f, 138, RULE);
+            } else {
+                float w = cover.getWidth(), h = cover.getHeight();
+                float height = Math.min(h, .76f * w * BANNER / 1040);
+                float top = Math.max(0, Math.min(h - height, coverCenter(cover) * h - height / 2));
+                RectF src = new RectF(w * .17f, top, w * .93f, top + height);
+                // A shader lets Canvas antialias the diagonal at the final output scale.
+                brush.setShader(bitmapShader(cover, src, new RectF(1120, 0, 2160, BANNER)));
+                canvas.drawPath(frame, brush);
+                brush.setShader(null);
+                cover.recycle();
+            }
+            brush.setColor(RULE);
+            canvas.drawRect(0, BANNER, 2160, BANNER + 3, brush);
+        }
+
+        private static BitmapShader bitmapShader(Bitmap bitmap, RectF source, RectF frame) {
+            BitmapShader shader = new BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            Matrix fit = new Matrix();
+            fit.setRectToRect(source, frame, Matrix.ScaleToFit.FILL);
+            shader.setLocalMatrix(fit);
+            return shader;
+        }
+
+        private void title(String name) {
+            // Quicksand's capitals occupy 700 of its 1,000 design units.
+            final int width = 1050;
             text.setTypeface(heading);
             text.setColor(INK);
-            text.setTextSize(156);
-            float natural = text.measureText(name);
-            if (natural > 1400) text.setTextSize(Math.max(78, 156 * 1394 / natural));
-            name = TextUtils.ellipsize(name, text, 1400, TextUtils.TruncateAt.END).toString();
-            Rect bounds = new Rect();
-            text.getTextBounds(name, 0, name.length(), bounds);
-            canvas.drawText(name, 72, 209 - bounds.exactCenterY(), text);
+            text.setTextSize(96 / .7f);
+            float cap = 96 * Math.min(1, width / Math.max(1, text.measureText(name)));
+            if (cap >= 64) {
+                text.setTextSize(cap / .7f);
+                canvas.drawText(name, 72, 185 + cap / 2, text);
+                return;
+            }
+            text.setTextSize(49 / .7f);
+            // A title just below the one-line size threshold can fit on a single
+            // small line. Split it near the visual midpoint if it has a word break.
+            if (cap >= 49) {
+                int middle = text.breakText(name, true, text.measureText(name) / 2, null);
+                int left = name.lastIndexOf(' ', middle), right = name.indexOf(' ', middle);
+                int split = left < 0 || (right >= 0 && right - middle < middle - left) ? right : left;
+                if (split > 0) name = name.substring(0, split) + '\n' + name.substring(split + 1);
+            }
+            // Keep both lines at the same size and shrink before adding an
+            // ellipsis. Stop while the words are still legible in the preview.
+            StaticLayout lines;
+            int height = 49;
+            while (true) {
+                text.setTextSize(height / .7f);
+                lines = StaticLayout.Builder.obtain(name, 0, name.length(), text, width)
+                        .setBreakStrategy(Layout.BREAK_STRATEGY_BALANCED)
+                        .setLineSpacing(74 - (text.descent() - text.ascent()), 1)
+                        .setIncludePad(false).setMaxLines(2).setEllipsize(TextUtils.TruncateAt.END).build();
+                if (height == 36 || lines.getEllipsisCount(lines.getLineCount() - 1) == 0) break;
+                height = Math.max(36, Math.min(height - 1, (int)(cap * 2)));
+            }
+            canvas.save();
+            float first = lines.getLineCount() == 1 ? 185 : 144;
+            canvas.translate(72, first + height / 2f - lines.getLineBaseline(0));
+            lines.draw(canvas);
+            canvas.restore();
+        }
+
+        private void header(JSONObject data) throws Exception {
+            int primary = 0xff000000 | data.getInt("rgb");
+            banner(data, primary);
+            reticle(101, 72, 28, primary);
+            float split = 150 + line("LOCK ON", 150, 72, 260, 31, INK, false) + 30;
+            brush.setColor(RULE);
+            canvas.drawRect(split, 53, split + 3, 91, brush);
+            line("DECK LIST", split + 33, 72, 300, 27, MUTED, false);
+            title(data.getString("name").replace('\n', ' ').replace('\r', ' '));
 
             JSONArray colors = data.getJSONArray("colors");
             float x = 72;
-            for (int i = 0; i < colors.length(); i++, x += 58) {
-                brush.setColor(color(colors.getString(i)));
-                canvas.drawCircle(x + 22, 334, 22, brush);
+            for (int i = 0; i < colors.length(); i++, x += 62) {
+                JSONObject swatch = colors.getJSONObject(i);
+                String name = swatch.getString("name");
+                brush.setColor(0xff000000 | swatch.getInt("rgb"));
+                canvas.drawCircle(x + 25, 308, 25, brush);
+                line(name.isEmpty() ? "?" : name.substring(0, 1), x + 25, 308, 37, 25, Color.BLACK, true);
             }
-            if (colors.length() > 0) x += 16;
-            x += line(countLabel(data.getInt("total")), x, 334, 300, 38, INK, false);
-            JSONArray types = data.getJSONArray("types");
-            if (types.length() > 0) {
-                brush.setColor(0xff54657b);
-                canvas.drawRect(x + 32, 309, x + 35, 359, brush);
-                x += 67;
-                StringBuilder list = new StringBuilder();
-                for (int i = 0; i < types.length(); i++) {
-                    if (i != 0) list.append("   ");
-                    list.append(types.getString(i));
-                }
-                line(list.toString(), x, 334, 1650 - x, 38, 0xffd5e5f7, false);
-            }
+            if (colors.length() > 0) x += 18;
+            int total = data.getInt("total");
+            x += line(total + (total == 1 ? " card" : " cards"), x, 308, 300, 36, INK, false);
+            brush.setColor(RULE);
+            canvas.drawRect(x + 29, 285, x + 32, 331, brush);
+            line(data.getJSONArray("cards").length() + " unique", x + 60, 308, 300, 34, MUTED, false);
         }
 
         private void card(JSONObject card, float x, float y) throws Exception {
+            int accent = 0xff000000 | card.getInt("rgb");
             Bitmap face = art(card.optString("art"), 2);
             RectF frame = new RectF(x, y, x + 380, y + 531);
             brush.setColor(PANEL);
             if (face != null) {
-                BitmapShader shader = new BitmapShader(face, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-                Matrix fit = new Matrix();
-                fit.setRectToRect(new RectF(0, 0, face.getWidth(), face.getHeight()), frame, Matrix.ScaleToFit.FILL);
-                shader.setLocalMatrix(fit);
-                brush.setShader(shader);
+                brush.setShader(bitmapShader(face, new RectF(0, 0, face.getWidth(), face.getHeight()), frame));
                 canvas.drawRoundRect(frame, 18, 18, brush);
                 brush.setShader(null);
                 face.recycle();
             } else {
                 canvas.drawRoundRect(frame, 18, 18, brush);
+                brush.setColor(RULE);
+                brush.setStyle(Paint.Style.STROKE);
+                brush.setStrokeWidth(3);
+                frame.inset(1.5f, 1.5f);
+                canvas.drawRoundRect(frame, 17, 17, brush);
+                brush.setStyle(Paint.Style.FILL);
+                brush.setColor(accent);
+                canvas.drawRoundRect(x + 156, y + 57, x + 224, y + 64, 3, 3, brush);
                 String name = card.optString("name");
                 text.setTypeface(heading);
                 text.setTextSize(46);
@@ -711,40 +781,79 @@ final class ExchangeTools {
                 lines.draw(canvas);
                 canvas.restore();
             }
-            canvas.drawRoundRect(x, y + 543, x + 380, y + 615, 14, 14, brush);
-            brush.setColor(ACCENT);
-            canvas.drawRoundRect(x, y + 543, x + 98, y + 615, 14, 14, brush);
-            line(card.getInt("qty") + "×", x + 49, y + 579, 84, 42, BG, true);
-            line(card.getString("printing"), x + 239, y + 579, 258, 33, INK, true);
+            canvas.save();
+            canvas.translate(x, y + 543);
+            brush.setColor(PANEL);
+            canvas.drawRoundRect(0, 0, 380, 72, 12, 12, brush);
+            brush.setColor(accent);
+            canvas.drawPath(quantity, brush);
+            line(card.getInt("qty") + "×", 53, 36, 84, 41, BG, true);
+            line(card.getString("printing"), 242, 36, 246, 33, INK, true);
+            canvas.restore();
         }
 
-        private void curve(JSONObject data, int y) throws Exception {
-            brush.setColor(0xff344358);
+        private void footer(JSONObject data, int y) throws Exception {
+            brush.setColor(RULE);
             canvas.drawRect(72, y + 4, 2088, y + 7, brush);
-            JSONArray levels = data.getJSONArray("levels");
+            canvas.drawRect(770, y + 60, 773, y + 406, brush);
+            line("Card types", 72, y + 82, 645, 42, INK, false);
+            line("Level curve", 810, y + 82, 808, 42, INK, false);
+            types(data.getJSONArray("types"), data.getInt("total"), y);
+            curve(data.getJSONArray("levels"), 0xff000000 | data.getInt("rgb"), y);
+        }
+
+        private void types(JSONArray types, int total, int y) throws Exception {
+            RectF ring = new RectF(90, y + 155, 320, y + 385);
+            float angle = -90, spacing = Math.min(71, 280f / types.length());
+            for (int i = 0; i < types.length(); i++) {
+                JSONObject type = types.getJSONObject(i);
+                int count = type.getInt("count");
+                brush.setColor(count == 0 ? RULE : 0xff000000 | type.getInt("rgb"));
+                if (count > 0) {
+                    float sweep = 360f * count / total;
+                    float gap = count == total ? 0 : Math.min(2, sweep / 2);
+                    brush.setStyle(Paint.Style.STROKE);
+                    brush.setStrokeWidth(34);
+                    canvas.drawArc(ring, angle + gap / 2, sweep - gap, false, brush);
+                    brush.setStyle(Paint.Style.FILL);
+                    angle += sweep;
+                }
+                float cy = y + 270 + (i - (types.length() - 1) / 2f) * spacing;
+                canvas.drawCircle(396, cy, 13, brush);
+                int ink = count == 0 ? MUTED : INK;
+                line(type.getString("label"), 429, cy, 227, 30, ink, false);
+                line(String.valueOf(count), 700, cy, 83, 33, ink, true);
+            }
+            line(String.valueOf(total), 205, y + 248, 170, 50, INK, true);
+            line(total == 1 ? "card" : "cards", 205, y + 314, 145, 25, MUTED, true);
+        }
+
+        private void curve(JSONArray levels, int accent, int y) throws Exception {
             if (levels.length() == 0) {
-                line("Main deck", 72, y + 101, 1200, 46, INK, false);
-                line("Level data unavailable", 72, y + 208, 1200, 38, MUTED, false);
+                line("No level data", 1214, y + 270, 808, 36, MUTED, true);
                 return;
             }
-            line("Level curve", 72, y + 101, 1200, 46, INK, false);
             int max = 1;
             for (int i = 0; i < levels.length(); i++) max = Math.max(max, levels.getJSONArray(i).getInt(1));
-            brush.setColor(0xff54657b);
-            canvas.drawRect(72, y + 340, 1600, y + 343, brush);
-            float step = 1528f / levels.length(), half = Math.min(57, step * .3f);
+            brush.setColor(RULE);
+            canvas.drawRect(810, y + 341, 1618, y + 344, brush);
+            float step = 808f / levels.length(), half = Math.min(41.5f, step * .29f);
+            // Dense custom ranges still show every bar. Space labels far enough apart to read.
+            int stride = (int)Math.ceil(40 / step);
             for (int i = 0; i < levels.length(); i++) {
                 JSONArray bin = levels.getJSONArray(i);
                 int count = bin.getInt(1);
-                float x = 72 + (i + .5f) * step, base = y + 340, top = base - Math.max(2, 128f * count / max);
+                float x = 810 + (i + .5f) * step, base = y + 341, top = base - Math.max(2, 162f * count / max);
                 if (count > 0) {
-                    brush.setColor(ACCENT);
-                    float r = Math.min(10, (base - top) / 2);
+                    brush.setColor(accent);
+                    float r = Math.min(half, Math.min(10, (base - top) / 2));
                     canvas.drawRoundRect(x - half, top, x + half, base, r, r, brush);
                     canvas.drawRect(x - half, base - r, x + half, base, brush);
-                    line(String.valueOf(count), x, top - 36, step - 8, 34, INK, true);
                 }
-                line("Lv. " + bin.getInt(0), x, y + 390, step - 8, 30, MUTED, true);
+                if (i % stride != 0) continue;
+                float width = step * stride - 8;
+                if (count > 0) line(String.valueOf(count), x, top - 36, width, 34, INK, true);
+                line(String.valueOf(bin.getInt(0)), x, y + 392, width, 31, MUTED, true);
             }
         }
     }

@@ -13,7 +13,6 @@ final class EditorState {
     private final Map<String,Position> views=new HashMap<>();
     final Map<String,String> printings=new HashMap<>();
     String key="";
-    private JSONArray ids=new JSONArray();
 
     EditorState(MainActivity owner){a=owner;}
 
@@ -76,12 +75,27 @@ final class EditorState {
     Position initial(String selected,boolean deck,boolean catalog){
         return position(key.isEmpty()?selected:key,deck,catalog);
     }
-    void defaultsChanged(){
+    void defaultsChanged(String setting){
+        // Changing the deck layout must not reset either catalog's filters,
+        // custom sort or saved scroll position.
+        if(setting.equals("settings.deckAsCards")){
+            boolean grid=a.enabled(setting,true);
+            Position deck=views.get(DECK);
+            if(deck!=null&&deck.grid!=grid){deck.grid=grid;deck.scroll=null;}
+            a.phone.browser.deckLayout(grid);
+            return;
+        }
         for(Map.Entry<String,Position> entry:views.entrySet()){
-            JSONObject defaults=a.tools.defaults(entry.getKey().equals(ADD));
+            boolean add=entry.getKey().equals(ADD);
+            if(entry.getKey().equals(DECK)||!add&&setting.equals("settings.autoDeckColors"))continue;
             Position p=entry.getValue();
-            CatalogTools.put(p.filters,"sort",defaults.optInt("sort"));
-            CatalogTools.put(p.filters,"deck_colors",defaults.optBoolean("deck_colors"));
+            if(setting.equals("settings.cardSort")){
+                CatalogTools.put(p.filters,"sort",a.tools.defaults(add).optInt("sort"));
+            }else{
+                boolean auto=a.enabled(setting,true);
+                CatalogTools.put(p.filters,"deck_colors",auto);
+                if(auto)p.filters.remove("colors");
+            }
             p.scroll=null;
         }
     }
@@ -95,7 +109,7 @@ final class EditorState {
         if(deck){other.category="";other.scroll=null;}
         views.put(deck?DECK:ADD,other);
     }
-    Position destination(int index){return position(ids.optString(index),true,false);}
+    Position destination(String id){return position(id,true,false);}
     // Bind controls before the single destination page is rendered. Restore the
     // scroll position only after GridView has received the matching dataset.
     Runnable bind(Position p,boolean deck){
@@ -112,8 +126,7 @@ final class EditorState {
         a.apply("view",p.view(),deck?1:0,bind(p,deck));
     }
     void update(JSONObject page){
-        ids=page.optJSONArray("ids");
-        String next=ids.optString(a.active);
+        String next=page.optString("deckId");
         if(key.equals(next))return;
         // Drop the old editor only after Rust accepts the new selection.
         views.remove(DECK);

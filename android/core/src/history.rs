@@ -18,7 +18,7 @@ pub fn now() -> i64 {
         .as_millis() as i64
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Revision {
     pub revision_id: String,
@@ -52,9 +52,17 @@ impl Default for History {
 }
 
 fn validate(deck: &str, snapshot: &Deck) -> Result<()> {
-    let mut live = snapshot.clone();
-    live.deleted = false;
-    transfer::encode(&[(deck.to_owned(), live)], 0)?;
+    let live;
+    let snapshot = if snapshot.deleted {
+        live = Deck {
+            deleted: false,
+            ..snapshot.clone()
+        };
+        &live
+    } else {
+        snapshot
+    };
+    transfer::encode_refs([(deck, snapshot)], 0)?;
     Ok(())
 }
 
@@ -65,7 +73,9 @@ impl History {
         let mut parents = HashSet::new();
         let mut groups = HashMap::<_, Vec<_>>::new();
         for r in self.revisions.iter().rev() {
-            if !parents.contains(&r.revision_id) {
+            // A parent ID can be forgotten as soon as its row is reached.
+            // On a linear history this keeps a single pending ID.
+            if !parents.remove(&r.revision_id) {
                 groups
                     .entry(r.deck_id.as_str())
                     .or_default()
@@ -83,8 +93,9 @@ impl History {
             .map(Arc::as_ref)
             .filter(|r| r.deck_id == key)
             .filter(|r| {
+                let head = !parents.remove(&r.revision_id);
                 parents.extend(r.parents.iter());
-                !parents.contains(&r.revision_id)
+                head
             })
             .collect()
     }
@@ -98,7 +109,7 @@ impl History {
             return Err("Too many conflicting versions to save a resolution".into());
         }
         let parents = current.iter().map(|r| r.revision_id.clone()).collect();
-        if current.len() == 1 && json!(current[0].snapshot) == json!(d) {
+        if current.len() == 1 && current[0].snapshot == *d {
             return Ok(());
         }
         if let Some(f) = &d.folder {
@@ -132,9 +143,9 @@ impl History {
             })
             .collect()
     }
-    pub fn state(&self, library: &Library) -> Value {
+    fn state_decks(&self, library: &Library) -> Vec<Value> {
         let groups = self.heads_by_deck();
-        let decks: Vec<_> = library
+        library
             .iter()
             .filter_map(|(key, d)| {
                 let heads: Vec<_> = groups
@@ -144,8 +155,40 @@ impl History {
                     .collect();
                 Some(json!({"deckId":key,"heads":heads,"snapshot":d}))
             })
-            .collect();
+            .collect()
+    }
+    pub fn state(&self, library: &Library) -> Value {
+        let decks = self.state_decks(library);
         json!({"deviceId":self.device_id,"decks":decks,"dataFormatVersion":3,"revisions":self.revisions,"keptFolders":self.kept_folders})
+    }
+
+    // Both copies of each active snapshot cross Java as encoded JSON, so
+    // extensions retain their exact numeric representation and fingerprint.
+    pub fn mirror_state(&self, library: &Library) -> Result<String> {
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Mirror<'a> {
+            device_id: &'a str,
+            kept_folders: &'a BTreeSet<String>,
+            decks: String,
+            revisions: String,
+        }
+        let decks = self.state_decks(library);
+        if decks
+            .iter()
+            .any(|row| row["heads"].as_array().is_none_or(|heads| heads.len() != 1))
+        {
+            return Err(
+                "Resolve conflicting versions on your phone before replacing the desktop.".into(),
+            );
+        }
+        let data = Mirror {
+            device_id: &self.device_id,
+            kept_folders: &self.kept_folders,
+            decks: serde_json::to_string(&decks).map_err(|e| e.to_string())?,
+            revisions: serde_json::to_string(&self.revisions).map_err(|e| e.to_string())?,
+        };
+        serde_json::to_string(&data).map_err(|e| e.to_string())
     }
     pub fn load(text: &str) -> Result<Self> {
         let h: History = serde_json::from_str(text).map_err(|_| "Invalid library history")?;
@@ -190,7 +233,7 @@ impl History {
         for r in batch {
             if let Some(i) = known.get(&r.revision_id) {
                 let old = &self.revisions[*i];
-                if json!(old) != json!(r) {
+                if old != &r {
                     return Err("Revision ID collision".into());
                 }
                 continue;
@@ -266,8 +309,7 @@ impl History {
         let mut batch = Vec::new();
         for page in pages {
             for v in page["revisions"].as_array().ok_or("Missing revisions")? {
-                let r: Revision =
-                    serde_json::from_value(v.clone()).map_err(|_| "Invalid revision")?;
+                let r = Revision::deserialize(v).map_err(|_| "Invalid revision")?;
                 // Reject unsupported nested metadata instead of silently dropping it.
                 if json!(r) != *v {
                     return Err("Incomplete or unsupported revision".into());
@@ -275,37 +317,29 @@ impl History {
                 batch.push(Arc::new(r));
             }
         }
-        // A mirror receives the complete source journal. Check its heads separately
-        // from ours so missing rows cannot masquerade as intentional deletions.
-        let mut source_heads = HashMap::new();
-        if mirror {
-            let parents: HashSet<_> = batch.iter().flat_map(|r| &r.parents).collect();
-            let mut source_ids = HashSet::new();
-            for r in &batch {
-                if !source_ids.insert(&r.revision_id)
-                    || !r.parents.iter().all(|p| source_ids.contains(p))
-                {
-                    return Err("Incomplete source history".into());
-                }
-                if !parents.contains(&r.revision_id)
-                    && source_heads
-                        .insert(
-                            r.deck_id.clone(),
-                            (r.revision_id.clone(), r.snapshot.deleted),
-                        )
-                        .is_some()
-                {
-                    return Err(
-                        "Resolve conflicts on the computer before matching libraries".into(),
-                    );
-                }
-            }
-            source_heads.retain(|_, (_, deleted)| !*deleted);
-        }
-        self.append(batch)?;
         if !mirror {
-            return Ok(());
+            return self.append(batch);
         }
+        // Check the complete source graph separately from ours. Index its
+        // heads once instead of scanning the entire journal for every deck.
+        let parents: HashSet<_> = batch.iter().flat_map(|r| &r.parents).collect();
+        let mut source_ids = HashSet::new();
+        let mut source_heads = HashMap::new();
+        for r in &batch {
+            if !r.parents.iter().all(|p| source_ids.contains(p))
+                || !source_ids.insert(&r.revision_id)
+            {
+                return Err("Incomplete source history".into());
+            }
+            // Independent deletions agree and leave no live deck to review.
+            if !parents.contains(&r.revision_id)
+                && let Some(prior) = source_heads.insert(r.deck_id.as_str(), r)
+                && !(prior.snapshot.deleted && r.snapshot.deleted)
+            {
+                return Err("Resolve conflicts on the computer before matching libraries".into());
+            }
+        }
+        source_heads.retain(|_, r| !r.snapshot.deleted);
         let state = &req["state"];
         if state["dataFormatVersion"] != 3 {
             return Err("Unsupported mirror format".into());
@@ -318,34 +352,37 @@ impl History {
                 return Err("Duplicate mirror deck".into());
             }
             let heads = row["heads"].as_array().ok_or("Invalid source heads")?;
+            let source = source_heads.get(key).ok_or("Missing source version")?;
             if heads.len() != 1
-                || source_heads.get(key).is_none_or(|(id, _)| heads[0] != *id)
-                || !self.revisions.iter().any(|r| {
-                    r.deck_id == key
-                        && heads[0] == r.revision_id
-                        && json!(r.snapshot) == row["snapshot"]
-                        && !r.snapshot.deleted
-                })
+                || heads[0] != source.revision_id
+                || json!(source.snapshot) != row["snapshot"]
             {
                 return Err(
                     "Missing or conflicting source version. Sync and resolve first.".into(),
                 );
             }
-            let deck: Deck = serde_json::from_value(row["snapshot"].clone())
-                .map_err(|_| "Invalid mirror deck")?;
-            targets.push((key, deck));
+            targets.push((key, Arc::clone(source)));
         }
         if source_heads.len() != wanted.len() {
             return Err("Source deck list is incomplete".into());
         }
+        self.append(batch)?;
+        // A source tip already present as the sole head needs no new
+        // revision. Resolve only decks with a competing local version.
+        let current = self.heads_by_deck();
+        targets.retain(|(key, source)| {
+            current
+                .get(key)
+                .is_none_or(|heads| heads.len() != 1 || heads[0].revision_id != source.revision_id)
+        });
         for (key, mut deck) in self.live() {
             if !wanted.contains(key.as_str()) {
                 deck.deleted = true;
                 self.commit(&key, &deck)?;
             }
         }
-        for (key, deck) in targets {
-            self.commit(key, &deck)?;
+        for (key, source) in targets {
+            self.commit(key, &source.snapshot)?;
         }
         self.kept_folders = serde_json::from_value(state["keptFolders"].clone())
             .map_err(|_| "Invalid folder list")?;

@@ -1,5 +1,13 @@
 # Changelog
 
+## 26.12.75 (2026-12-25)
+
+- **Redesigned deck images.** The cover picks up your deck colors. Long names wrap, quantities stand out, and separate charts show card types and levels. If a saved printing is unavailable, its caption and artwork fall back to the same card.
+- **Faster browsing and editing.** Windows indexes your library so you can search faster as you type. Android reuses card tiles when you change filters or sort order. Both apps compare long deck histories more efficiently and show changes to alternate printings.
+- **Safer saves and sync.** You can restore a private archive on a second device, keep editing the original, and merge the two histories. Both apps handle matching deletions and preserve custom numeric fields during sync.
+- **More reliable imports.** Card names ending in numbers import correctly. Invalid copy counts are rejected, and an outdated printing ID can no longer turn into a different card in a text list or QR code.
+- **Deck checks and practice.** Pilot links distinguish names from traits more accurately. On Windows, changing Side cards or artwork keeps your practice hand intact.
+
 ## 26.12.74 (2026-12-25)
 
 - **New default color.** Gundam blue replaces amber on both apps. Twilight uses a brighter blue for buttons and selections, with navy text on solid blue buttons. Colors you picked yourself stay as they are. For an amber accent, enter FFB35C as a custom color.

@@ -3,20 +3,22 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 pub const MAX_BYTES: usize = 32 * 1024 * 1024;
+pub const MAX_COPIES: i32 = 1000;
+pub const MAX_ENTRIES: usize = 5000;
 const FORMAT: &str = "lock-on-backup";
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Backup<T> {
+struct Backup<T, Id = String> {
     format: String,
     format_version: u32,
     exported_at: i64,
-    decks: Vec<Item<T>>,
+    decks: Vec<Item<T, Id>>,
 }
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Item<T> {
-    deck_id: String,
+struct Item<T, Id> {
+    deck_id: Id,
     snapshot: T,
 }
 
@@ -34,23 +36,23 @@ pub(crate) fn validate_snapshot(d: &Deck) -> Result<(), String> {
     if d.name.trim().is_empty() {
         return Err("Expected a deck name".into());
     }
-    if d.entries.len() > 5000 || d.matches.len() > 100000 {
+    if d.entries.len() > MAX_ENTRIES || d.matches.len() > 100000 {
         return Err(format!("Deck too large: {}", d.name));
     }
     if d.other.get("format").is_some_and(|v| !v.is_string()) {
         return Err("Invalid deck format".into());
     }
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::with_capacity(d.entries.len());
     for e in &d.entries {
         if e.card_number.trim().is_empty()
-            || !(1..=1000).contains(&e.quantity)
+            || !(1..=MAX_COPIES).contains(&e.quantity)
             || !matches!(e.section.as_str(), "MAIN" | "RESOURCE" | "CONSIDERING")
             || !seen.insert((&e.section, &e.card_number))
         {
             return Err(format!("Invalid or duplicate entry in {}", d.name));
         }
     }
-    let mut games = HashSet::new();
+    let mut games = HashSet::with_capacity(d.matches.len());
     for g in &d.matches {
         if g.id.trim().is_empty()
             || !games.insert(&g.id)
@@ -117,7 +119,18 @@ pub fn decode(text: &str) -> Result<Vec<(String, Deck)>, String> {
     Ok(out)
 }
 
+#[allow(dead_code)] // Android supplies an owned library. Windows passes borrowed records.
 pub fn encode(decks: &[(String, Deck)], exported_at: i64) -> Result<String, String> {
+    encode_refs(
+        decks.iter().map(|(id, deck)| (id.as_str(), deck)),
+        exported_at,
+    )
+}
+
+pub fn encode_refs<'a>(
+    decks: impl IntoIterator<Item = (&'a str, &'a Deck)>,
+    exported_at: i64,
+) -> Result<String, String> {
     let mut ids = HashSet::new();
     let mut items = Vec::new();
     for (id, deck) in decks {
@@ -126,7 +139,7 @@ pub fn encode(decks: &[(String, Deck)], exported_at: i64) -> Result<String, Stri
             return Err("Duplicate deck ID".into());
         }
         items.push(Item {
-            deck_id: id.clone(),
+            deck_id: id,
             snapshot: deck,
         });
     }
@@ -185,8 +198,7 @@ pub fn archive(text: &str) -> Result<Archive, String> {
             }
         }
         seen.insert(id, deck);
-        let d: Deck =
-            serde_json::from_value(r["snapshot"].clone()).map_err(|_| "Invalid archived deck")?;
+        let d = Deck::deserialize(&r["snapshot"]).map_err(|_| "Invalid archived deck")?;
         if serde_json::json!(d) != r["snapshot"] {
             return Err("Incomplete or unsupported archived snapshot".into());
         }
@@ -218,7 +230,7 @@ pub fn active_from_archive(text: &str) -> Result<Vec<(String, Deck)>, String> {
         if r["snapshot"]["deleted"] != true {
             decks.push((
                 id.to_owned(),
-                serde_json::from_value(r["snapshot"].clone()).map_err(|_| "Invalid snapshot")?,
+                Deck::deserialize(&r["snapshot"]).map_err(|_| "Invalid snapshot")?,
             ));
         }
     }
@@ -231,6 +243,14 @@ mod tests {
     use serde_json::{Value, json};
     const BACKUP: &str = include_str!("../fixtures/kotlin-backup.json");
     const ARCHIVE: &str = include_str!("../fixtures/kotlin-archive.json");
+    #[test]
+    fn extension_numbers_survive_repeated_serialization() {
+        let mut decks = decode(BACKUP).unwrap();
+        let number: Value = serde_json::from_str("1.123456789123457345").unwrap();
+        decks[0].1.other.insert("weight".into(), number);
+        let exported = encode(&decks, 0).unwrap();
+        assert_eq!(decode(&exported).unwrap()[0].1.other, decks[0].1.other);
+    }
     #[test]
     fn production_kotlin_roundtrip() {
         let original: Value = serde_json::from_str(BACKUP).unwrap();

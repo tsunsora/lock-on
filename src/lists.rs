@@ -2,16 +2,31 @@
 // Native storage, image rendering and file pickers stay with each platform.
 use super::{Result, err, validate};
 use crate::{
-    model::{Catalog, Deck, Entry},
+    model::{Card, Catalog, Deck, Entry, list_id},
     transfer,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use regex::Regex;
 use serde_json::Value;
-use std::sync::LazyLock;
+use std::{collections::HashMap, sync::LazyLock};
+
+static CARD: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\b[A-Z]{1,6}\d*-\d+[a-z0-9_]*(?:-p\d+)?\b").unwrap());
+
+fn resolve<'a>(c: &'a Catalog, id: &str) -> Option<(&'a Card, Option<&'a str>)> {
+    if let Some(card) = c.card(id) {
+        return Some((card, None));
+    }
+    if let Some((card, printing)) = c.printing(id) {
+        return Some((card, Some(printing)));
+    }
+    let (base, _) = id.split_once('_')?;
+    c.card(base).map(|card| (card, None))
+}
+
 pub fn sorted<'a>(d: &'a Deck, c: &'a Catalog, order: i32) -> Vec<&'a Entry> {
     let mut entries: Vec<_> = d.entries.iter().collect();
-    entries.sort_by_key(|e| {
+    entries.sort_by_cached_key(|e| {
         let card = c.card(&e.card_number);
         let group = match e.section.as_str() {
             "RESOURCE" => 1,
@@ -38,7 +53,10 @@ pub fn sorted<'a>(d: &'a Deck, c: &'a Catalog, order: i32) -> Vec<&'a Entry> {
 pub fn text(d: &Deck, c: &Catalog, order: i32, compact: bool) -> String {
     let mut t = format!("# {}\n", d.name.replace(['\r', '\n'], " "));
     if !compact && !d.tags.is_empty() {
-        t += &format!("// Tags: {}\n", d.tags.join(", "))
+        t += &format!(
+            "// Tags: {}\n",
+            d.tags.join(", ").replace(['\r', '\n'], " ")
+        )
     }
     let entries = sorted(d, c, order);
     for (zone, heading) in [
@@ -60,13 +78,27 @@ pub fn text(d: &Deck, c: &Catalog, order: i32, compact: bool) -> String {
                 && kind != v.kind
             {
                 kind = &v.kind;
-                t += &format!("// {kind}\n")
+                t += &format!("// {}\n", kind.replace(['\r', '\n'], " "))
             }
-            let id = e.printing_id.as_deref().unwrap_or(&e.card_number);
+            // A backup may name an unknown printing or a printing that now
+            // belongs to another card. Never export it as a different card.
+            let id = e
+                .printing_id
+                .as_deref()
+                .filter(|id| {
+                    CARD.find(id).is_some_and(|m| m.as_str() == *id)
+                        && resolve(c, &list_id(id)).is_some_and(|(card, printing)| {
+                            card.card_number == e.card_number && printing == Some(*id)
+                        })
+                })
+                .unwrap_or(&e.card_number)
+                .split(['\r', '\n'])
+                .next()
+                .unwrap_or_default();
             t += &format!("{} {id}", e.quantity);
             if !compact && let Some(v) = card {
                 t.push(' ');
-                t += &v.name
+                t += &v.name.replace(['\r', '\n'], " ")
             }
             t.push('\n');
         }
@@ -143,6 +175,7 @@ fn json_list(v: &Value) -> Result<String> {
             .iter()
             .find_map(|k| v[*k].as_str())
             .unwrap_or("Imported deck")
+            .replace(['\r', '\n'], " ")
     );
     fn qty(v: &Value) -> Result<i64> {
         let value = if v.is_object() {
@@ -164,9 +197,16 @@ fn json_list(v: &Value) -> Result<String> {
     }
     let mut add = |zone: &str, items: &Value| -> Result<()> {
         out += &format!("// {zone} deck\n");
+        let mut line = |key: &str, n: i64| -> Result<()> {
+            if key.trim().is_empty() || key.contains(['\r', '\n']) {
+                return Err("Missing or invalid card number".into());
+            }
+            out += &format!("{n} {key}\n");
+            Ok(())
+        };
         if let Some(pairs) = items.as_object() {
             for (key, value) in pairs {
-                out += &format!("{} {key}\n", qty(value)?)
+                line(key, qty(value)?)?;
             }
         }
         if let Some(list) = items.as_array() {
@@ -189,10 +229,7 @@ fn json_list(v: &Value) -> Result<String> {
                     ),
                     _ => (item.as_str(), 1),
                 };
-                let k = key
-                    .filter(|k| !k.trim().is_empty())
-                    .ok_or("Missing card number")?;
-                out += &format!("{n} {k}\n")
+                line(key.ok_or("Missing card number")?, n)?;
             }
         }
         Ok(())
@@ -262,23 +299,30 @@ fn parse(input: &str, c: &Catalog, name: &str, allow_backup: bool) -> Result<(Ve
         .strip_prefix('[')
         .is_some_and(|s| s.trim_start().starts_with(['"', '[', '{', ']']));
     let raw = if raw.starts_with('{') || array {
-        // A truncated backup must never fall through to loose card-number matching.
+        // Check the envelope without building a second tree of every snapshot.
+        // Still decode the original bytes so duplicate backup fields are rejected.
+        if raw.starts_with('{')
+            && serde_json::from_str::<HashMap<String, serde::de::IgnoredAny>>(raw)
+                .map_err(err)?
+                .contains_key("decks")
+        {
+            if !allow_backup {
+                return Err("Use Import to restore a backup as new decks.".into());
+            }
+            let decks = transfer::decode(raw)?;
+            if decks.is_empty() {
+                return Err("This backup contains no active decks.".into());
+            }
+            return Ok((decks.into_iter().map(|(_, deck)| deck).collect(), true));
+        }
         let v: Value = serde_json::from_str(raw).map_err(err)?;
         if v["format"] == "lock-on-archive" {
             return Err(
                 "This is a private archive. Restore it from the backup options in Settings.".into(),
             );
         }
-        if v["format"] == "lock-on-backup" || v.get("decks").is_some() {
-            if !allow_backup {
-                return Err("Use Import to restore a backup as new decks.".into());
-            }
-            drop(v);
-            let decks = transfer::decode(raw)?;
-            if decks.is_empty() {
-                return Err("This backup contains no active decks.".into());
-            }
-            return Ok((decks.into_iter().map(|(_, deck)| deck).collect(), true));
+        if v["format"] == "lock-on-backup" {
+            return Err("This backup is missing its decks.".into());
         }
         list = json_list(&v)?;
         &list
@@ -293,35 +337,26 @@ fn parse(input: &str, c: &Catalog, name: &str, allow_backup: bool) -> Result<(Ve
         },
         ..Default::default()
     };
-    static CARD: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?i)\b[A-Z]{1,6}\d*-\d+[a-z0-9_]*(?:-p\d+)?\b").unwrap());
     static COUNT: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^([+-]?\d+(?:\.\d+)?)(?:\s*[xX×]\s+|[xX×]|\s+)").unwrap());
-    static MARKED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[xX×](\d+)\s+").unwrap());
+    static MARKED: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^[xX×]\s*([+-]?\d+(?:\.\d+)?)\s+").unwrap());
     // A count can follow the card. A plain number only counts after its ID or
     // full name, because names such as "Side 7" also end in a number.
     static AFTER_ID: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)^([A-Z]{1,6}\d*-\d+(?:[_-]p\d+)?)(?:\s*[x×]\s*|\s*[,;:]\s*|\s+)(\d+)$")
+        Regex::new(r"(?i)^([A-Z]{1,6}\d*-\d+(?:[_-]p\d+)?)(?:\s*[x×]\s*|\s*[,;:]\s*|\s+)([+-]?\d+(?:\.\d+)?)\s*[x×]?$")
             .unwrap()
     });
-    static AFTER: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^(.*\S)\s+([xX×]?)(\d+)$").unwrap());
-    let resolve = |id: &str| -> Option<(String, Option<String>)> {
-        if c.card(id).is_some() {
-            return Some((id.into(), None));
-        }
-        if let Some((card, printing)) = c.printing(id) {
-            return Some((card.card_number.clone(), Some(printing.to_owned())));
-        }
-        let (base, _) = id.split_once('_')?;
-        c.card(base).map(|_| (base.to_string(), None))
-    };
+    static AFTER: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^(.+?)\s+([xX×]?\s*)([+-]?\d+(?:\.\d+)?)\s*([xX×]?)$").unwrap()
+    });
     let find_ids = |text: &str| -> Vec<String> {
         CARD.find_iter(text)
-            .map(|m| m.as_str().to_ascii_uppercase().replace("-P", "_P"))
+            .map(|m| list_id(m.as_str()).into_owned())
             .collect()
     };
     let mut zone = "MAIN";
+    let mut positions = HashMap::<(String, &str), usize>::new();
     for raw in raw.lines() {
         let line = raw.trim();
         if line.is_empty() {
@@ -339,10 +374,11 @@ fn parse(input: &str, c: &Catalog, name: &str, allow_backup: bool) -> Result<(Ve
             .to_lowercase();
         // "Side 7" is a card, while a lone "Resource" is a heading.
         let named = line.contains(' ') && c.cards_named(line).next().is_some();
-        let card = named
-            || AFTER
-                .captures(line)
-                .is_some_and(|m| !m[2].is_empty() && c.cards_named(&m[1]).next().is_some());
+        let after = (!named).then(|| AFTER.captures(line)).flatten();
+        let counted_name = after
+            .as_ref()
+            .is_some_and(|m| c.cards_named(&m[1]).next().is_some());
+        let card = named || counted_name;
         if lower.starts_with("tags:") {
             d.tags = line
                 .split_once(':')
@@ -385,37 +421,37 @@ fn parse(input: &str, c: &Catalog, name: &str, allow_backup: bool) -> Result<(Ve
             if let Some(m) = AFTER_ID.captures(line) {
                 label = m.get(1).unwrap().as_str();
                 count = m.get(2).map(|v| v.as_str());
-            } else if let Some(m) = AFTER.captures(line) {
+            } else if let Some(m) = after {
                 let head = m.get(1).unwrap().as_str();
                 // Only trust a bare number when "ID name" is already complete.
                 let complete = || {
                     let (id, name) = head.split_once(char::is_whitespace)?;
-                    let (number, _) = resolve(find_ids(id).first()?)?;
-                    let card = c.card(&number)?;
+                    let (card, _) = resolve(c, find_ids(id).first()?)?;
                     (crate::model::fold(name.trim()) == crate::model::fold(&card.name))
                         .then_some(())
                 };
-                if !m[2].is_empty() || complete().is_some() {
+                if !m[2].trim().is_empty()
+                    || !m[4].is_empty()
+                    || counted_name
+                    || complete().is_some()
+                {
                     label = head;
                     count = m.get(3).map(|v| v.as_str());
                 }
             }
         }
-        let n = count.map_or(Ok(1), str::parse::<i32>).map_err(err)?;
-        if !(1..=1000).contains(&n) {
+        let n = count
+            .map_or(Ok(1), str::parse::<i32>)
+            .map_err(|_| "Invalid copy count")?;
+        if !(1..=transfer::MAX_COPIES).contains(&n) {
             return Err("Invalid copy count".into());
         }
         let mut ids = find_ids(label);
         // Names such as "Gundam NT-1" contain text shaped like a card number.
         // Prefer a known number, then a name, then keep a number this catalog lacks.
-        let known: Vec<_> = ids
-            .iter()
-            .filter(|id| resolve(id).is_some())
-            .cloned()
-            .collect();
-        if !known.is_empty() {
-            if known.len() < ids.len() && count.is_some() {
-                ids = known;
+        if let Some(index) = ids.iter().position(|id| resolve(c, id).is_some()) {
+            if count.is_some() {
+                ids.swap(0, index);
             }
         } else {
             let mut matches = c.cards_named(label.trim());
@@ -436,41 +472,50 @@ fn parse(input: &str, c: &Catalog, name: &str, allow_backup: bool) -> Result<(Ve
                 _ => (),
             }
         }
-        if count.is_some()
-            || !CARD
-                .replace_all(line, "")
-                .chars()
-                .all(|c| c.is_whitespace() || matches!(c, ',' | ';'))
+        if ids.len() > 1
+            && (count.is_some()
+                || !CARD
+                    .replace_all(line, "")
+                    .chars()
+                    .all(|c| c.is_whitespace() || matches!(c, ',' | ';')))
         {
             ids.truncate(1)
         }
         for id in ids {
-            let (number, printing) = resolve(&id).unwrap_or((id, None));
-            let section = if zone == "MAIN" && c.card(&number).is_some_and(|v| v.kind == "RESOURCE")
-            {
-                "RESOURCE"
-            } else {
-                zone
+            let found = resolve(c, &id);
+            let section =
+                if zone == "MAIN" && found.is_some_and(|(card, _)| card.kind == "RESOURCE") {
+                    "RESOURCE"
+                } else {
+                    zone
+                };
+            let (number, printing) = match found {
+                Some((card, printing)) if card.card_number != id => {
+                    (card.card_number.clone(), printing.map(str::to_owned))
+                }
+                _ => (id, None),
             };
-            if let Some(e) = d
-                .entries
-                .iter_mut()
-                .find(|e| e.section == section && e.card_number == number)
-            {
+            let key = (number, section);
+            if let Some(&index) = positions.get(&key) {
+                let e = &mut d.entries[index];
                 if e.printing_id.is_none() {
                     e.printing_id = printing;
                 }
                 e.quantity += n;
-                if e.quantity > 1000 {
+                if e.quantity > transfer::MAX_COPIES {
                     return Err("Too many copies".into());
                 }
             } else {
+                if d.entries.len() >= transfer::MAX_ENTRIES {
+                    return Err(format!("Deck too large: {}", d.name));
+                }
                 d.entries.push(Entry {
-                    card_number: number,
+                    card_number: key.0.clone(),
                     section: section.into(),
                     quantity: n,
                     printing_id: printing,
-                })
+                });
+                positions.insert(key, d.entries.len() - 1);
             }
         }
     }
@@ -508,4 +553,96 @@ pub fn sheet(d: &Deck, c: &Catalog, order: i32) -> String {
         )
     }
     t + "</table></html>"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn suffix_counts_are_checked_before_loose_card_matching() {
+        let mut cat: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        cat.cards[0].name = "Side 7".into();
+        cat.prepare();
+        for line in [
+            "SMP-001 -2",
+            "SMP-001 2.5",
+            "SMP-001 x-1",
+            "SMP-001 x1.5",
+            "x2.5 SMP-001",
+            "Side 7 x -2",
+            "Side 7 0",
+            "SMP-001 Side 7 1.5",
+        ] {
+            assert!(import(line, &cat, "").is_err(), "{line}");
+        }
+        for line in ["Side 7 x 3", "Side 7 3", "SMP-001 3x", "SMP-001 Side 7 × 3"] {
+            let d = import(line, &cat, "").unwrap().remove(0);
+            assert_eq!(d.copies("SMP-001", "MAIN"), 3, "{line}");
+        }
+        let list = "2 SMP-002\nSide 7\nSMP-002 3x\n[Side deck]\nSMP-002 x 1";
+        let d = import(list, &cat, "").unwrap().remove(0);
+        assert_eq!(d.entries.len(), 3);
+        assert_eq!(d.entries[0].quantity, 5);
+        assert_eq!(d.entries[1].card_number, "SMP-001");
+        assert_eq!(d.count("CONSIDERING"), 1);
+        assert!(import("1000 SMP-002\n1 SMP-002", &cat, "").is_err());
+    }
+
+    #[test]
+    fn structured_fields_cannot_inject_extra_cards_or_sections() {
+        let cat: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        let input = r#"{"name":"Test\n2 SMP-002","main":["SMP-001"]}"#;
+        let d = import(input, &cat, "").unwrap().remove(0);
+        assert_eq!(d.name, "Test 2 SMP-002");
+        assert_eq!(d.count("MAIN"), 1);
+        for bad in [
+            r#"{"main":["SMP-001\n1 SMP-002"]}"#,
+            r#"{"main":{"SMP-001\r\n// Side deck":1}}"#,
+            r#"{"format":"lock-on-backup","main":["SMP-001"]}"#,
+            r#"{"format":"lock-on-backup","formatVersion":1,"exportedAt":0,"decks":[],"decks":[]}"#,
+        ] {
+            assert!(import(bad, &cat, "").is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn text_and_qr_never_substitute_an_unrelated_printing() {
+        let mut cat: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        cat.prepare();
+        let mut d = import("2 SMP-001", &cat, "Test").unwrap().remove(0);
+        for printing in ["SMP-002", "SMP-002\n4 SMP-003"] {
+            d.entries[0].printing_id = Some(printing.into());
+            for compact in [false, true] {
+                let exported = text(&d, &cat, 0, compact);
+                let parsed = edit_list(&exported, &cat, "").unwrap().remove(0);
+                assert_eq!(parsed.entries.len(), 1);
+                assert_eq!(parsed.copies("SMP-001", "MAIN"), 2);
+            }
+        }
+    }
+
+    #[test]
+    fn alternate_printing_tokens_use_the_same_lookup_on_export_and_import() {
+        let mut file: Value = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        for (id, keep) in [
+            ("SMP-002-P1", true),
+            ("SMP-001-p1", true),
+            ("SMP-002 foil", false),
+            ("foil", false),
+        ] {
+            file["printings"] = serde_json::json!([{"cardNumber":"SMP-001","printingId":id,"artworkUrl":"https://example.org/a"}]);
+            let mut cat = Catalog::checked(&file, true).unwrap();
+            cat.prepare();
+            let mut d = import("2 SMP-001", &cat, "Test").unwrap().remove(0);
+            d.entries[0].printing_id = Some(id.into());
+            for compact in [false, true] {
+                let parsed = edit_list(&text(&d, &cat, 0, compact), &cat, "")
+                    .unwrap()
+                    .remove(0);
+                assert_eq!(parsed.copies("SMP-001", "MAIN"), 2, "{id}");
+                assert_eq!(parsed.entries[0].printing_id.as_deref(), keep.then_some(id));
+            }
+        }
+    }
 }

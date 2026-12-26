@@ -47,6 +47,7 @@ final class BrowserPage {
     private int lastCapacity=-1, width, colorLimit=2;
     private WideEditor split;
     boolean companionSide(){return split!=null&&split.side;}
+    void deckLayout(boolean grid){if(split!=null)split.setGrid(grid);}
     boolean offColor(JSONArray cardColors){
         if(cardColors==null)return false;
         int size=colors.length();

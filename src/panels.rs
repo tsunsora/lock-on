@@ -44,8 +44,21 @@ pub(super) fn system_reduces_motion() -> bool {
     false
 }
 
+// Validate once before showing the preview. Install exactly the bytes that
+// passed validation, without reparsing the catalog on the UI thread.
+struct CatalogPreview {
+    file: Value,
+    encoded: String,
+}
+impl CatalogPreview {
+    fn new(file: Value) -> Result<Self> {
+        let encoded = catalog::check(&file)?;
+        Ok(Self { file, encoded })
+    }
+}
+
 enum Work {
-    Catalog(Value, String),
+    Catalog(CatalogPreview, String),
     Poster(SharedPixelBuffer<Rgba8Pixel>, SharedPixelBuffer<Rgba8Pixel>),
     Checked(String),
     // An automatic check has nothing to say when it fails or finds no update.
@@ -59,8 +72,8 @@ pub struct Panels {
     pub scale: f32,
     renamed: bool,
     job: Option<Receiver<Result<Work>>>,
-    download: Option<(Value, String)>,
-    preview: Option<Value>,
+    download: Option<(CatalogPreview, String)>,
+    preview: Option<String>,
     incoming: Vec<Deck>,
     archive: Option<String>,
     catalog_origin: String,
@@ -160,7 +173,9 @@ impl State {
         // Sample the generation before reading the associated data. A change
         // arriving during this refresh will still be visible on the next poll.
         let lib = self.db.library()?;
-        if self.loaded_catalog != lib.catalog_generation {
+        let catalog_changed = self.loaded_catalog != lib.catalog_generation;
+        let old_art = self.catalog.art;
+        if catalog_changed {
             self.catalog = catalog::load(&self.db)?;
             self.loaded_catalog = lib.catalog_generation;
             self.images.borrow_mut().clear();
@@ -173,10 +188,18 @@ impl State {
         }
         self.apply_scale(a);
         self.reload(a, lib);
+        if catalog_changed || self.catalog.art != old_art {
+            self.refresh_practice_art(a);
+        }
         if a.get_screen() != 3 {
             self.settings(a)?;
         }
         Ok(())
+    }
+    fn refresh_practice_art(&mut self, a: &App) {
+        if a.get_screen() == 2 && a.get_editor_section() == 2 {
+            self.game(a, "refresh");
+        }
     }
     pub(super) fn poll(&mut self, a: &App) -> Result<()> {
         self.updates.poll(&self.db, a)?;
@@ -222,10 +245,10 @@ impl State {
                         Work::Artwork(note) => {
                             self.images.borrow_mut().clear();
                             self.refresh_view(a);
+                            self.refresh_practice_art(a);
                             a.invoke_show_toast(note.into(), ToastKind::Info)
                         }
                         Work::Catalog(v, origin) => {
-                            catalog::check(&v)?;
                             self.panels.download = Some((v, origin));
                             a.invoke_show_toast(
                                 "Card list ready for review".into(),
@@ -295,8 +318,8 @@ impl State {
         }
         Ok(())
     }
-    fn catalog_preview(&mut self, a: &App, file: Value) -> Result<()> {
-        catalog::check(&file)?;
+    fn catalog_preview(&mut self, a: &App, preview: CatalogPreview) -> Result<()> {
+        let CatalogPreview { file, encoded } = preview;
         let ids: BTreeSet<_> = file["cards"]
             .as_array()
             .unwrap()
@@ -357,7 +380,7 @@ impl State {
             rows.extend(missing.into_iter().map(|id| row(id, "warning")));
         }
         lines(a, rows);
-        self.panels.preview = Some(file);
+        self.panels.preview = Some(encoded);
         show(a, "Review card list", 25);
         Ok(())
     }
@@ -1050,7 +1073,7 @@ impl State {
                     a.set_dialog(21);
                 } else {
                     self.work(a, move || {
-                        let v = catalog::fetch(&url)?;
+                        let v = CatalogPreview::new(catalog::fetch(&url)?)?;
                         Ok(Work::Catalog(
                             v,
                             if url.is_empty() {
@@ -1068,7 +1091,10 @@ impl State {
                 }
                 if let Some(s) = file()? {
                     self.panels.catalog_origin = "Local file".into();
-                    self.catalog_preview(a, serde_json::from_str(&s).map_err(err)?)?
+                    self.catalog_preview(
+                        a,
+                        CatalogPreview::new(serde_json::from_str(&s).map_err(err)?)?,
+                    )?
                 }
             }
             "sample-catalog" => {
@@ -1076,7 +1102,10 @@ impl State {
                     return Err("Another task is running.".into());
                 }
                 self.panels.catalog_origin = "Included sample".into();
-                self.catalog_preview(a, serde_json::from_str(catalog::SAMPLE).map_err(err)?)?;
+                self.catalog_preview(
+                    a,
+                    CatalogPreview::new(serde_json::from_str(catalog::SAMPLE).map_err(err)?)?,
+                )?;
             }
             "install-art" => {
                 let db = self.db.clone();
@@ -1089,7 +1118,7 @@ impl State {
                 if let Some(v) = self.panels.preview.take()
                     && i == 1
                 {
-                    catalog::install(&self.db, &v)?;
+                    self.db.set("catalog", &v)?;
                     self.db.set("catalogInstalled", &store::now().to_string())?;
                     self.db.set("catalogOrigin", &self.panels.catalog_origin)?;
                     self.db.set("catalogUpdate", "false")?;

@@ -54,9 +54,11 @@ On Windows, open **Settings → Data & updates → Card list → Manage**. On An
 | `version` | yes | Whole number. Increase it with each update so Lock On can compare versions. |
 | `name` | yes | Shown in the Cards tab. |
 | `source` | no | Credit and terms, shown in the Catalog sheet. |
-| `cards` | yes | At least one card. Card numbers must be unique. |
-| `printings` | no | Artwork, rarity and language variants. Printings for card numbers not in `cards` are skipped, with a warning. A printing's `artworkUrl` (an `https://` image link) is shown in the app. The standard printing is used unless a deck picks another, and images are cached on each device. Card images are best around 630×880 (the card's 63:88 shape). |
-| `rulesets` | no | If present and not empty, these replace the deck rules. Otherwise the current rules are kept. Same fields as [rulesets.json](../assets/rulesets.json). |
+| `cards` | yes | At least one named card. Card numbers must be unique even when case is ignored. |
+| `printings` | no | Artwork, rarity and language variants. Each printing should point to a card in `cards`. Android rejects unlinked printings. Windows skips them for compatibility with older lists. A printing's `artworkUrl` (an `https://` image link) is shown in the app. The standard printing is used unless a deck picks another, and images are cached on each device. Card images are best around 630×880 (the card's 63:88 shape). |
+| `rulesets` | no | Give each ruleset a unique, nonempty `id`. If present and not empty, these replace the deck rules. Otherwise the current rules are kept. Same fields as [rulesets.json](../assets/rulesets.json). |
+
+Give each printing a unique `printingId`. A standard printing can use its own card number. For alternate artwork use a suffix such as `GD01-001_p1`. List import treats `-P1` and `_p1` as equivalent. A printing cannot reuse another card's number. Text and QR exports fall back to the base card number if a custom printing ID would not round-trip. JSON backups retain the original printing ID.
 
 ## Card fields
 
@@ -69,7 +71,7 @@ On Windows, open **Settings → Data & updates → Card list → Manage**. On An
 | `level`, `cost`, `ap`, `hp` | Whole numbers, or leave them out. |
 | `correctedText` | Errata wording, shown instead of `text` when present. |
 | `traits`, `zones` | Lists of text. |
-| `link` | Link condition, either a pilot's name or `Pilot with trait (X)`. Analysis uses it to find Unit–Pilot pairs. |
+| `link` | A pilot's full name or `Pilot with trait (X)`. Separate alternatives with ` / `. Analysis checks each name or trait independently. |
 
 Unknown extra fields are ignored, so newer catalogs can add fields without breaking older apps.
 

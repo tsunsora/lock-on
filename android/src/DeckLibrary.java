@@ -472,7 +472,7 @@ final class DeckLibrary {
         if(id.equals(a.editorState.key)){action.run();return;}
         for(JSONObject row:rows){
             if(!id.equals(row.optString("id")))continue;
-            a.apply("switch","",row.optInt("index"),()->{
+            a.apply("switch",id,row.optInt("index"),()->{
                 if(id.equals(a.editorState.key))action.run();
                 else a.notice("The deck list changed. Select the deck again.");
             });
@@ -484,7 +484,9 @@ final class DeckLibrary {
         if(!a.ready)return;
         hideKeyboard();
         if(item.optBoolean("conflict"))withDeck(item,()->a.openSection("VERSIONS"));
-        else a.send("switch","",item.optInt("index"));
+        // Pass the tapped ID and index together. During a library refresh the
+        // old row's index may already belong to another deck in Rust.
+        else a.send("switch",item.optString("id"),item.optInt("index"));
     }
     private void actions(JSONObject item,View anchor){
         String name=item.optString("name");

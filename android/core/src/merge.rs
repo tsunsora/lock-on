@@ -25,6 +25,34 @@ pub fn index(history: &History) -> Result<String> {
     .map_err(|_| "Could not prepare revision index".into())
 }
 
+// Full replay has no peer inventory. Return the canonical JSON alongside
+// each hash so Android can omit exact echoes without re-encoding numbers.
+pub fn replay_page(text: &str) -> Result<String> {
+    #[derive(Deserialize, Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Page<T> {
+        next_cursor: i64,
+        has_more: bool,
+        revisions: Vec<T>,
+    }
+    let page: Page<serde_json::Value> =
+        serde_json::from_str(text).map_err(|_| "Invalid history page")?;
+    if page.revisions.len() > 200 {
+        return Err("Invalid page size".into());
+    }
+    let rows: Vec<_> = page
+        .revisions
+        .into_iter()
+        .map(|mut row| (fingerprint(&mut row), row.to_string()))
+        .collect();
+    serde_json::to_string(&Page {
+        next_cursor: page.next_cursor,
+        has_more: page.has_more,
+        revisions: rows,
+    })
+    .map_err(|_| "Could not encode history page".into())
+}
+
 // Positions only refer to the journal we just advertised. Validate each
 // requested row again on the serial worker before exposing it to Java.
 pub fn rows(history: &History, text: &str) -> Result<String> {
@@ -85,6 +113,50 @@ mod tests {
     use crate::{Session, catalog, model::Deck};
     use serde_json::Value;
     use std::sync::Arc;
+
+    #[test]
+    fn legacy_replay_and_mirror_preserve_complete_snapshots_and_seal_edits() {
+        let mut s = Session::default();
+        s.request("prepare", catalog::SAMPLE, 0).unwrap();
+        let mut deck = Deck {
+            name: "Custom".into(),
+            ..Default::default()
+        };
+        deck.other
+            .insert("ext".into(), json!({"n":1.0,"id":u64::MAX}));
+        s.history.commit("deck", &deck).unwrap();
+        s.library = s.history.live();
+        s.draft = false;
+        s.request("step", "SMP-001", 1).unwrap();
+        assert!(s.open_quantity_edit.is_some());
+        let local: Value = serde_json::from_str(&s.request("mirrorState", "", 0).unwrap()).unwrap();
+        assert!(s.open_quantity_edit.is_none());
+        let state = s.history.state(&s.library);
+        for field in ["decks", "revisions"] {
+            let raw = local[field].as_str().unwrap();
+            assert_eq!(serde_json::from_str::<Value>(raw).unwrap(), state[field]);
+        }
+        let page = json!({"nextCursor":22,"hasMore":false,"revisions":state["revisions"]});
+        let incoming: Value =
+            serde_json::from_str(&s.request("replayPage", &page.to_string(), 0).unwrap()).unwrap();
+        let index: Value = serde_json::from_str(&s.request("mergeIndex", "", 0).unwrap()).unwrap();
+        for (i, row) in incoming["revisions"].as_array().unwrap().iter().enumerate() {
+            assert_eq!(row[0], index["hashes"][i]);
+            assert_eq!(
+                serde_json::from_str::<Value>(row[1].as_str().unwrap()).unwrap(),
+                state["revisions"][i]
+            );
+        }
+        s.request("side", "SMP-001", 1).unwrap();
+        assert!(s.open_quantity_edit.is_some());
+        let id: Value = serde_json::from_str(&s.request("mirrorId", "", 0).unwrap()).unwrap();
+        assert_eq!(id["count"], 3);
+        assert!(s.open_quantity_edit.is_none());
+        let mut fork = s.history.revisions[0].as_ref().clone();
+        fork.revision_id = "branch".into();
+        s.history.revisions.push(Arc::new(fork));
+        assert!(s.request("mirrorState", "", 0).is_err());
+    }
 
     #[test]
     fn merge_pages_preserve_numeric_extensions_and_replay_exactly() {

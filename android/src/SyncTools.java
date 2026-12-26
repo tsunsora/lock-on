@@ -662,7 +662,7 @@ final class SyncTools {
         JSONObject get(String path) throws Exception { return call(client,path,token,null); }
         // Invitations and share answers may legitimately return HTTP 204.
         JSONObject post(String path,JSONObject body) throws Exception { return call(client,path,token,body); }
-        String postRaw(String path,String body) throws Exception {
+        String requestRaw(String path,String body) throws Exception {
             String reply=client.request(path,token,body);
             if(reply==null)throw new IOException("Desktop did not return a response.");
             return reply;
@@ -691,7 +691,7 @@ final class SyncTools {
         String message=merging ? "Share all deck revisions, including deletion records, with "+peer.optString("name")+". Concurrent edits are kept for review."
                 : "Replace the "+target+" library, folders, supported settings and card list with the other device’s data. This can remove decks from view. Back up both devices first.";
         confirm(merging ? "Merge both libraries?" : "Replace data on "+target+"?",message,action,
-                ()->a.query(merging?"syncId":"syncState","",0,local->{
+                ()->a.query(merging?"syncId":taking?"mirrorId":"mirrorState","",0,local->{
                     if (!device.equals(local.optString("deviceId"))) { a.show("Profile changed","Reopen Sync.");return; }
                     JSONObject settings=merging || taking ? null : a.syncSettings();
                     JSONObject catalog=merging || taking ? null : a.syncCatalog();
@@ -712,13 +712,13 @@ final class SyncTools {
     private JSONObject exchange(JSONObject peer,String mode,JSONObject local,JSONObject settings,JSONObject catalog,JSONObject offer) throws Exception {
         Connection c=new Connection(peer);
         if ("MERGE".equals(mode)) return c.merge(c.identity,local);
-        JSONArray outbound=local.getJSONArray("revisions");
         if (!c.identity.optBoolean("mirrors")) throw new IOException("This desktop cannot match devices.");
-        JSONObject remote=c.get("mirror/state");
+        String rawState=c.requestRaw("mirror/state",null);
+        JSONObject remote=new JSONObject(rawState);
         if (!peer.getString("id").equals(remote.getString("deviceId")) || remote.getInt("dataFormatVersion")!=3)
             throw new IOException("Desktop identity or data version changed.");
         if ("GIVE".equals(mode)) {
-            JSONArray incoming=c.pull(Collections.emptyMap());
+            SyncMerge.Pulled incoming=c.pull(Collections.emptySet());
             JSONObject file=c.get("mirror/catalog").getJSONObject("file");
             if (!remote.getString("catalog").equals(file.getString("catalogId")+"@"+file.getInt("version")))
                 throw new IOException("Desktop catalog changed. Try again.");
@@ -730,23 +730,17 @@ final class SyncTools {
                 throw new IOException("The computer changed during transfer. Try again.");
             // Encode on the network worker, passing the catalog separately to
             // Android storage instead of duplicating it in the Rust request.
-            String payload=obj("revisions",incoming,"state",remote,"expectedRevisions",outbound.length()).toString();
+            String payload=SyncMerge.incomingMirror(rawState,incoming,local.getInt("count"));
             return obj("payload",payload,
                     "settings",remote.getJSONObject("settings"),"catalog",file,"summary","Phone now matches the computer.");
         }
         if (catalog==null || settings==null) throw new IOException("Open a catalog first.");
-        JSONArray decks=local.getJSONArray("decks");
-        for(int i=0;i<decks.length();i++) if (decks.getJSONObject(i).getJSONArray("heads").length()!=1)
-            throw new IOException("Resolve conflicting versions on your phone before replacing the desktop.");
-        local.remove("revisions");
-        local.put("settings",settings).put("deviceName",phone).put("catalog",catalog.getString("catalogId")+"@"+catalog.getInt("version"));
         // A separate push would mutate the desktop even if its user declined.
         if (!c.identity.optBoolean("atomicMirror") || !remote.has("mirrorGeneration"))
             throw new IOException("Update Windows Lock On to transfer history with desktop approval.");
-        JSONObject payload=obj("state",local,"catalog",obj("file",catalog,"origin","FILE"),
-                "revisions",outbound,"expectedGeneration",remote.getLong("mirrorGeneration"));
-        if (offer!=null) payload.put("requestId",offer.getString("requestId"));
-        JSONObject summary=c.post("mirror",payload);
+        String payload=SyncMerge.outgoingMirror(local,settings,phone,catalog,remote.getLong("mirrorGeneration"),
+                offer==null ? null : offer.getString("requestId"));
+        JSONObject summary=new JSONObject(c.requestRaw("mirror",payload));
         return obj("summary","Computer updated. "+summary.getInt("added")+" added, "+summary.getInt("updated")+" updated, "+summary.getInt("removed")+" removed.");
     }
     private void share(JSONObject peer) {

@@ -214,32 +214,15 @@ impl State {
     }
 
     pub(super) fn compare(&self, from: &Deck, to: &Deck) -> Vec<ui::Delta> {
-        let keys: BTreeSet<_> = from
-            .entries
-            .iter()
-            .chain(&to.entries)
-            .map(|e| (&e.section, &e.card_number))
-            .collect();
-        keys.into_iter()
-            .filter_map(|(zone, id)| {
-                let find = |d: &Deck| {
-                    d.entries
-                        .iter()
-                        .find(|e| e.section == *zone && e.card_number == *id)
-                        .and_then(|e| e.printing_id.clone())
-                };
-                let old = from.copies(id, zone);
-                let new = to.copies(id, zone);
-                if old == new && find(from) == find(to) {
-                    return None;
-                }
-                let section = match zone.as_str() {
+        rules::card_changes(from, to)
+            .map(|(zone, id, old, new)| {
+                let section = match zone {
                     "CONSIDERING" => "Side",
                     "RESOURCE" => "Resource",
                     _ => "Main",
                 };
-                let title = self.catalog.card(id).map_or(id.as_str(), |c| &c.name);
-                Some(ui::Delta {
+                let title = self.catalog.card(id).map_or(id, |c| &c.name);
+                ui::Delta {
                     title: title.into(),
                     sub: format!("{section} · {id}").into(),
                     change: if old == new {
@@ -248,7 +231,7 @@ impl State {
                         format!("{old} → {new}").into()
                     },
                     added: new > old,
-                })
+                }
             })
             .collect()
     }
@@ -301,7 +284,19 @@ impl State {
     }
     pub(super) fn show_history(&mut self, a: &App, selected: Option<usize>) -> Result<()> {
         if selected.is_none() {
-            self.versions = self.db.versions(&self.record().id, false)?;
+            self.versions = match self.db.versions(&self.record().id, false) {
+                Ok(versions) => versions,
+                Err(error) => {
+                    // A failed reload must not leave another deck's revisions actionable.
+                    self.versions.clear();
+                    self.dialogs.version = None;
+                    a.set_history_rows(Default::default());
+                    a.set_version_deltas(Default::default());
+                    a.set_version_index(-1);
+                    a.set_editor_section(0);
+                    return Err(error);
+                }
+            };
             a.set_history_rows(items(self.history_rows()));
         }
         let d = self.deck();

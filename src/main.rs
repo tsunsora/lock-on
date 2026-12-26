@@ -22,7 +22,7 @@ use theme::Colors as CatalogColors;
 use view_art::{Batch, Slot};
 mod deck_ui;
 mod desktop;
-use model::{Card, Catalog, Deck, Game, TYPES};
+use model::{COLORS, Card, Catalog, Deck, Game, TYPES};
 mod practice;
 mod release;
 mod reset;
@@ -45,7 +45,6 @@ use std::{
 use store::{Library, Record, Result, Store, Version};
 use ui::{App, OptionRow, Palette, Tile, ToastKind};
 
-const COLORS: [&str; 6] = ["*", "BLUE", "GREEN", "RED", "WHITE", "PURPLE"];
 mod catalog_format;
 use catalog_format::release_rank;
 fn active(mask: i32, i: i32) -> bool {
@@ -102,6 +101,17 @@ fn now() -> i64 {
         .unwrap_or_default()
         .as_millis() as i64
 }
+// A catalog replacement can identify a card imported into Main as a resource.
+// The editor shows Main and Side rows only. Keep their actions and artwork on
+// the visible entry even if the deck also has a separate Resource entry.
+fn editor_zone(c: &Card, deck: &Deck, side: bool) -> &'static str {
+    if !side && c.kind == "RESOURCE" && deck.copies(&c.card_number, "MAIN") > 0 {
+        "MAIN"
+    } else {
+        c.section(side)
+    }
+}
+
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 struct Prefs {
@@ -197,6 +207,7 @@ struct State {
     catalog: Catalog,
     loaded_catalog: u64,
     lib: Library,
+    library_index: RefCell<desktop::LibraryIndex>,
     current: usize,
     empty: Record,
     profile: PathBuf,
@@ -247,18 +258,19 @@ impl State {
         self.preferred_in(c, d, self.side)
     }
     fn preferred_in(&self, c: &Card, d: &Deck, side: bool) -> usize {
-        let id = d
+        let zone = editor_zone(c, d, side);
+        let entry = d
             .entries
             .iter()
-            .find(|e| e.card_number == c.card_number && e.section == c.section(side))
-            .and_then(|e| e.printing_id.as_ref())
-            .or_else(|| {
-                if self.pending_prints.is_empty() || !std::ptr::eq(d, self.deck()) {
-                    return None;
-                }
-                self.pending_prints
-                    .get(&(self.record().id.clone(), c.card_number.clone(), side))
-            });
+            .find(|e| e.card_number == c.card_number && e.section == zone);
+        let id = if let Some(entry) = entry {
+            entry.printing_id.as_ref()
+        } else if !self.pending_prints.is_empty() && std::ptr::eq(d, self.deck()) {
+            self.pending_prints
+                .get(&(self.record().id.clone(), c.card_number.clone(), side))
+        } else {
+            None
+        };
         c.variants
             .iter()
             .position(|(v, _)| Some(v) == id)
@@ -638,7 +650,11 @@ impl State {
                                 let mut tile =
                                     c.browser_tile(images.image(self, key, Slot::Row(i)));
                                 tile.count = e.quantity;
-                                tile.limit = self.catalog.rules.limit(c, side);
+                                tile.limit = if e.section == c.section(side) {
+                                    self.catalog.rules.limit(c, side)
+                                } else {
+                                    0
+                                };
                                 tile.in_side = side;
                                 tile
                             })
@@ -873,9 +889,25 @@ impl State {
         }
     }
     fn reload(&mut self, a: &App, lib: Library) {
-        let id = self.record().id.clone();
+        let old = self.record();
+        let id = old.id.clone();
+        // A background sync can arrive while Versions is open. Do not let
+        // Restore apply an old comparison to a newly loaded current deck.
+        let incoming = lib.decks.iter().find(|r| r.id == id);
+        let practice = incoming.and_then(|r| self.practice_update(a, &r.deck));
+        let changed = a.get_screen() == 2
+            && a.get_editor_section() == 4
+            && incoming.is_some_and(|r| {
+                r.head != old.head || r.conflict != old.conflict || r.deck != old.deck
+            });
         self.lib = lib;
         self.after_reload(a, &id);
+        if let Some(cmd) = practice {
+            self.game(a, cmd);
+        }
+        if changed && let Err(e) = self.show_history(a, None) {
+            a.invoke_show_toast(e.into(), ToastKind::Error);
+        }
     }
     fn after_reload(&mut self, a: &App, id: &str) {
         self.prefs
@@ -896,6 +928,7 @@ impl State {
     }
     fn save_change(&mut self, a: &App, deck: Deck, quantity: Option<(&str, bool)>) -> Result<()> {
         let id = self.record().id.clone();
+        let practice = self.practice_update(a, &deck);
         let replacement = self.db.save_cached(&mut self.lib, self.current, &deck)?;
         self.undo = None;
         self.undo_edit = None;
@@ -918,6 +951,9 @@ impl State {
         }
         if a.get_screen() == 2 && a.get_editor_section() == 4 {
             self.show_history(a, None)?;
+        }
+        if let Some(cmd) = practice {
+            self.game(a, cmd);
         }
         a.invoke_show_toast("Saved".into(), ToastKind::Success);
         Ok(())
@@ -942,7 +978,7 @@ impl State {
         };
         let mut row = rows.row_data(index).unwrap();
         let mut group = groups.row_data(section).unwrap();
-        let count = self.deck().copies(id, card.section(side));
+        let count = self.deck().copies(id, editor_zone(card, self.deck(), side));
         group.count += count - row.count;
         row.count = count;
         rows.set_row_data(index, row);
@@ -985,7 +1021,7 @@ impl State {
             self.show_browser_card(a, c, variant);
             let mut tile = self.tile_with_art(c, Some(variant), a.get_detail().art);
             tile.in_side = side;
-            tile.count = self.deck().copies(id, c.section(side));
+            tile.count = self.deck().copies(id, editor_zone(c, self.deck(), side));
             a.set_detail(tile);
             a.set_dialog(3);
         }
@@ -997,7 +1033,10 @@ impl State {
         let mut d = self.deck().clone();
         let mut quantity = None;
         if let Some(c) = self.catalog.card(id) {
-            let zone = c.section(side);
+            let zone = editor_zone(c, &d, side);
+            if delta > 0 && zone != c.section(side) {
+                return Err("This card belongs in the resource deck.".into());
+            }
             let count = d.copies(id, zone);
             let new = count == 0;
             d.adjust(c, zone, delta, self.catalog.rules.limit(c, side));
@@ -1050,36 +1089,64 @@ impl State {
             self.pending_prints
                 .remove(&(self.record().id.clone(), id.to_owned(), side));
         }
-        if a.get_editor_section() == 2 {
-            if self.deck().count("MAIN") >= 11 {
-                self.game(a, "test");
-            } else {
-                a.set_hand(Default::default());
+        Ok(())
+    }
+    fn practice_update(&self, a: &App, next: &Deck) -> Option<&'static str> {
+        if a.get_screen() != 2 || a.get_editor_section() != 2 {
+            return None;
+        }
+        // A new composition requires a fresh shuffle. Repaint changed Main
+        // artwork in place and leave the hand alone for Side or metadata edits.
+        let mut update = None;
+        for (zone, _, old, new) in rules::card_changes(self.deck(), next) {
+            if zone == "MAIN" {
+                if old != new {
+                    return Some("test");
+                }
+                update = Some("refresh");
             }
         }
-        Ok(())
+        update
+    }
+    fn practice_tile(&self, id: &str) -> Tile {
+        let Some(c) = self.catalog.card(id) else {
+            return Tile {
+                id: id.into(),
+                title: id.into(),
+                ..Default::default()
+            };
+        };
+        let print = self.preferred_in(c, self.deck(), false);
+        let key = c.variants.get(print).map(|v| &v.1).or(c.art.as_ref());
+        c.browser_tile(self.art(key, false))
     }
     fn game(&mut self, a: &App, cmd: &str) {
         if cmd == "test" {
-            self.game = Practice::deal(self.deck());
+            self.game = if self.deck().count("MAIN") < 11 {
+                Practice::default()
+            } else {
+                Practice::deal(self.deck()).unwrap_or_default()
+            };
             a.set_reveal(false)
-        } else {
+        } else if cmd != "refresh" {
             self.game.play(cmd)
         }
         if matches!(cmd, "test" | "mulligan") {
             a.set_deal_id(a.get_deal_id().wrapping_add(1));
         }
         let g = &self.game;
-        let tiles = |ids: &[String]| {
-            items(
-                ids.iter()
-                    .filter_map(|id| self.catalog.card(id))
-                    .map(|c| self.tile(c))
-                    .collect(),
-            )
-        };
-        a.set_hand(tiles(&g.hand));
-        a.set_shields(tiles(&g.shields));
+        let tiles = |ids: &[String]| items(ids.iter().map(|id| self.practice_tile(id)).collect());
+        if cmd == "draw"
+            && let Some(hand) = a.get_hand().as_any().downcast_ref::<VecModel<Tile>>()
+            && hand.row_count() + 1 == g.hand.len()
+        {
+            hand.push(self.practice_tile(g.hand.last().unwrap()));
+        } else if cmd != "keep" {
+            a.set_hand(tiles(&g.hand));
+        }
+        if cmd != "draw" {
+            a.set_shields(tiles(&g.shields));
+        }
         a.set_redrawn(g.redrawn);
         a.set_draws(g.draws as i32);
         a.set_remaining(g.pile.len() as i32);
@@ -1115,11 +1182,7 @@ impl State {
                 if i == 1 {
                     Analysis::new(&self.catalog, self.deck()).present(a);
                 } else if i == 2 {
-                    if self.deck().count("MAIN") < 11 {
-                        a.set_hand(Default::default());
-                    } else {
-                        self.game(a, "test");
-                    }
+                    self.game(a, "test");
                 } else if i == 3 {
                     self.act(a, "matches", 0)?;
                 } else if i == 4 {
@@ -1176,6 +1239,16 @@ impl State {
                 );
                 a.set_dialog(0);
             }
+            "inspect-hand" | "inspect-shield" => {
+                let cards = if cmd == "inspect-hand" {
+                    &self.game.hand
+                } else {
+                    &self.game.shields
+                };
+                if let Some(id) = cards.get(i).cloned() {
+                    self.inspect_in(a, &id, None, false);
+                }
+            }
             "section-game" => {
                 self.game(a, ["test", "mulligan", "keep", "draw"][i.min(3)]);
                 a.set_dialog(0);
@@ -1200,6 +1273,7 @@ impl State {
                 }
                 let anchor = DeckAnchor::capture(a);
                 a.set_deck_grid(self.prefs.deck_grid);
+                self.refresh_deck_art(a);
                 anchor.restore(a);
                 a.set_dialog(0);
             }
@@ -1465,7 +1539,7 @@ impl State {
                 let Some(c) = self.catalog.card(cid) else {
                     return Ok(());
                 };
-                let zone = c.section(side);
+                let zone = editor_zone(c, &d, side);
                 let entry = d
                     .entries
                     .iter_mut()
@@ -1504,13 +1578,16 @@ impl State {
                     if let Some(e) = d
                         .entries
                         .iter_mut()
-                        .find(|e| e.card_number == cid && e.section == dest)
-                        && e.printing_id.is_none()
+                        .find(|e| e.card_number == cid && e.section == dest && e.quantity == 1)
                     {
                         e.printing_id = print
                     }
                 }
                 self.save(a, d)?;
+                if cmd == "move" {
+                    self.pending_prints
+                        .remove(&(self.record().id.clone(), cid.to_owned(), !side));
+                }
                 a.set_dialog(0)
             }
             _ => return self.native(a, cmd, i),
@@ -2117,15 +2194,97 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
     a.set_body(format!("1 {number}").into());
     s.act(a, "parse", 0)?;
     assert_eq!(s.deck().tags, ["testing"]);
-    assert_eq!(s.deck().entries[0].printing_id, Some(printing));
+    assert_eq!(s.deck().entries[0].printing_id.as_ref(), Some(&printing));
     assert_eq!(s.deck().entries[0].quantity, 1);
     assert_eq!(s.deck().matches.len(), 1);
+    // Moving a copy preserves the destination's printing, even when that
+    // printing is implicit. A new destination inherits the source art.
+    s.adjust_in(a, &number, 1, true)?;
+    s.inspect_in(a, &number, None, false);
+    s.act(a, "move", 0)?;
+    assert_eq!(s.deck().copies(&number, "CONSIDERING"), 2);
+    assert!(s.deck().entries[0].printing_id.is_none());
+    s.inspect_in(a, &number, None, true);
+    s.act(a, "printing", 1)?;
+    s.act(a, "move", 0)?;
+    s.adjust_in(a, &number, -1, true)?;
+    assert_eq!(s.deck().entries[0].printing_id, Some(printing));
+    assert_eq!(s.deck().entries[0].section, "MAIN");
+    // Practice always uses Main, even with the browser targeting Side.
+    let mut practice = s.deck().clone();
+    practice.entries[0].quantity = 14;
+    s.save(a, practice)?;
+    s.side = true;
+    s.act(a, "section", 2)?;
+    s.act(a, "inspect-hand", 0)?;
+    assert!(!a.get_detail().in_side);
+    assert_eq!(a.get_print_index(), 1);
+    a.set_dialog(0);
+    s.act(a, "section-game", 2)?;
+    let hand = a.get_hand();
+    s.act(a, "section-game", 3)?;
+    assert!(a.get_hand() == hand);
+    assert_eq!(hand.row_count(), 6);
+    s.adjust_in(a, &number, 1, true)?;
+    assert_eq!(
+        (a.get_hand().row_count(), a.get_shields().row_count()),
+        (6, 6)
+    );
+    s.adjust_in(a, &number, -1, true)?;
+    s.act(a, "inspect-shield", 0)?;
+    s.act(a, "move", 0)?;
+    assert_eq!(
+        (a.get_hand().row_count(), a.get_shields().row_count()),
+        (5, 0)
+    );
+    s.adjust_in(a, &number, -1, true)?;
+    s.side = false;
     let mut unknown = s.deck().clone();
     unknown.entries[0].card_number = "QA-999".into();
+    s.save(a, unknown.clone())?;
+    assert_eq!(a.get_hand().row_count(), 5);
+    assert_eq!(a.get_hand().row_data(0).unwrap().id, "QA-999");
+    s.act(a, "section-game", 2)?;
+    assert_eq!(a.get_shields().row_count(), 6);
     unknown.entries[0].quantity = 3;
     s.save(a, unknown)?;
+    assert_eq!(
+        (a.get_hand().row_count(), a.get_shields().row_count()),
+        (0, 0)
+    );
+    s.act(a, "section", 0)?;
     s.adjust_in(a, "QA-999", -1, false)?;
     assert_eq!(s.deck().copies("QA-999", "MAIN"), 2);
+    // Refreshing a changed deck must invalidate the comparison a user saw
+    // before sync. An unrelated refresh should retain the selection.
+    s.act(a, "versions", 0)?;
+    s.act(a, "section-action", 0)?;
+    s.reload(a, s.db.library()?);
+    assert_eq!(a.get_version_index(), 0);
+    let mut changed = s.deck().clone();
+    changed.entries[0].quantity = 3;
+    let incoming = s.db.save(s.record(), &changed, true)?;
+    s.reload(a, incoming);
+    assert_eq!(a.get_version_index(), -1);
+    assert!(s.dialogs.version.is_none());
+    assert!(s.act(a, "restore", 0).is_err());
+    s.act(a, "section", 0)?;
+    // Catalog changes can identify a previously unknown Main entry as a
+    // resource. The minus button must still edit the row the user clicked.
+    if let Some(resource) = s.catalog.cards.iter().find(|c| c.kind == "RESOURCE") {
+        let number = resource.card_number.clone();
+        let mut mixed = s.deck().clone();
+        mixed.entries[0].card_number = number.clone();
+        let mut separate = mixed.entries[0].clone();
+        separate.section = "RESOURCE".into();
+        mixed.entries.push(separate);
+        s.save(a, mixed)?;
+        s.act(a, "deck-dec", 0)?;
+        assert_eq!(s.deck().copies(&number, "MAIN"), 2);
+        assert_eq!(s.deck().copies(&number, "RESOURCE"), 3);
+        let row = a.get_rows().row_data(0).unwrap();
+        assert_eq!((row.count, row.limit), (2, 0));
+    }
     s.act(a, "delete", 0)?;
     assert!(a.get_undoable());
     s.act(a, "undo", 0)?;
@@ -2245,6 +2404,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
         catalog,
         loaded_catalog: lib.catalog_generation,
         lib,
+        library_index: Default::default(),
         profile,
         reset_requested: false,
         tab_save: Timer::default(),

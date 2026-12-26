@@ -37,7 +37,7 @@ Windows keeps open decks in tabs. Closing a tab leaves the saved deck in the lib
 - **Check the list.** Review the main deck count, legality and level and cost curves. Open **Analysis → Links** to see matched units and missing pilots, even when the link count is zero. On Windows, select a unit to find compatible cards and open one for details. Your search and filters stay in place. The side deck stays separate from the main count.
 - **Practice.** Draw five cards, optionally put the hand on the bottom of the deck and draw five more. Keep the hand to set six shields. Reveal or hide them and practice draws without editing the deck.
 - **Track changes.** Record match results and compare saved versions. Restoring an earlier card list keeps current deck details and match records.
-- **Share.** Export a list or image. The image shows main deck cards in rows of five with a cover, quantities, printing numbers and a level chart. The QR code includes resources. Images are 2,160 pixels wide on Windows and 1,200 on Android.
+- **Share.** Export a list or image. The cover shows the deck name, colors, total cards and unique cards. Main deck cards appear in rows of five with color-coded quantities and printing numbers. The footer shows counts by card type and level. The QR code includes Main and resources and leaves out Side. Images are 2,160 pixels wide on Windows and 1,200 on Android.
 
 ### Compare versions (level 2)
 

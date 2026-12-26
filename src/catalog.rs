@@ -4,7 +4,7 @@ use crate::{
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{collections::HashSet, fs, io::Read, path::Path, time::Duration};
+use std::{fs, io::Read, path::Path, time::Duration};
 pub const SAMPLE: &str = include_str!("../assets/sample-catalog.json");
 pub const RULES: &str = include_str!("../assets/rulesets.json");
 const MANIFEST: &str = "https://raw.githubusercontent.com/yzRobo/gcg-api/main/data/manifest.json";
@@ -43,7 +43,12 @@ pub fn load(db: &Store) -> Result<Catalog> {
     let prefs = prefs(db)?;
     let mut c: Catalog = serde_json::from_str(&text).map_err(err)?;
     if c.rulesets.as_ref().is_none_or(Vec::is_empty) {
-        c.rulesets = Some(rules(&Value::Null));
+        c.rulesets = Some(
+            serde_json::from_str::<Value>(RULES).map_err(err)?["rulesets"]
+                .as_array()
+                .cloned()
+                .ok_or("Missing built-in rulesets")?,
+        );
     }
     apply_preferences(&mut c, &prefs)?;
     c.prepare();
@@ -82,45 +87,31 @@ pub fn apply_preferences(c: &mut Catalog, prefs: &Value) -> Result<()> {
     c.colors = crate::theme::Colors::from_preferences(prefs, system_accent);
     Ok(())
 }
-pub fn rules(v: &Value) -> Vec<Value> {
-    v["rulesets"]
-        .as_array()
-        .filter(|v| !v.is_empty())
-        .cloned()
-        .unwrap_or_else(|| {
-            serde_json::from_str::<Value>(RULES).unwrap()["rulesets"]
-                .as_array()
-                .unwrap()
-                .clone()
-        })
-}
 pub fn check(file: &Value) -> Result<String> {
-    let parsed: Catalog = serde_json::from_value(file.clone()).map_err(err)?;
-    if parsed.cards.is_empty()
-        || file["catalogId"].as_str().is_none_or(str::is_empty)
-        || file["version"].as_u64().is_none()
-        || file["formatVersion"].as_u64().unwrap_or(1) > 1
-    {
-        return Err("Empty, invalid or newer catalog".into());
-    }
-    let mut seen = HashSet::new();
-    for c in &parsed.cards {
-        if c.card_number.is_empty()
-            || !seen.insert(c.card_number.as_str())
-            || c.colors
-                .iter()
-                .any(|v| !crate::COLORS[1..].contains(&v.as_str()))
-        {
-            return Err("Check card IDs and colors".into());
-        }
-    }
-    for rule in rules(file) {
-        let r: crate::rules::Rules = serde_json::from_value(rule).map_err(err)?;
-        if r.main_deck_size < 1 || r.max_copies < 1 {
-            return Err("Invalid ruleset".into());
-        }
-    }
+    Catalog::checked(file, false)?;
     Ok(file.to_string())
+}
+
+#[test]
+fn check_catalog_header_and_limits_before_install() {
+    let sample: Value = serde_json::from_str(SAMPLE).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&check(&sample).unwrap()).unwrap(),
+        sample
+    );
+    for (field, value) in [
+        ("format", json!("lock-on-archive")),
+        ("formatVersion", json!("1")),
+        ("formatVersion", json!(0)),
+        ("catalogId", json!(" ")),
+        ("rules", json!({"maxColors":0})),
+        ("rulesets", json!([{"restricted":{"SMP-001":-1}}])),
+        ("rulesets", json!([{"mainDeckSize":5001}])),
+    ] {
+        let mut bad = sample.clone();
+        bad[field] = value;
+        assert!(check(&bad).is_err(), "{field}");
+    }
 }
 pub fn raw(db: &Store) -> Result<Value> {
     serde_json::from_str(&db.get("catalog", SAMPLE)?).map_err(err)

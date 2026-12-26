@@ -103,23 +103,47 @@ pub struct Revision {
     data_format_version: i32,
     snapshot: Deck,
 }
+impl Revision {
+    fn from_wire(value: &Value) -> Result<Self> {
+        let revision = Self::deserialize(value).map_err(err)?;
+        // A replay must preserve the complete snapshot the sender advertised.
+        // Serde retains deck extensions but would ignore new card or game fields.
+        if json!(revision) != *value {
+            return Err("Incomplete or unsupported revision".into());
+        }
+        Ok(revision)
+    }
+}
 #[derive(Clone)]
 pub struct Store(Arc<Mutex<Connection>>);
 pub fn validate(d: &Deck) -> Result<()> {
     crate::transfer::validate_snapshot(d)
 }
 fn get(c: &Connection, k: &str) -> Result<Option<String>> {
-    c.query_row("select v from config where k=?", [k], |r| r.get(0))
+    c.prepare_cached("select v from config where k=?")
+        .map_err(err)?
+        .query_row([k], |r| r.get(0))
         .optional()
         .map_err(err)
 }
 fn set(c: &Connection, k: &str, v: &str) -> Result<()> {
-    c.execute("insert into config(k,v) values(?,?) on conflict(k) do update set v=excluded.v where config.v<>excluded.v", [k, v])
+    c.prepare_cached("insert into config(k,v) values(?,?) on conflict(k) do update set v=excluded.v where config.v<>excluded.v")
+        .map_err(err)?
+        .execute([k, v])
         .map_err(err)?;
     Ok(())
 }
 fn folders(c: &Connection) -> Result<BTreeSet<String>> {
     serde_json::from_str(&get(c, "folders")?.unwrap_or_else(|| "[]".into())).map_err(err)
+}
+fn remember_folder(c: &Connection, d: &Deck) -> Result<()> {
+    if let Some(folder) = &d.folder {
+        let mut saved = folders(c)?;
+        if saved.insert(folder.clone()) {
+            set(c, "folders", &serde_json::to_string(&saved).map_err(err)?)?;
+        }
+    }
+    Ok(())
 }
 fn heads(c: &Connection, id: Option<&str>) -> Result<Vec<Revision>> {
     // Drive the join from the small set of heads. Fetch data by rowid so
@@ -133,10 +157,13 @@ fn heads(c: &Connection, id: Option<&str>) -> Result<Vec<Revision>> {
         }
     };
     let mut st = c.prepare_cached(query).map_err(err)?;
-    st.query_map(rusqlite::params_from_iter(id), |r| r.get::<_, String>(0))
-        .map_err(err)?
-        .map(|r| serde_json::from_str(&r.map_err(err)?).map_err(err))
-        .collect()
+    let mut rows = st.query(rusqlite::params_from_iter(id)).map_err(err)?;
+    let mut out = Vec::new();
+    while let Some(row) = rows.next().map_err(err)? {
+        let text = row.get_ref(0).map_err(err)?.as_str().map_err(err)?;
+        out.push(serde_json::from_str(text).map_err(err)?);
+    }
+    Ok(out)
 }
 fn insert(c: &Connection, v: &Revision, shared: bool) -> Result<()> {
     validate(&v.snapshot)?;
@@ -175,12 +202,7 @@ fn insert(c: &Connection, v: &Revision, shared: bool) -> Result<()> {
         c.execute("insert into edges values(?,?)", params![v.revision_id, p])
             .map_err(err)?;
     }
-    if let Some(f) = &v.snapshot.folder {
-        let mut saved = folders(c)?;
-        saved.insert(f.clone());
-        set(c, "folders", &json!(saved).to_string())?;
-    }
-    Ok(())
+    remember_folder(c, &v.snapshot)
 }
 // Replays must never silently treat a different branch with the same ID as delivered.
 fn receive(c: &Connection, revision: &Revision) -> Result<bool> {
@@ -218,10 +240,7 @@ fn mirror_history(c: &Connection, revisions: &[Value], decks: &[Value]) -> Resul
     let mut seen = HashMap::new();
     let mut tips = HashMap::new();
     for value in revisions {
-        let r: Revision = serde_json::from_value(value.clone()).map_err(err)?;
-        if json!(r) != *value || r.origin_device_id.trim().is_empty() {
-            return Err("Unsupported phone revision".into());
-        }
+        let r = Revision::from_wire(value)?;
         for parent in &r.parents {
             if seen.get(parent) != Some(&r.deck_id) {
                 return Err("Incomplete phone history".into());
@@ -238,13 +257,18 @@ fn mirror_history(c: &Connection, revisions: &[Value], decks: &[Value]) -> Resul
         tips.insert(r.revision_id, value);
     }
     let mut active = HashMap::new();
-    let mut unique = HashSet::new();
+    let mut deleted = HashSet::new();
     for (id, revision) in tips {
         let deck = revision["deckId"].as_str().ok_or("Missing deck ID")?;
-        if !unique.insert(deck) {
+        // Two independent deletions agree on the visible state. Both
+        // branches travel in the graph, with no live deck to review.
+        let removed = revision["snapshot"]["deleted"] == true;
+        if active.contains_key(deck) || (!removed && deleted.contains(deck)) {
             return Err("Resolve phone conflicts before replacing the desktop".into());
         }
-        if revision["snapshot"]["deleted"] == false {
+        if removed {
+            deleted.insert(deck);
+        } else {
             active.insert(deck, (id, &revision["snapshot"]));
         }
     }
@@ -265,13 +289,15 @@ fn write(
     c: &Connection,
     deck: &str,
     d: &Deck,
-    base: Option<&str>,
+    base: Option<&Record>,
     freeze: bool,
 ) -> Result<Revision> {
     validate(d)?;
     let parents = heads(c, Some(deck))?;
+    // An unshared autosave can be amended without changing its ID or even
+    // its millisecond timestamp. Check the snapshot the edit was based on.
     if let Some(b) = base
-        && (parents.len() != 1 || parents[0].revision_id != b)
+        && (parents.len() != 1 || parents[0].revision_id != b.head || parents[0].snapshot != b.deck)
     {
         return Err("This deck changed. Reopen it to review the latest version.".into());
     }
@@ -286,7 +312,7 @@ fn write(
         snapshot: d.clone(),
     };
     if let [last] = parents.as_slice() {
-        if json!(last.snapshot) == json!(d) {
+        if last.snapshot == *d {
             if freeze {
                 c.execute("update rev set shared=1 where rid=?", [&last.revision_id])
                     .map_err(err)?;
@@ -299,23 +325,18 @@ fn write(
         {
             rev.revision_id = last.revision_id.clone();
             rev.parents = last.parents.clone();
-            if c.execute(
-                "update rev set ts=?,data=?,shared=? where rid=? and shared=0",
-                params![
+            if c.prepare_cached("update rev set ts=?,data=?,shared=? where rid=? and shared=0")
+                .map_err(err)?
+                .execute(params![
                     rev.created_at,
-                    json!(rev).to_string(),
+                    serde_json::to_string(&rev).map_err(err)?,
                     freeze,
                     rev.revision_id
-                ],
-            )
-            .map_err(err)?
+                ])
+                .map_err(err)?
                 == 1
             {
-                if let Some(f) = &d.folder {
-                    let mut saved = folders(c)?;
-                    saved.insert(f.clone());
-                    set(c, "folders", &json!(saved).to_string())?;
-                }
+                remember_folder(c, d)?;
                 return Ok(rev);
             }
             rev.revision_id = id();
@@ -493,7 +514,7 @@ impl Store {
     }
     pub fn save(&self, r: &Record, d: &Deck, keep: bool) -> Result<Library> {
         self.tx(|c| {
-            write(c, &r.id, d, Some(&r.head), keep)?;
+            write(c, &r.id, d, Some(r), keep)?;
             library(c)
         })
     }
@@ -518,7 +539,7 @@ impl Store {
                 && d.folder
                     .as_ref()
                     .is_none_or(|f| lib.folders.binary_search(f).is_ok());
-            let saved = write(c, &r.id, d, Some(&r.head), false)?;
+            let saved = write(c, &r.id, d, Some(r), false)?;
             let replacement = if fresh { None } else { Some(library(c)?) };
             Ok((saved, generation(c)?, replacement))
         })?;
@@ -622,9 +643,9 @@ impl Store {
                     return Err("Unknown folder".into());
                 }
                 if &r.deck.folder != to {
-                    let mut d = r.deck;
+                    let mut d = r.deck.clone();
                     d.folder = to.clone();
-                    write(c, &r.id, &d, Some(&r.head), false)?;
+                    write(c, &r.id, &d, Some(&r), false)?;
                 }
             }
             set(c, "folders", &json!(next.names).to_string())?;
@@ -666,9 +687,7 @@ impl Store {
                     .iter()
                     .map(|r| &r.revision_id)
                     .eq(reviewed.iter().map(|v| &v.revision_id))
-                || !branches
-                    .iter()
-                    .any(|b| json!(b.snapshot) == json!(selected))
+                || !branches.iter().any(|b| b.snapshot == *selected)
             {
                 return Err("Versions changed. Review again.".into());
             }
@@ -723,10 +742,14 @@ impl Store {
         })
     }
     pub fn push(&self, req: &Value) -> Result<Value> {
-        let batch: Vec<Revision> = serde_json::from_value(req["revisions"].clone()).map_err(err)?;
-        if batch.len() > 1000 {
+        let rows = req["revisions"].as_array().ok_or("Missing revisions")?;
+        if rows.len() > 1000 {
             return Err("Batch too large".into());
         }
+        let batch = rows
+            .iter()
+            .map(Revision::from_wire)
+            .collect::<Result<Vec<_>>>()?;
         self.tx(|c|{
             let mut received=0;
             for v in &batch{
@@ -745,10 +768,10 @@ impl Store {
             .map_err(err)
         })
     }
-    /// A single read snapshot keeps the catalog, folders and revisions in sync.
-    /// Sync's pull() marks edits shared, which exporting a local file must avoid.
+    /// An exported ID can reach a peer before our first sync. Seal the exported
+    /// revisions in the same transaction so later edits get their own IDs.
     pub fn private_archive(&self) -> Result<String> {
-        let text = self.tx(|c| {
+        self.tx(|c| {
             let catalog = get(c, "catalog")?.ok_or("No card list installed")?;
             let settings: Value =
                 serde_json::from_str(&get(c, "settings")?.unwrap_or_else(|| "{}".into()))
@@ -772,10 +795,10 @@ impl Store {
                 }
             }
             output.push_str("]}");
+            crate::transfer::archive(&output)?;
+            c.execute("update rev set shared=1 where shared=0", []).map_err(err)?;
             Ok(output)
-        })?;
-        crate::transfer::archive(&text)?;
-        Ok(text)
+        })
     }
     pub fn pull(&self, after: i64, limit: i64) -> Result<Value> {
         // Keep ordinary pages small on both ends. An oversized single revision
@@ -1007,6 +1030,80 @@ mod tests {
         assert!(db.library().unwrap().decks.iter().any(|r| r.conflict));
     }
     #[test]
+    fn push_preserves_extensions_and_rejects_unsupported_fields_atomically() {
+        let db = db();
+        let mut archive: Value =
+            serde_json::from_str(include_str!("../fixtures/kotlin-archive.json")).unwrap();
+        let rows = archive["revisions"].as_array_mut().unwrap();
+        rows[0]["snapshot"]["extension"] = json!({"n":1.0,"id":u64::MAX});
+        let mut invalid = rows.clone();
+        invalid.last_mut().unwrap()["snapshot"]["entries"] = json!([{
+            "cardNumber":"X", "section":"MAIN", "quantity":1, "printingId":null, "futureField":true
+        }]);
+        assert!(db.push(&json!({"revisions":invalid})).is_err());
+        assert!(!db.changed(0).unwrap());
+        db.push(&archive).unwrap();
+        assert_eq!(db.pull(0, 100).unwrap()["revisions"], archive["revisions"]);
+    }
+    #[test]
+    fn stale_amended_snapshot_cannot_overwrite_a_newer_edit() {
+        let db = db();
+        db.import(&[Deck {
+            name: "One".into(),
+            ..Deck::default()
+        }])
+        .unwrap();
+        let mut stale = db.library().unwrap();
+        let before = &stale.decks[0];
+        let mut newer = before.deck.clone();
+        newer.notes = "Just saved".into();
+        let current = db.save(before, &newer, false).unwrap();
+        // An open autosave keeps the same ID, even within the same millisecond.
+        assert_eq!(current.decks[0].head, before.head);
+        let mut outdated = before.deck.clone();
+        outdated.name = "Stale".into();
+        assert!(db.save(before, &outdated, false).is_err());
+        assert!(db.save_cached(&mut stale, 0, &outdated).is_err());
+        assert_current(&db, &current);
+    }
+    #[test]
+    fn mirror_accepts_independent_deletions_but_rejects_live_conflicts() {
+        let source = db();
+        source
+            .import(&[Deck {
+                name: "Original".into(),
+                ..Default::default()
+            }])
+            .unwrap();
+        let base = source.pull(0, 1).unwrap()["revisions"][0].clone();
+        let branch = |id: &str, deleted: bool| {
+            let mut row = base.clone();
+            row["revisionId"] = json!(id);
+            row["parents"] = json!([base["revisionId"]]);
+            row["snapshot"]["deleted"] = json!(deleted);
+            row
+        };
+        source
+            .push(&json!({"revisions":[branch("a",true),branch("b",true)]}))
+            .unwrap();
+        let target = db();
+        let mirror = || {
+            target.mirror(&json!({
+                "state":source.mirror_state("Test","test").unwrap(),
+                "revisions":source.pull(0,10).unwrap()["revisions"],
+                "expectedGeneration":target.generation().unwrap()
+            }))
+        };
+        mirror().unwrap();
+        assert!(target.library().unwrap().decks.is_empty());
+        assert_eq!(target.pull(0, 10).unwrap(), source.pull(0, 10).unwrap());
+        source
+            .push(&json!({"revisions":[branch("c", false)]}))
+            .unwrap();
+        assert!(mirror().is_err());
+        assert!(target.library().unwrap().decks.is_empty());
+    }
+    #[test]
     fn cached_edit_reloads_folder_changes_and_deletions() {
         let db = db();
         let mut d = Deck {
@@ -1204,7 +1301,7 @@ mod tests {
         assert_eq!(source.library().unwrap().decks.len(), before);
     }
     #[test]
-    fn private_archive_preserves_history_without_sharing_edits_or_secrets() {
+    fn private_archive_preserves_history_and_checkpoints_edits_without_secrets() {
         let db = db();
         db.set("catalog", crate::catalog::SAMPLE).unwrap();
         db.set("folders", r#"["Empty"]"#).unwrap();
@@ -1225,15 +1322,47 @@ mod tests {
             ..Deck::default()
         }])
         .unwrap();
-        let generation = db.generation().unwrap();
+        let before_export = db.generation().unwrap();
         let text = db.private_archive().unwrap();
         let archive = crate::transfer::archive(&text).unwrap();
+        let generation = db.generation().unwrap();
+        assert_ne!(generation, before_export);
+        assert_eq!(db.private_archive().unwrap(), text);
         assert_eq!(db.generation().unwrap(), generation);
         assert_eq!(archive.revisions.len(), 3);
         assert_eq!(archive.revisions[1]["snapshot"]["deleted"], true);
         assert_eq!(archive.kept_folders, ["Empty"]);
         assert_eq!(archive.settings["settings.theme"], "LIGHT");
         assert!(!text.contains("private-device") && !text.contains("secret"));
+    }
+    #[test]
+    fn restored_archive_can_merge_after_an_immediate_edit_before_first_sync() {
+        let pc = db();
+        let phone = db();
+        pc.set("catalog", crate::catalog::SAMPLE).unwrap();
+        pc.import(&[Deck {
+            name: "First".into(),
+            ..Default::default()
+        }])
+        .unwrap();
+        let before = pc.library().unwrap().decks.remove(0);
+        let saved = pc.private_archive().unwrap();
+        let edited = Deck {
+            name: "Second".into(),
+            ..before.deck.clone()
+        };
+        let current = pc.save(&before, &edited, false).unwrap();
+        assert_ne!(before.head, current.decks[0].head);
+        phone.restore_archive(&saved).unwrap();
+        assert_eq!(
+            pc.push(&phone.pull(0, 100).unwrap()).unwrap()["alreadyKnown"],
+            1
+        );
+        phone.push(&pc.pull(0, 100).unwrap()).unwrap();
+        let restored = phone.library().unwrap();
+        assert_eq!(restored.decks.len(), 1);
+        assert_eq!(restored.decks[0].head, current.decks[0].head);
+        assert_eq!(restored.decks[0].deck.name, "Second");
     }
     #[test]
     fn phone_history_mirror_rolls_back_and_replays_without_forking() {
