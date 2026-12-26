@@ -267,9 +267,11 @@ impl State {
             self.refresh_data(a)?;
         }
         if let Some(sync) = &self.sync {
-            let (_, notice, request, _) = sync.status();
+            let (code, notice, request, nearby) = sync.status();
             if let Some(prompt) = request {
-                if matches!(dialog, 0 | 24 | 40 | 41)
+                // A phone can send a deck or request replacement immediately
+                // after pairing, while the computer still shows the chooser.
+                if matches!(dialog, 0 | 22 | 24 | 40 | 41)
                     && (dialog != 24 || self.panels.request != prompt.id)
                 {
                     self.panels.request = prompt.id;
@@ -286,28 +288,26 @@ impl State {
             if dialog == 0
                 && let Some(peer) = sync.just_paired()
             {
-                self.sync_panel(a)?;
-                if let Some(i) = self.panels.devices.iter().position(|p| p.0 == peer && p.2) {
-                    self.panels.peer = i;
-                    let name = &self.panels.devices[i].1;
-                    a.set_sync_name(name.as_str().into());
-                    show(a, &format!("Sync with {name}"), 22);
-                }
-                return Ok(());
+                return self.after_pairing(a, &peer);
             }
-            if a.get_screen() == 4
-                && matches!(dialog, 0 | 40)
-                && (self.panels.link != sync.uri(self.panels.address)
+            if a.get_screen() == 4 && matches!(dialog, 0 | 40) {
+                let addresses = sync.addresses();
+                let address = &addresses[self.panels.address % addresses.len()];
+                if a.get_address_count() != addresses.len() as i32
+                    || self.panels.link != sync.uri(address, &code)
                     || self.panels.notice != notice
-                    || self.panels.devices != self.available_devices()?
-                    || self
-                        .panels
-                        .devices
-                        .iter()
-                        .enumerate()
-                        .any(|(i, p)| a.get_sync_wait().row_data(i) != Some(sync.feedback(&p.0).1)))
-            {
-                self.sync_panel(a)?;
+                    || self.panels.devices != self.available_devices(nearby)?
+                    || self.panels.devices.iter().enumerate().any(|(i, p)| {
+                        let (label, busy) = sync.feedback(&p.0);
+                        a.get_sync_wait().row_data(i) != Some(busy)
+                            || (!label.is_empty()
+                                && a.get_sync_peers()
+                                    .row_data(i)
+                                    .is_none_or(|r| r.action.as_str() != label))
+                    })
+                {
+                    self.sync_panel(a)?;
+                }
             }
         }
         if dialog == 0
@@ -647,18 +647,19 @@ impl State {
         }
         Ok(())
     }
-    fn available_devices(&self) -> Result<Vec<(String, String, bool)>> {
+    fn available_devices(
+        &self,
+        nearby: Vec<(String, String)>,
+    ) -> Result<Vec<(String, String, bool)>> {
         let mut peers = self
             .db
             .peers()?
             .into_iter()
             .map(|(id, name)| (id, name, true))
             .collect::<Vec<_>>();
-        if let Some(sync) = &self.sync {
-            for (id, name) in sync.status().3 {
-                if !peers.iter().any(|p| p.0 == id) {
-                    peers.push((id, name, false));
-                }
+        for (id, name) in nearby {
+            if !peers.iter().any(|p| p.0 == id) {
+                peers.push((id, name, false));
             }
         }
         peers.sort_by(|a, b| {
@@ -718,10 +719,10 @@ impl State {
             );
             return Ok(());
         };
-        let (code, notice, _, _) = s.status();
+        let (code, notice, _, nearby) = s.status();
         let addresses = s.addresses();
         let address = &addresses[self.panels.address % addresses.len()];
-        let uri = s.uri(self.panels.address);
+        let uri = s.uri(address, &code);
         a.set_address_count(addresses.len() as i32);
         if self.panels.link != uri {
             let qr = exchange::qr(&uri, 600)?;
@@ -738,7 +739,7 @@ impl State {
         }
         self.panels.notice = notice.clone();
         a.set_sync_notice(notice.into());
-        let peers = self.available_devices()?;
+        let peers = self.available_devices(nearby)?;
         let mut waiting = vec![];
         a.set_sync_peers(items(
             peers
@@ -762,7 +763,14 @@ impl State {
         a.set_sync_wait(items(waiting));
         a.set_paired_count(peers.iter().filter(|p| p.2).count() as i32);
         self.panels.devices = peers;
-        self.deck_choices(a);
+        Ok(())
+    }
+    fn after_pairing(&mut self, a: &App, peer: &str) -> Result<()> {
+        self.sync_panel(a)?;
+        if let Some(i) = self.panels.devices.iter().position(|p| p.0 == peer && p.2) {
+            // A QR scan from Send decks should continue with copies, never a replacement.
+            self.native(a, "device", i)?;
+        }
         Ok(())
     }
     pub(super) fn native(&mut self, a: &App, cmd: &str, i: usize) -> Result<()> {
@@ -844,7 +852,7 @@ impl State {
                     }
                 }
                 self.deck_choices(a);
-                if a.get_send_count() > 50 {
+                if a.get_send_count() > 50 && dialog != 42 {
                     self.panels.pick_target = false;
                     show(a, "Choose decks", 42);
                 }
@@ -889,6 +897,8 @@ impl State {
                 }
                 if a.get_screen() != 4 {
                     self.navigate(a, 4);
+                } else if cmd == "send" {
+                    self.deck_choices(a);
                 }
                 a.set_dialog(0);
                 self.sync_panel(a)?;
@@ -910,15 +920,21 @@ impl State {
                     .ok_or("Device no longer available.")?;
                 self.panels.peer = i;
                 a.set_sync_name(name.as_str().into());
-                if a.get_sync_sending() {
+                // Android can only check for copies from a paired computer.
+                // Keep the selection until after_pairing resumes this action.
+                if !paired {
+                    return self.confirm_offer(a, "invite");
+                }
+                if a.get_screen() == 4 && a.get_sync_sending() {
+                    if self.lib.decks.is_empty() {
+                        return Ok(());
+                    }
                     if !(1..=50).contains(&a.get_send_count()) {
                         self.panels.pick_target = true;
                         show(a, "Choose decks", 42);
                     } else {
                         return self.confirm_offer(a, "share");
                     }
-                } else if !paired {
-                    return self.confirm_offer(a, "invite");
                 } else {
                     show(a, &format!("Sync with {name}"), 22);
                 }
@@ -1497,8 +1513,8 @@ impl State {
             return Err("This device needs to pair again.".into());
         }
         if kind == "forget" {
-            s.cancel(id);
             self.db.forget(id)?;
+            s.forget(id);
         } else {
             let decks = if kind == "share" {
                 self.lib
@@ -1517,6 +1533,93 @@ impl State {
             self.navigate(a, 4);
         }
         self.sync_panel(a)?;
+        Ok(())
+    }
+
+    // The --verify profile runs a loopback-only host. Exercise the same actions
+    // as the device rows and confirmation dialogs without contacting a phone.
+    pub(super) fn verify_sync_options(&mut self, a: &App) -> Result<()> {
+        self.act(a, "sync-address", 0)?;
+        assert_eq!(a.get_dialog(), 40);
+        for command in ["new-code", "address"] {
+            self.act(a, command, 0)?;
+            assert!(
+                self.panels
+                    .link
+                    .contains(&format!("&code={}&", a.get_pair_code()))
+            );
+            assert_eq!(a.get_address_count(), 1);
+        }
+        a.set_dialog(0);
+        let peer = store::id();
+        let name = "Test phone";
+        let nearby = self.panels.devices.len() as i32;
+        self.panels.devices.push((peer.clone(), name.into(), false));
+        a.set_sync_sending(true);
+        self.act(a, "device", nearby)?;
+        assert_eq!(a.get_sync_confirm(), "Pair");
+        self.act(a, "choose", 1)?;
+        a.set_sync_sending(false);
+        assert!(self.sync.as_ref().unwrap().feedback(&peer).1);
+        self.sync.as_ref().unwrap().cancel(&peer);
+        self.db.pair(&peer, name, &store::id())?;
+        self.sync_panel(a)?;
+        let i = self
+            .panels
+            .devices
+            .iter()
+            .position(|p| p.0 == peer)
+            .unwrap() as i32;
+        for (choice, mode) in [(2, "TAKE"), (3, "GIVE"), (1, "MERGE")] {
+            self.act(a, "device", i)?;
+            assert_eq!(a.get_dialog(), 22);
+            self.act(a, "choose", choice)?;
+            assert_eq!(self.panels.pending, mode);
+            if mode != "MERGE" {
+                assert_eq!(a.get_dialog(), 23);
+                assert_eq!(a.get_heading().contains(name), mode == "GIVE");
+                assert!(!self.sync.as_ref().unwrap().feedback(&peer).1);
+                self.act(a, "choose", 1)?;
+            }
+            assert_eq!(a.get_dialog(), 0);
+            assert_eq!(a.get_sync_wait().row_data(i as usize), Some(true));
+            self.act(a, "stop-sync", i)?;
+            assert_eq!(a.get_sync_wait().row_data(i as usize), Some(false));
+        }
+
+        // Selecting a recipient first must survive correcting an oversized selection.
+        a.set_sync_sending(true);
+        self.after_pairing(a, &peer)?;
+        assert_eq!(a.get_dialog(), 42);
+        let count = self.lib.decks.len();
+        self.lib.decks.extend((count..51).map(|n| Record {
+            id: format!("extra-{n}"),
+            ..Record::default()
+        }));
+        self.act(a, "send-all", 0)?;
+        assert!(self.act(a, "send-picked", 0).is_err());
+        self.lib.decks.truncate(count);
+        self.act(a, "send-clear", 0)?;
+        self.act(a, "send-choice", 0)?;
+        self.act(a, "send-picked", 0)?;
+        assert_eq!(a.get_dialog(), 23);
+        assert_eq!(a.get_sync_confirm(), "Send");
+        self.act(a, "choose", 1)?;
+        assert!(self.sync.as_ref().unwrap().feedback(&peer).1);
+        self.act(a, "stop-sync", i)?;
+        self.act(a, "send-clear", 0)?;
+        a.set_sync_sending(false);
+        for accept in [0, 1] {
+            self.act(a, "device", i)?;
+            self.act(a, "choose", 4)?;
+            assert_eq!(a.get_sync_confirm(), "Forget");
+            self.act(a, "choose", accept)?;
+            assert_eq!(self.db.peers()?.iter().any(|p| p.0 == peer), accept == 0);
+        }
+        assert_eq!(
+            self.sync.as_ref().unwrap().feedback(&peer),
+            (String::new(), false)
+        );
         Ok(())
     }
 }

@@ -4110,13 +4110,16 @@ export component App inherits Window {
                         Label {x:0px;width:96px;font-size:13px;color:Palette.muted;text:field;}
                         Label {x:104px;width:parent.width - 104px;font-size:16px;font-weight:600;text:i==0 ? root.pair-address : root.pair-code;}
                     }
-                    Action {x:200px;y:156px;width:112px;height:40px;label:"New code";fire=>{root.act("new-code",0);}}
-                    if root.address-count>1: Action {x:320px;y:156px;width:136px;height:40px;label:"Next address";fire=>{root.act("address",0);}}
+                    Action {x:200px;y:156px;width:112px;height:40px;label:"New code";fire=>{root.act("new-code",0);}
+                        changed keyboard-focus=>{if self.keyboard-focus {sync-list.reveal-row(parent.y + self.y,self.height);}}}
+                    if root.address-count>1: Action {x:320px;y:156px;width:136px;height:40px;label:"Next address";fire=>{root.act("address",0);}
+                        changed keyboard-focus=>{if self.keyboard-focus {sync-list.reveal-row(parent.y + self.y,self.height);}}}
                 }
             }
             for peer[i] in root.sync-peers: Rectangle {
                 property <bool> paired:i<root.paired-count;
                 property <bool> busy:root.sync-wait[i];
+                property <bool> can-start:!root.sync-sending || root.send-choices.length>0;
                 x:16px;y:50px + (self.paired ? i*84px : sync-list.nearby-y + (i - root.paired-count)*84px);
                 width:sync-list.row-width - 32px;height:76px;border-radius:8px;
                 background:device-hit.pressed ? Palette.selected : device-hit.has-hover ? Palette.control : transparent;
@@ -4124,14 +4127,15 @@ export component App inherits Window {
                 Image {x:18px;width:22px;height:22px;source:@image-url("../assets/phone.svg");colorize:Palette.ink;}
                 Heading {x:56px;y:12px;height:24px;width:parent.width - 186px;text:peer.label;font-size:16px;}
                 Label {x:56px;y:40px;height:24px;width:parent.width - 186px;text:peer.action;color:parent.busy ? Palette.accent : Palette.muted;}
-                device-hit := TouchArea {enabled:!parent.busy;mouse-cursor:pointer;clicked=>{root.act("device",i);}}
+                device-hit := TouchArea {enabled:!parent.busy && parent.can-start;mouse-cursor:pointer;clicked=>{root.act("device",i);}}
                 Action {
                     x:parent.width - 118px;width:104px;
+                    available:parent.busy || parent.can-start;
                     icon-only:!parent.busy && parent.paired && root.paired-count==1 && !root.sync-sending;
-                    label:parent.busy ? "Cancel" : root.sync-sending ? "Send" : parent.paired ? "Sync" : "Pair";
+                    label:parent.busy ? "Cancel" : !parent.paired ? "Pair" : root.sync-sending ? "Send" : "Sync";
                     accessible-label:self.label + ", " + peer.label;
                     changed keyboard-focus=>{if self.keyboard-focus {sync-list.reveal-row(parent.y,parent.height);}}
-                    glyph:parent.busy ? @image-url("../assets/x.svg") : root.sync-sending ? @image-url("../assets/send.svg") :
+                    glyph:parent.busy ? @image-url("../assets/x.svg") : root.sync-sending && parent.paired ? @image-url("../assets/send.svg") :
                         self.icon-only ? @image-url("../assets/chev.svg") : @image-url("../assets/sync.svg");
                     plain:self.icon-only || parent.busy;
                     selected:!self.plain;
@@ -4139,7 +4143,8 @@ export component App inherits Window {
                 }
             }
             Rectangle {x:16px;width:sync-list.row-width - 32px;y:parent.content-height - 62px;height:1px;background:Palette.line;}
-            Action {x:(sync-list.row-width - self.width)/2;y:parent.content-height - 52px;width:174px;label:"Troubleshoot";glyph:@image-url("../assets/info.svg");plain:true;fire=>{root.act("sync-help",0);}}
+            Action {x:(sync-list.row-width - self.width)/2;y:parent.content-height - 52px;width:174px;label:"Troubleshoot";glyph:@image-url("../assets/info.svg");plain:true;fire=>{root.act("sync-help",0);}
+                changed keyboard-focus=>{if self.keyboard-focus {sync-list.reveal-row(self.y,self.height);}}}
         }
         sync-footer := Rectangle {
             height:sync-list.pairing ? (root.sync-notice=="" ? 0px : 34px) : root.sync-notice=="" ? 68px : 102px;
@@ -4188,10 +4193,15 @@ export component App inherits Window {
                     Label {x:16px;y:38px;width:parent.width - 54px;height:24px;color:Palette.muted;
                         text:i==0 ? "Replace everything here with the other library." : i==1 ? "Replace everything there with this library." : "Combine both libraries. Both devices keep their settings.";}
                     Glyph {x:Motion.snap(parent.width - 26px);size:16px;source:@image-url("../assets/chev.svg");colorize:Palette.muted;}
-                    mode-touch := TouchArea {mouse-cursor:pointer;clicked=>{root.act("choose",i==2 ? 1 : i+2);}}
+                    accessible-role:button;accessible-label:title;
+                    function choose() { root.act("choose",i==2 ? 1 : i+2); }
+                    accessible-action-default=>{self.choose();}
+                    mode-touch := TouchArea {mouse-cursor:pointer;clicked=>{parent.choose();}}
+                    mode-key := ButtonKeys {in-modal:true;activate=>{parent.choose();}}
+                    if mode-key.has-focus: FocusLine {border-radius:parent.border-radius;}
                 }
                 Label {x:24px;y:228px;height:32px;text:"Or keep both";color:Palette.muted;}
-                Action {x:24px;y:parent.height - 58px;width:156px;label:"Forget device";glyph:@image-url("../assets/trash.svg");plain:true;fire=>{root.act("choose",4);}}
+                Action {in-modal:true;x:24px;y:parent.height - 58px;width:156px;label:"Forget device";glyph:@image-url("../assets/trash.svg");plain:true;fire=>{root.act("choose",4);}}
             }
             if root.dialog==23 || root.dialog==24: Rectangle {
                 Label {x:24px;y:56px;width:parent.width - 48px;height:104px;text:root.sync-detail;wrap:word-wrap;vertical-alignment:top;}
@@ -4203,33 +4213,35 @@ export component App inherits Window {
                     x:24px;y:158px;width:parent.width - 48px;height:parent.height - 238px;
                     for name in root.sync-inbox: Label {x:0px;width:parent.visible-width - Layout.scroll-gutter;height:36px;text:name;}
                 }
-                Action {x:parent.width - 306px;y:parent.height - 60px;width:118px;label:root.dialog==24 ? "Decline" : "Cancel";plain:true;fire=>{root.act("choose",0);}}
-                Action {x:parent.width - 180px;y:parent.height - 60px;width:156px;label:root.sync-confirm;prominent:true;fire=>{root.act("choose",1);}}
+                Action {in-modal:true;x:parent.width - 306px;y:parent.height - 60px;width:118px;label:root.dialog==24 ? "Decline" : "Cancel";plain:true;fire=>{root.act("choose",0);}}
+                Action {in-modal:true;x:parent.width - 180px;y:parent.height - 60px;width:156px;label:root.sync-confirm;prominent:true;fire=>{root.act("choose",1);}}
             }
             if root.dialog==40: Rectangle {
                 Label {x:24px;y:54px;width:parent.width - 48px;height:48px;wrap:word-wrap;text:"On your phone, open Sync and scan this code, or enter the address and pairing code below.";color:Palette.muted;}
                 Rectangle {y:112px;width:232px;height:232px;border-radius:8px;background:white;
                     Image {source:root.pair-image;width:220px;height:220px;image-fit:contain;image-rendering:pixelated;}}
                 Heading {y:356px;height:40px;width:parent.width - 48px;text:root.pair-address + "     ·     " + root.pair-code;horizontal-alignment:center;}
-                if root.address-count>1: Action {x:24px;y:parent.height - 58px;width:144px;label:"Next address";fire=>{root.act("address",0);}}
-                Action {x:root.address-count>1 ? 180px : 24px;y:parent.height - 58px;width:136px;label:"New code";fire=>{root.act("new-code",0);}}
+                if root.address-count>1: Action {in-modal:true;x:24px;y:parent.height - 58px;width:144px;label:"Next address";fire=>{root.act("address",0);}}
+                Action {in-modal:true;x:root.address-count>1 ? 180px : 24px;y:parent.height - 58px;width:136px;label:"New code";fire=>{root.act("new-code",0);}}
             }
             if root.dialog==41: Rectangle {
                 for advice[i] in ["Open Lock On on both devices and connect to the same Wi-Fi network.","Guest networks can block connections between devices. Try your main network.","Allow Lock On through Windows Firewall on private networks."]: Label {
                     x:24px;y:60px + i*58px;height:52px;width:parent.width - 48px;wrap:word-wrap;text:advice;
                 }
-                Action {x:24px;y:parent.height - 58px;width:252px;glyph:@image-url("../assets/qr.svg");label:"Show QR code and address";fire=>{root.act("sync-address",0);}}
+                Action {in-modal:true;x:24px;y:parent.height - 58px;width:252px;glyph:@image-url("../assets/qr.svg");label:"Show QR code and address";fire=>{root.act("sync-address",0);}}
             }
             if root.dialog==22 || root.dialog==40 || root.dialog==41: Action {
+                in-modal:true;
                 x:parent.width - 124px;y:parent.height - 58px;label:"Close";plain:true;ink:Palette.accent;fire=>{root.dialog=0;}
             }
             if root.dialog==42 || root.dialog==43: Rectangle {
                 Label {x:24px;y:52px;height:36px;text:root.selected-count + (root.send-count>50 ? " selected · Choose at most 50" : " selected");color:Palette.muted;}
-                ListView {
+                send-list := ListView {
                     x:24px;y:94px;width:parent.width - 48px;height:parent.height - 172px;
                     for entry[i] in (root.dialog==42 ? root.send-choices : root.send-folders): Rectangle {
                         x:0px;width:parent.visible-width - Layout.scroll-gutter;height:52px;
-                        Action {width:parent.width;x:0px;height:46px;leading:true;
+                        Action {in-modal:true;width:parent.width;x:0px;height:46px;leading:true;
+                            changed keyboard-focus=>{if self.keyboard-focus {send-list.reveal-row(parent.y,parent.height);}}
                             selected:entry.selected;
                             label:entry.label + (root.dialog==43 ? "   ·   " + entry.count : "");
                             glyph:self.selected ? @image-url("../assets/check.svg") : root.dialog==43 ? @image-url("../assets/folder.svg") : @image-url("../assets/decks.svg");
@@ -4237,8 +4249,8 @@ export component App inherits Window {
                         }
                     }
                 }
-                Action {x:24px;y:parent.height - 60px;plain:true;label:"Clear";fire=>{root.act("send-clear",0);}}
-                Action {x:parent.width - 124px;y:parent.height - 60px;label:"Done";prominent:true;available:root.send-count<=50;fire=>{root.act("send-picked",0);}}
+                Action {in-modal:true;x:24px;y:parent.height - 60px;plain:true;label:"Clear";fire=>{root.act("send-clear",0);}}
+                Action {in-modal:true;x:parent.width - 124px;y:parent.height - 60px;label:"Done";prominent:true;available:root.send-count<=50;fire=>{root.act("send-picked",0);}}
             }
         }
     }

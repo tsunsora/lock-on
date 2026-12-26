@@ -68,10 +68,14 @@ final class CatalogTools {
     String configured(JSONObject file,JSONObject prefs)throws Exception{
         return configured(file,prefs,null);
     }
-    String configured(JSONObject file,JSONObject prefs,String rawCatalog)throws Exception{
+    JSONObject selectedRules(JSONObject file,JSONObject prefs)throws Exception{
         JSONArray rules=rules(file);
         JSONObject rule=rules.getJSONObject(0);
         for(int i=0;i<rules.length();i++)if(rules.getJSONObject(i).getString("id").equals(prefs.optString("ruleset")))rule=rules.getJSONObject(i);
+        return rule;
+    }
+    String configured(JSONObject file,JSONObject prefs,String rawCatalog)throws Exception{
+        JSONObject rule=selectedRules(file,prefs);
         // Only startup supplies the exact bundled JSON or our own normalized save.
         // Append the runtime field without re-encoding every card and printing.
         if(rawCatalog!=null&&!file.has("rules")&&file.length()>0&&rawCatalog.startsWith("{")){
@@ -1000,7 +1004,7 @@ final class CatalogTools {
                     version=Integer.parseInt(new JSONObject(fetch(FEED+"manifest.json")).getString("dataset_version").split("-")[0]);
                     local().edit().putLong("checked",System.currentTimeMillis()).apply();
                     if(weekly){
-                        if(version>a.syncCatalog().optInt("version"))a.runOnUiThread(()->{
+                        if(version>a.syncCatalog().optLong("version"))a.runOnUiThread(()->{
                             if(!a.isDestroyed())a.alert("New card data available")
                                 .setMessage("Review the latest gcg-api catalog?").setPositiveButton("Review",(d,i)->download("",false))
                                 .setNegativeButton("Later",null).show();

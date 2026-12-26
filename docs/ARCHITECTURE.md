@@ -40,6 +40,10 @@ The [Windows sync host](../src/sync.rs) listens for HTTPS requests on an availab
 | Merge | The peers exchange deck revisions in batches. Independent edits can require conflict review. Each device keeps its catalog. |
 | Mirror | The receiving library is replaced by the sender's library. Back up both devices first. |
 
+On Android, select the paired computer and use **Receive deck copies** for a Windows send, or **Check computer requests** for a Windows merge or replacement. Selecting a nearby phone in Windows Send decks starts pairing first. Both devices still ask before saving copies. If Windows has forgotten the phone, open Sync on the phone and invite it again from Windows, or pair using the current QR code or address and code.
+
+The phone checks a pending offer's ID again before accepting copies, starting a merge or applying the computer's library. The computer also checks a requested replacement before and after its approval dialog. Canceling stops a pending request. It cannot undo changes already saved. If the final acknowledgement fails, check both devices before resending copies.
+
 When both peers support [incremental merge](../android/src/SyncMerge.java), they compare fingerprints of complete revisions, including parents and snapshot extensions. The [host](../src/store/merge.rs) identifies missing rows in each direction. Both peers recheck requested rows before sending them in journal order. A retry compares the actual histories again, so a missed acknowledgement or restored profile needs no saved checkpoint. Preparing the comparison still scans both histories. Older peers and oversized comparisons use full replay. Mirror always requires the complete source graph.
 
 ## Backup and recovery

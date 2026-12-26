@@ -2003,6 +2003,7 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
     assert_eq!(a.get_send_count(), 1);
     s.act(a, "send-choice", 0)?;
     assert_eq!(a.get_send_count(), 0);
+    s.verify_sync_options(a)?;
     s.open(a, "prototype-0");
     let was_only = s.only;
     if !was_only {

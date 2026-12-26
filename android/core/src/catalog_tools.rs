@@ -145,6 +145,13 @@ pub fn handle(s: &mut Session, op: &str, arg: &str, n: i32) -> Result<Option<Str
                 common::convert(&raw, n.try_into().map_err(|_| "Invalid version")?)?.to_string(),
             ));
         }
+        "catalogRules" => {
+            let rules: crate::rules::Rules =
+                serde_json::from_str(arg).map_err(|_| "Invalid ruleset")?;
+            rules.validate_limits()?;
+            s.catalog.as_mut().ok_or("Load a catalog first")?.rules = rules;
+            return Ok(Some("{}".into()));
+        }
         "catalogCheck" | "catalogApply" => {
             let cat = checked(arg)?;
             let missing: BTreeSet<_> = s
@@ -168,6 +175,42 @@ pub fn handle(s: &mut Session, op: &str, arg: &str, n: i32) -> Result<Option<Str
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn installed_legacy_catalog_can_change_rules_but_cannot_be_reinstalled() {
+        let mut s = Session::default();
+        let mut file: Value = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        file["cards"][0]["cardNumber"] = json!("ABC-123-P1");
+        file["printings"] = json!([{
+            "cardNumber":"SMP-002", "printingId":"ABC-123_P1", "artworkUrl":"https://example.org/foil"
+        }]);
+        file["rulesets"] = json!([{"id":"standard"},{"id":"trial","mainDeckSize":16}]);
+        let legacy = file.to_string();
+        s.request("prepare", &legacy, 0).unwrap();
+        s.request("step", "ABC-123-P1", 1).unwrap();
+        s.request("catalogRules", &file["rulesets"][1].to_string(), 0)
+            .unwrap();
+        for op in ["catalogCheck", "catalogApply"] {
+            assert!(
+                s.request(op, &legacy, 0)
+                    .unwrap_err()
+                    .contains("ABC-123-P1")
+            );
+        }
+        assert!(s.request("catalogRules", r#"{"maxColors":0}"#, 0).is_err());
+        let page = s.request("filters", "{}", 0).unwrap();
+        let v: Value = serde_json::from_str(&page).unwrap();
+        assert_eq!(v["size"], 16);
+        assert_eq!(v["total"], 1);
+        let cat = s.catalog.as_ref().unwrap();
+        assert_eq!(
+            cat.list_entry("ABC-123-P1").unwrap().0.card_number,
+            "ABC-123-P1"
+        );
+        assert_eq!(
+            cat.list_entry("ABC-123_P1").unwrap().0.card_number,
+            "SMP-002"
+        );
+    }
     #[test]
     fn catalog_preview_does_not_mutate_rules_or_decks() {
         let mut s = Session::default();

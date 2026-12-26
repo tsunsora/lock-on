@@ -2,7 +2,7 @@
 // Native storage, image rendering and file pickers stay with each platform.
 use super::{Result, err, validate};
 use crate::{
-    model::{Card, Catalog, Deck, Entry, list_id},
+    model::{Catalog, Deck, Entry, list_id},
     transfer,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -12,17 +12,6 @@ use std::{collections::HashMap, sync::LazyLock};
 
 static CARD: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\b[A-Z]{1,6}\d*-\d+[a-z0-9_]*(?:-p\d+)?\b").unwrap());
-
-fn resolve<'a>(c: &'a Catalog, id: &str) -> Option<(&'a Card, Option<&'a str>)> {
-    if let Some(card) = c.card(id) {
-        return Some((card, None));
-    }
-    if let Some((card, printing)) = c.printing(id) {
-        return Some((card, Some(printing)));
-    }
-    let (base, _) = id.split_once('_')?;
-    c.card(base).map(|card| (card, None))
-}
 
 pub fn sorted<'a>(d: &'a Deck, c: &'a Catalog, order: i32) -> Vec<&'a Entry> {
     let mut entries: Vec<_> = d.entries.iter().collect();
@@ -87,7 +76,7 @@ pub fn text(d: &Deck, c: &Catalog, order: i32, compact: bool) -> String {
                 .as_deref()
                 .filter(|id| {
                     CARD.find(id).is_some_and(|m| m.as_str() == *id)
-                        && resolve(c, &list_id(id)).is_some_and(|(card, printing)| {
+                        && c.list_entry(id).is_some_and(|(card, printing)| {
                             card.card_number == e.card_number && printing == Some(*id)
                         })
                 })
@@ -350,11 +339,9 @@ fn parse(input: &str, c: &Catalog, name: &str, allow_backup: bool) -> Result<(Ve
     static AFTER: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^(.+?)\s+([xX×]?\s*)([+-]?\d+(?:\.\d+)?)\s*([xX×]?)$").unwrap()
     });
-    let find_ids = |text: &str| -> Vec<String> {
-        CARD.find_iter(text)
-            .map(|m| list_id(m.as_str()).into_owned())
-            .collect()
-    };
+    fn find_ids(text: &str) -> Vec<&str> {
+        CARD.find_iter(text).map(|m| m.as_str()).collect()
+    }
     let mut zone = "MAIN";
     let mut positions = HashMap::<(String, &str), usize>::new();
     for raw in raw.lines() {
@@ -426,7 +413,7 @@ fn parse(input: &str, c: &Catalog, name: &str, allow_backup: bool) -> Result<(Ve
                 // Only trust a bare number when "ID name" is already complete.
                 let complete = || {
                     let (id, name) = head.split_once(char::is_whitespace)?;
-                    let (card, _) = resolve(c, find_ids(id).first()?)?;
+                    let (card, _) = c.list_entry(find_ids(id).first()?)?;
                     (crate::model::fold(name.trim()) == crate::model::fold(&card.name))
                         .then_some(())
                 };
@@ -449,14 +436,14 @@ fn parse(input: &str, c: &Catalog, name: &str, allow_backup: bool) -> Result<(Ve
         let mut ids = find_ids(label);
         // Names such as "Gundam NT-1" contain text shaped like a card number.
         // Prefer a known number, then a name, then keep a number this catalog lacks.
-        if let Some(index) = ids.iter().position(|id| resolve(c, id).is_some()) {
+        if let Some(index) = ids.iter().position(|id| c.list_entry(id).is_some()) {
             if count.is_some() {
                 ids.swap(0, index);
             }
         } else {
             let mut matches = c.cards_named(label.trim());
             match (matches.next(), matches.next()) {
-                (Some(card), None) => ids = vec![card.card_number.clone()],
+                (Some(card), None) => ids = vec![&card.card_number],
                 (Some(card), Some(other)) => {
                     return Err(format!(
                         "{} matches {} and {}. Use a card number.",
@@ -482,7 +469,7 @@ fn parse(input: &str, c: &Catalog, name: &str, allow_backup: bool) -> Result<(Ve
             ids.truncate(1)
         }
         for id in ids {
-            let found = resolve(c, &id);
+            let found = c.list_entry(id);
             let section =
                 if zone == "MAIN" && found.is_some_and(|(card, _)| card.kind == "RESOURCE") {
                     "RESOURCE"
@@ -490,10 +477,8 @@ fn parse(input: &str, c: &Catalog, name: &str, allow_backup: bool) -> Result<(Ve
                     zone
                 };
             let (number, printing) = match found {
-                Some((card, printing)) if card.card_number != id => {
-                    (card.card_number.clone(), printing.map(str::to_owned))
-                }
-                _ => (id, None),
+                Some((card, printing)) => (card.card_number.clone(), printing.map(str::to_owned)),
+                None => (list_id(id).into_owned(), None),
             };
             let key = (number, section);
             if let Some(&index) = positions.get(&key) {
@@ -620,6 +605,58 @@ mod tests {
                 assert_eq!(parsed.copies("SMP-001", "MAIN"), 2);
             }
         }
+    }
+
+    #[test]
+    fn installed_catalogs_resolve_exact_parallel_spelling_before_aliases() {
+        for (number, printing, artwork) in [
+            ("ABC-123-P1", "ABC-123_P1", Some("https://example.org/a")),
+            ("abc-123_p1", "ABC-123-P1", Some("https://example.org/a")),
+            ("ABC-123-P1", "ABC-123_P1", None),
+        ] {
+            let mut file: Value = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+            file["cards"][0]["cardNumber"] = number.into();
+            file["printings"] = serde_json::json!([{"cardNumber":"SMP-002","printingId":printing,"artworkUrl":artwork}]);
+            // Already installed catalogs load directly, bypassing new-install validation.
+            let mut cat: Catalog = serde_json::from_value(file).unwrap();
+            cat.prepare();
+            let raw = format!(
+                "2 {}\n3 {}",
+                number.to_ascii_uppercase(),
+                printing.to_ascii_lowercase()
+            );
+            let d = import(&raw, &cat, "Test").unwrap().remove(0);
+            assert_eq!(d.copies(number, "MAIN"), 2);
+            assert_eq!(d.entries[0].printing_id, None);
+            assert_eq!(d.copies("SMP-002", "MAIN"), 3);
+            assert_eq!(d.entries[1].printing_id.as_deref(), Some(printing));
+            for compact in [false, true] {
+                let exported = text(&d, &cat, 0, compact);
+                let parsed = edit_list(&exported, &cat, "").unwrap().remove(0);
+                assert_eq!(parsed.entries, d.entries, "{exported}");
+            }
+        }
+    }
+
+    #[test]
+    fn parallel_aliases_still_work_for_unambiguous_and_missing_ids() {
+        let mut file: Value = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        file["cards"][0]["cardNumber"] = "ABC-123-P1".into();
+        file["cards"][2]["cardNumber"] = "smp-003".into();
+        file["printings"] = serde_json::json!([{"cardNumber":"SMP-002","printingId":"SMP-002_p2","artworkUrl":"https://example.org/a"}]);
+        let mut cat = Catalog::checked(&file, true).unwrap();
+        cat.prepare();
+        let d = import(
+            "abc-123_p1\nsmp-002-P2\nsmp-003-p8\nxyz-789-p1",
+            &cat,
+            "Test",
+        )
+        .unwrap()
+        .remove(0);
+        assert_eq!(d.copies("ABC-123-P1", "MAIN"), 1);
+        assert_eq!(d.entries[1].printing_id.as_deref(), Some("SMP-002_p2"));
+        assert_eq!(d.copies("smp-003", "MAIN"), 1);
+        assert_eq!(d.copies("XYZ-789_P1", "MAIN"), 1);
     }
 
     #[test]

@@ -15,7 +15,7 @@ if (!$JsonJar) {
 }
 $java=if ($env:JAVA_HOME) {Join-Path $env:JAVA_HOME 'bin/java'} else {'java'}
 $javac=if ($env:JAVA_HOME) {Join-Path $env:JAVA_HOME 'bin/javac'} else {'javac'}
-$tests='UpdateRelease','SyncMerge','CatalogPages'
+$tests='UpdateRelease','SyncMerge','SyncTransport','CatalogPages'
 $sources=foreach ($test in $tests) {
     "$PSScriptRoot/../src/$test.java"
     "$PSScriptRoot/${test}Test.java"

@@ -154,6 +154,10 @@ public final class SyncMergeTest extends SyncMerge {
         JSONObject parsed=new JSONObject(outgoing);
         require(parsed.getLong("expectedGeneration")==42 && parsed.getString("requestId").equals("quoted\"id"));
         require(parsed.getJSONObject("state").getString("catalog").equals("test@3"));
+        JSONObject dated=obj("catalogId","custom","version",202612260001L);
+        require(catalogKey(dated).equals("custom@202612260001"));
+        String datedMirror=outgoingMirror(local,new JSONObject(),"Phone",dated,42,null);
+        require(new JSONObject(datedMirror).getJSONObject("state").getString("catalog").equals("custom@202612260001"));
         String incoming=incomingMirror("{\"decks\":"+rows+"}",new Pulled(1,rows),12);
         require(incoming.contains("\"decks\":"+rows) && incoming.contains("\"revisions\":"+rows));
         require(new JSONObject(incoming).getInt("expectedRevisions")==12);

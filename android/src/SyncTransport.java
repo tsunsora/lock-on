@@ -7,8 +7,10 @@ import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
+import java.util.List;
 import java.util.Locale;
 import javax.net.ssl.*;
+import org.json.*;
 
 /** The desktop uses a private self-signed certificate. Only a public /hello
  * may learn a new pin. No request can send a secret until the pin is known. */
@@ -36,6 +38,64 @@ final class SyncTransport {
     }
 
     String pin() { return fingerprint; }
+
+    // Windows can forget a phone without changing its own ID or certificate.
+    // In that case another invitation is how the user repairs the pairing.
+    static boolean canWatch(String device,String hostId,String pin,List<JSONObject> saved) {
+        if (hostId.equals(device) || !pin.matches("[0-9a-f]{64}")) return false;
+        for (JSONObject peer:saved) {
+            if (hostId.equals(peer.optString("id")) && device.equals(peer.optString("device")))
+                return pin.equals(peer.optString("pin"));
+        }
+        return true;
+    }
+
+    static JSONObject reply(String path,String text) throws IOException,JSONException {
+        if (text!=null) return new JSONObject(text);
+        // HTTP 204 means the poll timed out or the desktop accepted the answer.
+        if (path.equals("shares/answer") || path.equals("mirror/requests/answer") || path.equals("invites/decline")
+                || path.startsWith("shares?") || path.startsWith("mirror/requests?")
+                || path.startsWith("invites?")) return null;
+        throw new IOException("Desktop did not return a response.");
+    }
+
+    enum Outcome { SAVED, DECLINED, INCOMPLETE }
+    static void verifyOffer(JSONObject offer,JSONObject current,boolean shares) throws IOException {
+        String id=shares?"shareId":"requestId",sender=shares?"senderId":"hostDeviceId";
+        if (current==null || offer.optString(id).isEmpty()
+                || !offer.optString(id).equals(current.optString(id))
+                || !offer.optString(sender).equals(current.optString(sender))
+                || (!shares && !offer.optString("mode").equals(current.optString("mode"))))
+            throw new IOException("The request expired or was canceled. Check the computer for a new request.");
+    }
+    static JSONObject answer(String device,JSONObject offer,boolean shares,Outcome outcome)
+            throws JSONException {
+        boolean done=outcome==Outcome.SAVED;
+        JSONObject result=new JSONObject().put("deviceId",device);
+        if (!shares) return result.put("requestId",offer.getString("requestId")).put("done",done);
+        JSONObject response=new JSONObject().put("accepted",done).put("saved",done?offer.getJSONArray("decks").length():0);
+        if (outcome==Outcome.INCOMPLETE) response.put("incomplete",true);
+        return result.put("shareId",offer.getString("shareId")).put("response",response);
+    }
+
+    static String declined(int status,InputStream stream) {
+        String fallback="Desktop declined this request (HTTP " + status + ").";
+        if (stream==null) return fallback;
+        try (InputStream in=stream) {
+            if (status!=422) return fallback;
+            // These errors include actionable conflict, expiry and validation messages.
+            byte[] bytes=new byte[1024];
+            int used=0;
+            while (used<bytes.length) {
+                int n=in.read(bytes,used,bytes.length-used);
+                if (n<0) break;
+                used+=n;
+            }
+            String reason=new JSONObject(new String(bytes,0,used,StandardCharsets.UTF_8)).optString("message","").trim();
+            if (reason.isEmpty() || reason.length()>256 || reason.matches("(?s).*\\p{Cntrl}.*")) return fallback;
+            return "Computer reported “"+reason+"”";
+        } catch (IOException | JSONException ignored) { return fallback; }
+    }
 
     static String digest(byte[] bytes) throws GeneralSecurityException {
         byte[] hash = MessageDigest.getInstance("SHA-256").digest(bytes);
@@ -104,8 +164,9 @@ final class SyncTransport {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
             int status = connection.getResponseCode();
             if (status == 204) return null;
-            if (status == 401) throw new IOException(path.equals("pair") ? "The pairing code expired or is incorrect." : "Access was revoked. Pair again.");
-            if (status != 200) throw new IOException("Desktop declined this request (HTTP " + status + ").");
+            if (status == 401) throw new IOException(path.equals("pair") ? "The pairing code expired or is incorrect." : "Access was revoked. Pair again using Scan QR code or Pair manually.");
+            if (status == 413 && path.equals("share")) throw new IOException("Send fewer decks at once. Copies must fit within 4 MiB.");
+            if (status != 200) throw new IOException(declined(status,connection.getErrorStream()));
             try (InputStream in = connection.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
                 byte[] buffer = new byte[16384];
                 int count;

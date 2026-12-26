@@ -1,5 +1,12 @@
 # Changelog
 
+## 26.12.76 (2026-12-26)
+
+- **Custom catalogs.** Text and QR imports now distinguish card and printing IDs such as `ABC-123-P1` and `ABC-123_P1` in existing catalogs, including printings without artwork. New catalogs flag conflicting IDs before installation.
+- **Pairing and sharing.** Send decks keeps your selection when you pair a device. You can pair again after forgetting a phone on Windows. Declining an invitation clears the waiting message on the computer.
+- **Sync requests.** Android checks that a request is still active before saving shared decks, starting a merge or replacing the phone library. Both apps give clearer feedback when a transfer stops or cannot be confirmed.
+- **Windows and Android.** Windows sync choices now work with the keyboard. Android handles timestamp-sized catalog versions during sync and update checks, and lets you change rulesets on older custom catalogs.
+
 ## 26.12.75 (2026-12-25)
 
 - **Redesigned deck images.** The cover picks up your deck colors. Long names wrap, quantities stand out, and separate charts show card types and levels. If a saved printing is unavailable, its caption and artwork fall back to the same card.

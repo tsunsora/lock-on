@@ -789,13 +789,13 @@ public final class MainActivity extends Activity {
     void apply(String op,String arg,int n,Runnable success){
         execute(op,arg,n,success,null,null);
     }
-    void applyMirror(String arg,JSONObject prefs,JSONObject catalog,Runnable success){
-        execute("mirror",arg,0,success,prefs,catalog);
-    }
     void configure(JSONObject prefs,JSONObject catalog,Runnable success){
         execute("configure","",0,success,prefs,catalog);
     }
     void execute(String op,String arg,int n,Runnable success,JSONObject prefs,JSONObject file){
+        execute(op,arg,n,success,prefs,file,null);
+    }
+    void execute(String op,String arg,int n,Runnable success,JSONObject prefs,JSONObject file,Runnable incomplete){
         // A catalog side edit may return only counts. Keep earlier queued
         // search results and main-deck edits in order so it patches the right rows.
         boolean step=op.equals("step") || (op.equals("side") && !inDeck);
@@ -815,11 +815,11 @@ public final class MainActivity extends Activity {
                 String value=op.equals("importFile")?read(getContentResolver().openInputStream(Uri.parse(arg))):arg;
                 if(file!=null||prefs!=null){
                     JSONObject settings=tools.clean(prefs==null?preferences:prefs);
-                    // catalogApply validates before replacing the live catalog. Most
-                    // preferences do not affect the Rust catalog at all.
+                    boolean localSettings=op.equals("configure")&&file==null;
+                    boolean rulesChanged=!settings.optString("ruleset").equals(preferences.optString("ruleset"));
                     // Cosmetic preferences leave the active deck and catalog untouched.
                     // Persist them normally without rebuilding a hidden results grid.
-                    if(op.equals("configure")&&file==null&&settings.optString("ruleset").equals(preferences.optString("ruleset"))){
+                    if(localSettings&&!rulesChanged){
                         mutated=true;preferences=settings;save(selected);
                         runOnUiThread(()->{
                             if(isDestroyed()||isFinishing())return;
@@ -828,7 +828,10 @@ public final class MainActivity extends Activity {
                         });
                         return;
                     }
-                    if(file!=null||!settings.optString("ruleset").equals(preferences.optString("ruleset"))){
+                    if(localSettings){
+                        // Apply only the chosen rules. Existing catalogs may predate install checks.
+                        call("catalogRules",tools.selectedRules(cardFile,settings).toString(),0);
+                    }else if(file!=null||rulesChanged){
                         call("catalogApply",tools.configured(file==null?cardFile:file,settings),0);
                     }
                     mutated=true;
@@ -918,6 +921,7 @@ public final class MainActivity extends Activity {
                         else if(change)filter.run();
                         notice(ex.getMessage());
                     }
+                    if(incomplete!=null)incomplete.run();
                 });
             }
         });

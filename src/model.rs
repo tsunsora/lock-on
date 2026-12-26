@@ -45,6 +45,12 @@ pub fn editor_key<'a>(
     (group, level, cost, number)
 }
 
+#[derive(Clone, Copy)]
+enum ListPrinting {
+    Artwork(usize),
+    IdOnly(usize),
+}
+
 #[derive(Deserialize)]
 pub struct Catalog {
     pub cards: Vec<Card>,
@@ -63,7 +69,9 @@ pub struct Catalog {
     #[serde(skip)]
     list_names: OnceLock<HashMap<String, Vec<usize>>>,
     #[serde(skip)]
-    list_printings: OnceLock<HashMap<String, (usize, usize)>>,
+    list_entries: OnceLock<HashMap<String, (usize, Option<ListPrinting>)>>,
+    #[serde(skip)]
+    printings_without_art: Vec<(String, String)>,
     #[serde(skip)]
     filter_options: [OnceLock<FilterOptions>; 2],
     #[serde(skip)]
@@ -142,14 +150,27 @@ pub struct FilterOptions {
     pub stats: [Vec<String>; 4],
 }
 
-// List tokens ignore ASCII case and accept both -P1 and _P1 for a parallel.
-pub(crate) fn list_id(id: &str) -> Cow<'_, str> {
-    let mut value = Cow::Borrowed(id);
+fn uppercase_id(id: &str) -> Cow<'_, str> {
     if id.bytes().any(|b| b.is_ascii_lowercase()) {
-        value = Cow::Owned(id.to_ascii_uppercase());
+        Cow::Owned(id.to_ascii_uppercase())
+    } else {
+        Cow::Borrowed(id)
     }
-    if value.contains("-P") {
-        value = Cow::Owned(value.replace("-P", "_P"));
+}
+
+// Only the final -P<number> or _P<number> is a parallel suffix.
+fn parallel_separator(id: &str) -> Option<usize> {
+    let (base, suffix) = id.rsplit_once(['-', '_'])?;
+    let digits = suffix.strip_prefix('P')?;
+    (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())).then_some(base.len())
+}
+
+pub(crate) fn list_id(id: &str) -> Cow<'_, str> {
+    let mut value = uppercase_id(id);
+    if let Some(i) = parallel_separator(&value)
+        && value.as_bytes()[i] == b'-'
+    {
+        value.to_mut().replace_range(i..=i, "_");
     }
     value
 }
@@ -172,33 +193,46 @@ impl Catalog {
         }
         let cat = Self::deserialize(file).map_err(|e| e.to_string())?;
         let mut ids = HashMap::with_capacity(cat.cards.len());
-        if cat.cards.is_empty()
-            || cat.cards.iter().any(|c| {
-                c.name.trim().is_empty()
-                    || c.card_number.trim().is_empty()
-                    || c.card_number.contains(['\r', '\n'])
-                    || ids
-                        .insert(c.card_number.to_ascii_uppercase(), c.card_number.as_str())
-                        .is_some()
-                    || c.colors.iter().any(|v| !COLORS[1..].contains(&v.as_str()))
-            })
-        {
-            return Err("Empty catalog, invalid card, duplicate ID or unknown color".into());
+        if cat.cards.is_empty() {
+            return Err("Empty catalog".into());
+        }
+        for c in &cat.cards {
+            if c.name.trim().is_empty()
+                || c.card_number.trim().is_empty()
+                || c.card_number.contains(['\r', '\n'])
+                || c.colors.iter().any(|v| !COLORS[1..].contains(&v.as_str()))
+            {
+                return Err("Invalid card or unknown color".into());
+            }
+            if let Some(other) = ids.insert(list_id(&c.card_number), c.card_number.as_str()) {
+                return Err(format!(
+                    "Card number {:.60} conflicts with card {other:.60}",
+                    c.card_number
+                ));
+            }
         }
         let mut prints = HashSet::with_capacity(cat.printings.len());
         for p in &cat.printings {
             let id = list_id(&p.printing_id);
-            if id.trim().is_empty()
-                || id.contains(['\r', '\n'])
-                || ids
-                    .get(id.as_ref())
-                    .is_some_and(|&card| card != p.card_number)
-                || !prints.insert(id)
-                || require_linked_printings
-                    && ids.get(&p.card_number.to_ascii_uppercase()).copied()
-                        != Some(p.card_number.as_str())
+            if id.trim().is_empty() || id.contains(['\r', '\n']) {
+                return Err("Invalid printing ID".into());
+            }
+            if let Some(&card) = ids.get(id.as_ref())
+                && card != p.card_number
             {
-                return Err("Invalid, duplicate or unlinked printing".into());
+                return Err(format!(
+                    "Printing ID {:.60} conflicts with card {card:.60}",
+                    p.printing_id
+                ));
+            }
+            if !prints.insert(id) {
+                return Err(format!("Duplicate printing ID {:.60}", p.printing_id));
+            }
+            if require_linked_printings
+                && ids.get(list_id(&p.card_number).as_ref()).copied()
+                    != Some(p.card_number.as_str())
+            {
+                return Err(format!("Unlinked printing {:.60}", p.printing_id));
             }
         }
         cat.rules.validate_limits()?;
@@ -270,7 +304,7 @@ impl Catalog {
             self.repair_mixed_links();
         }
         self.list_names.take();
-        self.list_printings.take();
+        self.list_entries.take();
         self.filter_options = Default::default();
         self.by_id = self
             .cards
@@ -288,6 +322,7 @@ impl Catalog {
             return;
         }
         self.printing_labels.clear();
+        self.printings_without_art.clear();
         let mut urls = HashMap::<String, Vec<(String, String)>>::new();
         for p in std::mem::take(&mut self.printings) {
             if let Some(url) = p.artwork_url {
@@ -296,6 +331,10 @@ impl Catalog {
                     p.printing_id,
                     format!("{:x}", Sha256::digest(url.as_bytes())),
                 ));
+            } else if p.printing_id != p.card_number {
+                // Printing IDs also occur in deck lists without a selectable image.
+                self.printings_without_art
+                    .push((p.printing_id, p.card_number));
             }
         }
         for c in &mut self.cards {
@@ -357,20 +396,54 @@ impl Catalog {
             .flatten()
             .map(|&i| &self.cards[i])
     }
-    pub(crate) fn printing(&self, id: &str) -> Option<(&Card, &str)> {
-        let printings = self.list_printings.get_or_init(|| {
-            let mut printings = HashMap::new();
+    pub(crate) fn list_entry(&self, id: &str) -> Option<(&Card, Option<&str>)> {
+        if let Some(card) = self.card(id) {
+            return Some((card, None));
+        }
+        // Older catalogs can have a base card and a different printing with
+        // the two parallel spellings. Try the supplied separator first.
+        let entries = self.list_entries.get_or_init(|| {
+            let mut entries = HashMap::with_capacity(self.cards.len() + self.printing_labels.len());
+            for (i, card) in self.cards.iter().enumerate() {
+                entries.insert(card.card_number.to_ascii_uppercase(), (i, None));
+            }
             for (i, card) in self.cards.iter().enumerate() {
                 for (j, (id, _)) in card.variants.iter().enumerate() {
                     // Older custom catalogs can repeat a printing. Keep the first match.
-                    printings.entry(list_id(id).into_owned()).or_insert((i, j));
+                    entries
+                        .entry(id.to_ascii_uppercase())
+                        .or_insert((i, Some(ListPrinting::Artwork(j))));
                 }
             }
-            printings
+            for (j, (id, number)) in self.printings_without_art.iter().enumerate() {
+                if let Some(&i) = self.by_id.get(number) {
+                    entries
+                        .entry(id.to_ascii_uppercase())
+                        .or_insert((i, Some(ListPrinting::IdOnly(j))));
+                }
+            }
+            entries
         });
-        let &(i, j) = printings.get(list_id(id).as_ref())?;
+        let mut key = uppercase_id(id);
+        let &(i, j) = entries.get(key.as_ref()).or_else(|| {
+            let parallel = parallel_separator(&key);
+            let base_end = key.find('_').or(parallel)?;
+            if let Some(i) = parallel {
+                let other = if key.as_bytes()[i] == b'-' { "_" } else { "-" };
+                key.to_mut().replace_range(i..=i, other);
+                if let Some(entry) = entries.get(key.as_ref()) {
+                    return Some(entry);
+                }
+            }
+            // An unknown artwork suffix may still have a known base card.
+            entries.get(&key[..base_end]).filter(|(_, j)| j.is_none())
+        })?;
         let card = &self.cards[i];
-        Some((card, &card.variants[j].0))
+        let printing = j.map(|source| match source {
+            ListPrinting::Artwork(index) => card.variants[index].0.as_str(),
+            ListPrinting::IdOnly(index) => self.printings_without_art[index].0.as_str(),
+        });
+        Some((card, printing))
     }
     pub fn search(&self, text: &str, color: &str, kind: &str) -> Vec<&Card> {
         let needle = fold(text.trim());
@@ -716,6 +789,27 @@ mod tests {
         assert!(Catalog::checked(&file, true).is_err());
     }
     #[test]
+    fn new_catalogs_check_card_numbers_and_printings_in_the_same_namespace() {
+        use serde_json::json;
+        let mut file: serde_json::Value =
+            serde_json::from_str(include_str!("../assets/sample-catalog.json")).unwrap();
+        file["cards"][0]["cardNumber"] = json!("ABC-123-P1");
+        file["printings"] = json!([{"printingId":"ABC-123-P1","cardNumber":"ABC-123-P1"},
+                                   {"printingId":"ABC-123-PROMO","cardNumber":"SMP-002"},
+                                   {"printingId":"ABC-123_PROMO","cardNumber":"SMP-002"}]);
+        for linked in [false, true] {
+            assert!(Catalog::checked(&file, linked).is_ok());
+            let mut bad = file.clone();
+            bad["printings"] = json!([{"printingId":"abc-123_p1","cardNumber":"SMP-002"}]);
+            let message = Catalog::checked(&bad, linked).err().unwrap();
+            assert!(message.contains("abc-123_p1") && message.contains("ABC-123-P1"));
+            bad["printings"] = json!([]);
+            bad["cards"][1]["cardNumber"] = json!("abc-123_p1");
+            let message = Catalog::checked(&bad, linked).err().unwrap();
+            assert!(message.contains("abc-123_p1") && message.contains("ABC-123-P1"));
+        }
+    }
+    #[test]
     fn folding() {
         assert_eq!(fold("Üso ∀ Zaku Ⅱ ν"), "uso turn a zaku ii nu");
         assert_eq!(
@@ -761,21 +855,24 @@ mod tests {
         }
         cat.printings.clear();
         cat.prepare();
-        assert!(cat.list_names.get().is_none() && cat.list_printings.get().is_none());
+        assert!(cat.list_names.get().is_none() && cat.list_entries.get().is_none());
         let matches: Vec<_> = cat.cards_named("SIDE 7").collect();
         assert_eq!(matches.len(), 2);
         assert!(std::ptr::eq(matches[0], &cat.cards[0]));
         assert!(std::ptr::eq(matches[1], &cat.cards[2]));
-        assert!(cat.list_printings.get().is_none());
-        let (first, printing) = cat.printing("FOIL").unwrap();
+        assert!(cat.list_entries.get().is_none());
+        let (first, printing) = cat.list_entry("FOIL").unwrap();
         assert!(std::ptr::eq(first, &cat.cards[0]));
-        assert_eq!(printing, "Foil");
+        assert_eq!(printing, Some("Foil"));
         cat.cards[0].name = "Renamed".into();
         cat.cards[0].variants.clear();
         cat.prepare();
         assert_eq!(cat.cards_named("side 7").count(), 1);
         assert_eq!(cat.cards_named("renamed").count(), 1);
-        assert!(std::ptr::eq(cat.printing("foil").unwrap().0, &cat.cards[1]));
+        assert!(std::ptr::eq(
+            cat.list_entry("foil").unwrap().0,
+            &cat.cards[1]
+        ));
     }
     #[test]
     fn repeated_prepare_retains_printing_ids_and_artwork() {

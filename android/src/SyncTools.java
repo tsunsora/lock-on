@@ -14,6 +14,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
 import org.json.*;
+import static app.lockon.rustlab.SyncTransport.Outcome.*;
 
 /** Phone side of the Windows v1 local sync protocol. All library mutations
  * are handed back to the activity's serial Rust queue and saved before ACK. */
@@ -148,6 +149,9 @@ final class SyncTools {
 
     private interface Work<T> { T run() throws Exception; }
     private <T> void run(String title,String message,Work<T> work,Consumer<T> done) {
+        run(title,message,work,done,this::error);
+    }
+    private <T> void run(String title,String message,Work<T> work,Consumer<T> done,Consumer<Exception> failed) {
         if (closed) return;
         AlertDialog progress = a.alert(title).setMessage(message).setCancelable(false).show();
         network.execute(() -> {
@@ -160,7 +164,7 @@ final class SyncTools {
                 a.runOnUiThread(() -> {
                     if (closed || a.isFinishing()) return;
                     progress.dismiss();
-                    error(ex);
+                    failed.accept(ex);
                 });
             }
         });
@@ -178,12 +182,7 @@ final class SyncTools {
     private static String uuid() { return UUID.randomUUID().toString(); }
     private static JSONObject call(SyncTransport client,String path,String token,JSONObject body) throws Exception {
         String text = client.request(path,token,body==null ? null : body.toString());
-        if (text == null) {
-            if (path.endsWith("/answer") || path.startsWith("shares?")
-                    || path.startsWith("mirror/requests?")) return null;
-            throw new IOException("Desktop did not return a response.");
-        }
-        return new JSONObject(text);
+        return SyncTransport.reply(path,text);
     }
     private static JSONObject hello(SyncTransport client,String id) throws Exception {
         JSONObject h = call(client,"hello","",null);
@@ -317,11 +316,7 @@ final class SyncTools {
                 section(content,"Paired devices");
                 for(JSONObject p:paired) {
                     EditorPages.add(content,deviceRow("desktop",p.optString("name"),p.optString("host"),
-                        sending?"Send":"",()->{
-                            if(!sending)paired(p);
-                            else if(chosen.isEmpty())chooseDecks(p);
-                            else sendChosen(p);
-                        }),8);
+                        sending?"Send":"",()->openPeer(p)),8);
                 }
             }
             // Keep setup and discovery together while the spare space above
@@ -518,6 +513,12 @@ final class SyncTools {
             b.setButtonTintList(android.content.res.ColorStateList.valueOf(a.MINT));
             return b;
         }
+        void openPeer(JSONObject peer){
+            if(current!=this)return;
+            if(!sending)paired(peer);
+            else if(chosen.isEmpty())chooseDecks(peer);
+            else sendChosen(peer);
+        }
         void sendChosen(JSONObject peer){
             if(chosen.isEmpty()||chosen.size()>50)return;
             a.query("shareCopies",new JSONArray(chosen).toString(),0,result->{
@@ -596,20 +597,34 @@ final class SyncTools {
                 }).setNegativeButton("Cancel",null).show();
     }
     private void connect(SyncTransport client,String code,String expected) {
+        // A connection started from Send decks should continue with that
+        // selection. A desktop invitation always opens the management menu.
+        Screen origin=sending?current:null;
+        Consumer<JSONObject> connected=peer->{
+            if (origin!=null && current==origin && sending) {
+                origin.redraw();
+                origin.openPeer(peer);
+            } else paired(peer);
+        };
         run("Connecting","Checking desktop identity…",()->hello(client,expected),h->{
             String hostName=h.optString("deviceName","Desktop"), id=h.optString("deviceId");
+            Runnable offerPairing=()->confirm("Pair with " + hostName + "?","Compare the verification number on both devices before accepting on the computer.",
+                    "Pair",()->pair(client,code,id,hostName,"",connected),()->{});
             for (JSONObject p:keys.list()) if (id.equals(p.optString("id")) && client.pin().equals(p.optString("pin"))
                     && device.equals(p.optString("device")) && code.isEmpty()) {
-                // A changed IP is safe only after verifying the pinned certificate and device ID.
-                try { keys.rememberAddress(p,client); } catch(JSONException e) { error(e); return; }
-                paired(p);
+                // Only send a saved token after verifying both the pin and ID.
+                run("Reconnecting","Checking the saved pairing…",()->{
+                    String token=keys.token(p);
+                    if (h.has("pairedDeviceId") && !device.equals(call(client,"hello",token,null).optString("pairedDeviceId"))) return false;
+                    keys.rememberAddress(p,client);
+                    return true;
+                },valid->{ if (valid) connected.accept(p); else offerPairing.run(); });
                 return;
             }
-            confirm("Pair with " + hostName + "?","Compare the verification number on both devices before accepting on the computer.",
-                    "Pair",()->pair(client,code,id,hostName,""),()->{});
+            offerPairing.run();
         });
     }
-    private void pair(SyncTransport client,String code,String id,String name,String inviteId) {
+    private void pair(SyncTransport client,String code,String id,String name,String inviteId,Consumer<JSONObject> connected) {
         try {
             String nonce=uuid(), number=client.number(nonce);
             JSONObject body=obj("deviceId",device,"deviceName",phone,"protocolVersion",1,"nonce",nonce);
@@ -623,13 +638,11 @@ final class SyncTools {
             },token->confirm("Did both devices show " + number + "?","Only confirm if the verification numbers matched.",
                     "Numbers matched",()->{
                         JSONObject peer=obj("name",name,"id",id,"host",client.host,"port",client.port,"pin",client.pin(),"device",device);
-                        run("Saving pairing","Protecting the connection key…",()->{ keys.pair(peer,token); return peer; },this::paired);
+                        run("Saving pairing","Protecting the connection key…",()->{ keys.pair(peer,token); return peer; },connected);
                     },()->a.show("Pairing discarded","Use Forget on the computer to remove its pending access entry.")));
         } catch (Exception e) { error(e); }
     }
     private void paired(JSONObject p) {
-        InvitationWatch watch=watching.remove(p.optString("id"));
-        if(watch!=null)watch.cancel();
         home();
         String[] choices={"Merge both libraries","Send current deck as a copy","Receive deck copies",
                 "Check computer requests","Make phone match computer","Make computer match phone","Forget computer"};
@@ -660,6 +673,13 @@ final class SyncTools {
             token=keys.token(p);
         }
         JSONObject get(String path) throws Exception { return call(client,path,token,null); }
+        void requireActive(JSONObject offer,boolean shares) throws Exception {
+            if (offer==null) return;
+            String key=shares?"shareId":"requestId";
+            String path=offerPath(shares)+"&"+key+"="+Uri.encode(offer.getString(key));
+            // Older desktops ignore the ID filter and may return the next offer.
+            SyncTransport.verifyOffer(offer,get(path),shares);
+        }
         // Invitations and share answers may legitimately return HTTP 204.
         JSONObject post(String path,JSONObject body) throws Exception { return call(client,path,token,body); }
         String requestRaw(String path,String body) throws Exception {
@@ -684,7 +704,11 @@ final class SyncTools {
     }
 
     private void transfer(JSONObject peer,String mode,JSONObject offer) {
-        if (!Arrays.asList("MERGE","GIVE","TAKE").contains(mode)) { a.show("Unsupported request","Update the computer and try again.");return; }
+        Runnable incomplete=()->incomplete(peer,offer,false);
+        if (!Arrays.asList("MERGE","GIVE","TAKE").contains(mode)) {
+            incomplete.run();
+            a.show("Unsupported request","Update the computer and try again.");return;
+        }
         boolean merging=mode.equals("MERGE"), taking=mode.equals("GIVE");
         String target=taking ? "phone" : "computer";
         String action=merging ? "Merge" : "Replace on "+target;
@@ -692,26 +716,30 @@ final class SyncTools {
                 : "Replace the "+target+" library, folders, supported settings and card list with the other device’s data. This can remove decks from view. Back up both devices first.";
         confirm(merging ? "Merge both libraries?" : "Replace data on "+target+"?",message,action,
                 ()->a.query(merging?"syncId":taking?"mirrorId":"mirrorState","",0,local->{
-                    if (!device.equals(local.optString("deviceId"))) { a.show("Profile changed","Reopen Sync.");return; }
+                    if (!device.equals(local.optString("deviceId"))) { incomplete.run();a.show("Profile changed","Reopen Sync.");return; }
                     JSONObject settings=merging || taking ? null : a.syncSettings();
                     JSONObject catalog=merging || taking ? null : a.syncCatalog();
                     run("Syncing with "+peer.optString("name"),merging || taking ? "Checking revisions…" : "Confirm replacement on the computer.",
                             ()->exchange(peer,mode,local,settings,catalog,offer),result->{
                                 Runnable saved=()->{
                                     if(current!=null&&(merging||taking))current.libraryChanged();
-                                    if (offer!=null) answer(peer,offer,false,true);
+                                    if (offer!=null) answer(peer,offer,false,SAVED);
                                     else a.show("Sync complete",result.optString("summary"));
                                 };
                                 String payload=result.optString("payload");
-                                if (merging && !payload.isEmpty()) a.apply("merge",payload,0,saved);
-                                else if (taking) a.applyMirror(payload,result.optJSONObject("settings"),result.optJSONObject("catalog"),saved);
+                                if (merging && !payload.isEmpty()) a.execute("merge",payload,0,saved,null,null,incomplete);
+                                else if (taking) a.execute("mirror",payload,0,saved,result.optJSONObject("settings"),result.optJSONObject("catalog"),incomplete);
                                 else saved.run();
-                            });
-                }),()->{if(offer!=null)answer(peer,offer,false,false);});
+                            },ex->{incomplete.run();error(ex);});
+                },reason->{incomplete.run();a.show("Sync stopped",reason);}),
+                ()->{if(offer!=null)answer(peer,offer,false,DECLINED);});
     }
     private JSONObject exchange(JSONObject peer,String mode,JSONObject local,JSONObject settings,JSONObject catalog,JSONObject offer) throws Exception {
         Connection c=new Connection(peer);
-        if ("MERGE".equals(mode)) return c.merge(c.identity,local);
+        if ("MERGE".equals(mode)) {
+            c.requireActive(offer,false);
+            return c.merge(c.identity,local);
+        }
         if (!c.identity.optBoolean("mirrors")) throw new IOException("This desktop cannot match devices.");
         String rawState=c.requestRaw("mirror/state",null);
         JSONObject remote=new JSONObject(rawState);
@@ -720,7 +748,7 @@ final class SyncTools {
         if ("GIVE".equals(mode)) {
             SyncMerge.Pulled incoming=c.pull(Collections.emptySet());
             JSONObject file=c.get("mirror/catalog").getJSONObject("file");
-            if (!remote.getString("catalog").equals(file.getString("catalogId")+"@"+file.getInt("version")))
+            if (!remote.getString("catalog").equals(SyncMerge.catalogKey(file)))
                 throw new IOException("Desktop catalog changed. Try again.");
             JSONObject check=c.get("mirror/state");
             // Reading a revision freezes its autosave and can increment SQLite's generation.
@@ -731,6 +759,7 @@ final class SyncTools {
             // Encode on the network worker, passing the catalog separately to
             // Android storage instead of duplicating it in the Rust request.
             String payload=SyncMerge.incomingMirror(rawState,incoming,local.getInt("count"));
+            c.requireActive(offer,false);
             return obj("payload",payload,
                     "settings",remote.getJSONObject("settings"),"catalog",file,"summary","Phone now matches the computer.");
         }
@@ -759,9 +788,12 @@ final class SyncTools {
                     return new Connection(peer).post("share",body).optBoolean("accepted");
                 },ok->a.show(ok?"Decks sent":"Decks declined",ok?"Copies were saved on the computer.":"No copies were saved.")),()->{});
     }
+    private String offerPath(boolean shares) {
+        return (shares?"shares":"mirror/requests")+"?device="+Uri.encode(device);
+    }
     private void checkOffers(JSONObject peer,boolean shares) {
         run("Waiting for "+peer.optString("name"),shares ? "Choose Send on the computer within 24 seconds." : "Request Merge, Take or Give on the computer within 24 seconds.",
-                ()->new Connection(peer).get((shares?"shares":"mirror/requests")+"?device="+Uri.encode(device)),offer->{
+                ()->new Connection(peer).get(offerPath(shares)),offer->{
                     if (offer==null) { a.show("No request","Try again when the computer is ready."); return; }
                     if (!peer.optString("id").equals(offer.optString(shares?"senderId":"hostDeviceId"))) {
                         a.show("Rejected request","The sender does not match this pairing.");return;
@@ -769,26 +801,45 @@ final class SyncTools {
                     if (!shares) { transfer(peer,offer.optString("mode"),offer); return; }
                     JSONArray decks=offer.optJSONArray("decks");
                     if (decks==null || decks.length()<1 || decks.length()>50 || offer.optInt("dataFormatVersion")!=3) {
+                        incomplete(peer,offer,true);
                         a.show("Unsupported deck data","Check the sending app version.");return;
                     }
-                    JSONArray copies=new JSONArray();
-                    for(int i=0;i<decks.length();i++) copies.put(obj("deckId",uuid(),"snapshot",decks.opt(i)));
-                    JSONObject backup=obj("format","lock-on-backup","formatVersion",1,"exportedAt",System.currentTimeMillis(),"decks",copies);
                     confirm(decks.length()==1?"Save a deck copy?":"Save "+decks.length()+" deck copies?","Existing decks will remain unchanged.","Save copies",
-                            ()->a.apply("receiveCopies",backup.toString(),0,()->{
-                                if(current!=null)current.libraryChanged();
-                                answer(peer,offer,true,true);
-                            }),
-                            ()->answer(peer,offer,true,false));
+                            ()->receiveCopies(peer,offer,decks),
+                            ()->answer(peer,offer,true,DECLINED));
                 });
     }
-    private void answer(JSONObject peer,JSONObject offer,boolean shares,boolean done) {
+    private void receiveCopies(JSONObject peer,JSONObject offer,JSONArray decks) {
+        run("Receiving decks","Checking the request with the computer…",()->{
+            new Connection(peer).requireActive(offer,true);
+            JSONArray copies=new JSONArray();
+            for(int i=0;i<decks.length();i++) copies.put(obj("deckId",uuid(),"snapshot",decks.opt(i)));
+            return obj("format","lock-on-backup","formatVersion",1,"exportedAt",System.currentTimeMillis(),"decks",copies).toString();
+        },backup->a.execute("receiveCopies",backup,0,()->{
+            if(current!=null)current.libraryChanged();
+            answer(peer,offer,true,SAVED);
+        },null,null,()->incomplete(peer,offer,true)),ex->{incomplete(peer,offer,true);error(ex);});
+    }
+    private void reply(JSONObject peer,JSONObject offer,boolean shares,SyncTransport.Outcome outcome) throws Exception {
+        JSONObject response=SyncTransport.answer(device,offer,shares,outcome);
+        new Connection(peer).post(shares?"shares/answer":"mirror/requests/answer",response);
+    }
+    // Release a failed offer promptly. Preserve the original error if the
+    // computer is unreachable or the request has already expired.
+    private void incomplete(JSONObject peer,JSONObject offer,boolean shares) {
+        if (closed || offer==null) return;
+        network.execute(()->{
+            try { reply(peer,offer,shares,INCOMPLETE); } catch (Exception ignored) { }
+        });
+    }
+    private void answer(JSONObject peer,JSONObject offer,boolean shares,SyncTransport.Outcome outcome) {
         run("Replying","Confirming the result with the computer…",()->{
-            JSONObject response=shares ? obj("deviceId",device,"shareId",offer.getString("shareId"),"response",obj("accepted",done,"saved",done?offer.getJSONArray("decks").length():0))
-                    : obj("deviceId",device,"requestId",offer.getString("requestId"),"done",done);
-            new Connection(peer).post(shares?"shares/answer":"mirror/requests/answer",response);
-            return done;
-        },ok->a.show(ok?"Transfer complete":"Declined",ok?"Changes saved.":"No changes were applied."));
+            reply(peer,offer,shares,outcome);
+            return outcome==SAVED;
+        },ok->a.show(ok?"Transfer complete":"Declined",ok?"Changes saved.":"No changes were applied."),
+            ex->a.show("Couldn’t confirm with the computer",outcome==SAVED
+                    ? "Changes were saved. Check both devices before retrying."
+                    : "You declined the transfer. The computer may still be waiting."));
     }
     private void stopDiscovery() {
         for (InvitationWatch watch:watching.values()) watch.cancel();
@@ -859,10 +910,7 @@ final class SyncTools {
     @SuppressWarnings("deprecation")
     private void watchInvitations(Screen page,NsdServiceInfo info) {
         String hostId=attr(info,"id"), pin=attr(info,"fp"), phoneId=device;
-        if (hostId.equals(phoneId) || watching.size()>=12 || !pin.matches("[0-9a-f]{64}")) return;
-        for (JSONObject saved:keys.list()) {
-            if (hostId.equals(saved.optString("id")) && phoneId.equals(saved.optString("device"))) return;
-        }
+        if (watching.size()>=12 || !SyncTransport.canWatch(phoneId,hostId,pin,keys.list())) return;
         try {
             SyncTransport client=new SyncTransport(info.getHost().getHostAddress(),info.getPort(),pin);
             InvitationWatch watch=new InvitationWatch(page,client,hostId);
@@ -897,17 +945,23 @@ final class SyncTools {
                 if (Thread.currentThread().isInterrupted()) return;
                 String text=client.request(path,"",null);
                 if (text==null || Thread.currentThread().isInterrupted()) return;
-                JSONObject offer=new JSONObject(text);
+                JSONObject offer=SyncTransport.reply(path,text);
                 String id=offer.optString("inviteId");
                 if (id.isEmpty() || id.length()>128 || last.equals(id) || !hostId.equals(offer.optString("hostDeviceId"))) return;
                 String hostName=name;
                 a.runOnUiThread(()->{
-                    if (!foreground || closed || a.isFinishing() || current!=page || !page.root.isAttachedToWindow() || !"SYNC".equals(a.currentPage())
+                    if (!foreground || closed || a.isFinishing() || !a.hasWindowFocus() || current!=page || !page.root.isAttachedToWindow() || !"SYNC".equals(a.currentPage())
                             || watching.get(hostId)!=this || !phoneId.equals(device) || id.equals(answered.get(hostId))) return;
                     answered.put(hostId,id);
                     stopDiscovery();
                     confirm("Pair with "+hostName+"?", "Compare the verification number on both devices before accepting on the computer.",
-                            "Pair",()->{ pair(client,"",hostId,hostName,id);page.start(); },page::start);
+                            "Pair",()->{ pair(client,"",hostId,hostName,id,SyncTools.this::paired);page.start(); },()->{
+                                network.execute(()->{
+                                    try { call(client,"invites/decline","",obj("deviceId",phoneId,"inviteId",id)); }
+                                    catch(Exception ignored) { /* Older hosts let the invitation expire. */ }
+                                });
+                                page.start();
+                            });
                 });
             } catch (Exception unavailable) {
                 name=null;

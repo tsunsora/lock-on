@@ -51,14 +51,16 @@ On Windows, open **Settings → Data & updates → Card list → Manage**. On An
 | `format` | yes | Always `lock-on-catalog`. |
 | `formatVersion` | yes | `1`. Lock On refuses files from a newer format it doesn't understand. |
 | `catalogId` | yes | Stable ID for this catalog. Keep it the same across versions, so a new file counts as an **update** rather than a replacement. |
-| `version` | yes | Whole number. Increase it with each update so Lock On can compare versions. |
+| `version` | yes | Nonnegative whole number. Increase it with each update. For compatibility with Android, keep it at or below 9223372036854775807. A timestamp such as `202612260001` works. |
 | `name` | yes | Shown in the Cards tab. |
 | `source` | no | Credit and terms, shown in the Catalog sheet. |
-| `cards` | yes | At least one named card. Card numbers must be unique even when case is ignored. |
+| `cards` | yes | At least one named card. Card numbers must be unique under the list import rules below. |
 | `printings` | no | Artwork, rarity and language variants. Each printing should point to a card in `cards`. Android rejects unlinked printings. Windows skips them for compatibility with older lists. A printing's `artworkUrl` (an `https://` image link) is shown in the app. The standard printing is used unless a deck picks another, and images are cached on each device. Card images are best around 630×880 (the card's 63:88 shape). |
 | `rulesets` | no | Give each ruleset a unique, nonempty `id`. If present and not empty, these replace the deck rules. Otherwise the current rules are kept. Same fields as [rulesets.json](../assets/rulesets.json). |
 
-Give each printing a unique `printingId`. A standard printing can use its own card number. For alternate artwork use a suffix such as `GD01-001_p1`. List import treats `-P1` and `_p1` as equivalent. A printing cannot reuse another card's number. Text and QR exports fall back to the base card number if a custom printing ID would not round-trip. JSON backups retain the original printing ID.
+Give each printing a unique `printingId`. A standard printing can use its own card number. For alternate artwork use a suffix such as `GD01-001_p1`. When installing or updating a catalog, Lock On ignores ASCII case and treats a final `-P` or `_P` followed by digits as the same suffix. For example, if one card is numbered `ABC-123-P1`, another card cannot use `ABC-123_p1` as a card number or printing ID.
+
+For already installed catalogs, text and QR imports try the supplied punctuation first, then the equivalent suffix. Text and QR exports fall back to the base card number if a custom printing ID would not round-trip. JSON backups retain the original printing ID.
 
 ## Card fields
 

@@ -271,14 +271,10 @@ impl Sync {
         }
         known.1.clone()
     }
-    pub fn uri(&self, index: usize) -> String {
-        let addresses = self.addresses();
-        let address = &addresses[index % addresses.len()];
+    pub fn uri(&self, address: &str, code: &str) -> String {
         format!(
-            "lockon://pair?host={address}&port={}&code={}&fp={}",
-            self.port,
-            self.status().0,
-            self.host.fp
+            "lockon://pair?host={address}&port={}&code={code}&fp={}",
+            self.port, self.host.fp
         )
     }
     pub fn answer(&self, uid: &str, accept: bool) -> Result<()> {
@@ -311,6 +307,16 @@ impl Sync {
             live.feedback.insert(peer.into(), "Stopped waiting".into());
             live.notice = "Stopped waiting. Copies already received may still be saved.".into();
         }
+    }
+    /// Clear transient state after the pairing has been removed from storage.
+    pub fn forget(&self, peer: &str) {
+        let mut live = self.host.live.lock().unwrap();
+        live.offers.retain(|k, _| k.1 != peer);
+        live.feedback.remove(peer);
+        if live.paired.as_deref() == Some(peer) {
+            live.paired = None;
+        }
+        live.notice = "Device forgotten".into();
     }
     pub fn offer(&self, peer: &str, kind: &str, decks: &[Deck]) -> Result<()> {
         let h = &self.host;
@@ -353,9 +359,9 @@ impl Sync {
         live.offers
             .insert((route.into(), peer.into()), (payload, now() + 90000));
         live.notice = match kind {
-            "share" => "Open Sync on the phone and check for shared decks.",
+            "share" => "On the phone, open Sync and choose Receive deck copies.",
             "invite" => "Open Sync on the phone or scan the QR code.",
-            _ => "Open Sync on the phone and check for requests.",
+            _ => "On the phone, open Sync and choose Check computer requests.",
         }
         .into();
         Ok(())
@@ -496,9 +502,28 @@ impl Host {
         };
         match path {
             "hello" => {
+                // A pinned computer can keep the same identity and address
+                // after forgetting a phone. Only disclose the caller's pairing.
+                let paired = if token.is_empty() {
+                    None
+                } else {
+                    self.db.authenticate(&hash(token))?
+                };
                 return Ok(
-                    json!({"app":"lock-on","protocolVersion":1,"minProtocolVersion":1,"dataFormatVersion":3,"deviceId":self.uid,"deviceName":self.name,"appVersion":env!("CARGO_PKG_VERSION"),"receivesDecks":true,"mirrors":true,"atomicMirror":true,"mergeDiff":true,"catalog":fingerprint()?}),
+                    json!({"app":"lock-on","protocolVersion":1,"minProtocolVersion":1,"dataFormatVersion":3,"deviceId":self.uid,"deviceName":self.name,"pairedDeviceId":paired,"appVersion":env!("CARGO_PKG_VERSION"),"receivesDecks":true,"mirrors":true,"atomicMirror":true,"mergeDiff":true,"catalog":fingerprint()?}),
                 );
+            }
+            "invites/decline" => {
+                let peer = device(text("deviceId"))?;
+                let key = ("invites".to_string(), peer.clone());
+                let mut live = self.live.lock().map_err(err)?;
+                if !live.matches_offer(&key, "inviteId", &v["inviteId"]) {
+                    return Err("Invitation expired".into());
+                }
+                live.offers.remove(&key);
+                live.feedback.insert(peer, "Pairing declined".into());
+                live.notice = "Pairing declined".into();
+                return Ok(Value::Null);
             }
             "pair" => {
                 let peer = device(text("deviceId"))?;
@@ -732,13 +757,43 @@ impl Host {
                 Ok(result)
             }
             "invites" | "shares" | "mirror/requests" => {
+                // A confirmation dialog may outlive the offer. Rechecking its
+                // ID must never wait for (or return) the next request.
+                let field = if path == "shares" {
+                    "shareId"
+                } else {
+                    "requestId"
+                };
+                let expected = q.get(field);
                 let k = (path.to_string(), peer);
                 for _ in 0..95 {
                     if let Some((offer, t)) = self.live.lock().map_err(err)?.offers.get(&k)
                         && *t > now()
                         && !q.get("answered").is_some_and(|s| offer["inviteId"] == *s)
                     {
+                        if expected.is_some_and(|id| offer[field] != *id) {
+                            return Ok(Value::Null);
+                        }
+                        // The pairing can change during a long poll.
+                        if path != "invites" {
+                            let paired = self.db.peers()?.iter().any(|p| p.0 == k.1);
+                            if paired && self.db.authenticate(&hash(token))?.as_ref() != Some(&k.1)
+                                || !paired && path != "shares"
+                            {
+                                return Err("Unauthorized".into());
+                            }
+                        }
+                        // A phone confirming a previously fetched share only
+                        // needs the identity, not a second copy of every deck.
+                        if path == "shares" && expected.is_some() {
+                            return Ok(
+                                json!({"shareId":offer[field],"senderId":offer["senderId"]}),
+                            );
+                        }
                         return Ok(offer.clone());
+                    }
+                    if expected.is_some() {
+                        return Ok(Value::Null);
                     }
                     tokio::time::sleep(Duration::from_millis(250)).await
                 }
@@ -757,7 +812,9 @@ impl Host {
                 }
                 live.offers.remove(&k);
                 let result = if path == "shares/answer" {
-                    if v["response"]["accepted"] == true {
+                    if v["response"]["incomplete"] == true {
+                        "Transfer incomplete. Check the phone before retrying.".into()
+                    } else if v["response"]["accepted"] == true {
                         let n = v["response"]["saved"].as_u64().unwrap_or(1);
                         format!("Saved {n} {}", if n == 1 { "deck" } else { "decks" })
                     } else {
@@ -790,6 +847,7 @@ async fn route(
     let post = matches!(
         path,
         "pair"
+            | "invites/decline"
             | "sync/push"
             | "sync/diff"
             | "sync/rows"
@@ -996,6 +1054,18 @@ mod tests {
                 .to_string()
         });
         let auth = format!("Bearer {token}");
+        let pairing = || {
+            read(
+                agent
+                    .get(&format!("{url}/hello"))
+                    .set("Authorization", &auth)
+                    .call()
+                    .unwrap(),
+            )["pairedDeviceId"]
+                .clone()
+        };
+        assert_eq!(pairing(), "test");
+        assert!(hello["pairedDeviceId"].is_null());
         let post = |path: &str, data: Value| {
             read(
                 agent
@@ -1037,6 +1107,18 @@ mod tests {
                 .unwrap(),
         );
         host.cancel("test");
+        let check = |path: &str, field: &str, offer: &Value| {
+            agent
+                .get(&format!(
+                    "{url}/{path}?device=test&{field}={}",
+                    offer[field].as_str().unwrap()
+                ))
+                .set("Authorization", &auth)
+                .call()
+                .unwrap()
+                .status()
+        };
+        assert_eq!(check("mirror/requests", "requestId", &replacement), 204);
         let request = json!({"requestId":replacement["requestId"],"state":{"deviceId":"test"}});
         assert!(matches!(
             agent
@@ -1055,6 +1137,8 @@ mod tests {
                 .unwrap(),
         );
         assert_eq!(offer["mode"], "MERGE");
+        assert_eq!(check("mirror/requests", "requestId", &replacement), 204);
+        assert_eq!(check("mirror/requests", "requestId", &offer), 200);
         let answer = json!({"requestId":offer["requestId"],"deviceId":"test","done":true});
         assert_eq!(
             agent
@@ -1087,7 +1171,9 @@ mod tests {
         assert_eq!(share["decks"][0]["matches"], json!([]));
         assert!(share["decks"][0]["folder"].is_null());
         assert!(host.feedback("test").1);
+        assert_eq!(check("shares", "shareId", &share), 200);
         host.cancel("test");
+        assert_eq!(check("shares", "shareId", &share), 204);
         assert!(!host.feedback("test").1);
         let stale =
             json!({"deviceId":"test","shareId":share["shareId"],"response":{"accepted":true}});
@@ -1106,7 +1192,59 @@ mod tests {
                 .unwrap(),
         );
         assert_eq!(snapshot["decks"][0]["snapshot"]["name"], "Example");
+        for (response, expected) in [
+            (json!({"accepted":true,"saved":1}), "Saved 1 deck"),
+            (json!({"accepted":false}), "Declined"),
+            (
+                json!({"accepted":false,"incomplete":true}),
+                "Transfer incomplete. Check the phone before retrying.",
+            ),
+        ] {
+            host.offer("test", "share", &[Deck::default()]).unwrap();
+            let share = read(
+                agent
+                    .get(&format!("{url}/shares?device=test"))
+                    .set("Authorization", &auth)
+                    .call()
+                    .unwrap(),
+            );
+            let answer = json!({"deviceId":"test","shareId":share["shareId"],"response":response});
+            assert_eq!(
+                agent
+                    .post(&format!("{url}/shares/answer"))
+                    .set("Authorization", &auth)
+                    .send_string(&answer.to_string())
+                    .unwrap()
+                    .status(),
+                204
+            );
+            assert_eq!(host.feedback("test"), (expected.into(), false));
+        }
+        host.offer("test", "GIVE", &[]).unwrap();
         db.forget("test").unwrap();
+        host.forget("test");
+        assert!(pairing().is_null());
+        assert_eq!(host.feedback("test"), (String::new(), false));
+        assert!(host.just_paired().is_none());
+        host.offer("test", "invite", &[]).unwrap();
+        let invite = read(
+            agent
+                .get(&format!("{url}/invites?device=test"))
+                .call()
+                .unwrap(),
+        );
+        let decline = |id: &Value| {
+            agent
+                .post(&format!("{url}/invites/decline"))
+                .send_string(&json!({"deviceId":"test","inviteId":id}).to_string())
+        };
+        assert!(matches!(
+            decline(&json!("stale")),
+            Err(ureq::Error::Status(422, _))
+        ));
+        assert!(host.feedback("test").1);
+        assert_eq!(decline(&invite["inviteId"]).unwrap().status(), 204);
+        assert_eq!(host.feedback("test"), ("Pairing declined".into(), false));
         assert!(matches!(
             agent
                 .get(&format!("{url}/sync/pull"))

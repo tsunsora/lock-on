@@ -58,13 +58,18 @@ abstract class SyncMerge {
         Pulled(int count,String rows) {this.count=count;this.rows=rows;}
     }
 
+    static String catalogKey(JSONObject file) throws JSONException {
+        // Catalog versions can be timestamps, well beyond a signed 32-bit int.
+        return file.getString("catalogId")+"@"+file.get("version");
+    }
+
     // The metadata is ordinary JSONObject data. Embed only the complete
     // arrays serialized by the Rust core without an Android number round-trip.
     static String outgoingMirror(JSONObject local,JSONObject settings,String phone,JSONObject catalog,
                                  long generation,String requestId) throws JSONException {
         JSONObject state=obj("deviceId",local.getString("deviceId"),"dataFormatVersion",3,
                 "keptFolders",local.getJSONArray("keptFolders"),"settings",settings,"deviceName",phone,
-                "catalog",catalog.getString("catalogId")+"@"+catalog.getInt("version"));
+                "catalog",catalogKey(catalog));
         String fields=state.toString();
         return "{\"state\":"+fields.substring(0,fields.length()-1)+",\"decks\":"+local.getString("decks")
                 +"},\"revisions\":"+local.getString("revisions")+",\"expectedGeneration\":"+generation
