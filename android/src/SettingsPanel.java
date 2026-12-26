@@ -26,6 +26,8 @@ final class SettingsPanel {
     private static final String[] TABS={"General","Theme","Editor","Data"};
     private static final String[] FULL={"General","Appearance","Deck editor","Data & updates"};
     private static final String[] ICONS={"sliders","palette","decks","database"};
+    private final int[] offsets=new int[TABS.length];
+    private int pendingOffset=-1;
 
     // Sync and Settings share the same title and tab positions when switching pages.
     static LinearLayout header(MainActivity a,String title){
@@ -54,6 +56,14 @@ final class SettingsPanel {
                 int available=MeasureSpec.getSize(w);
                 if(available>a.dp(760))w=MeasureSpec.makeMeasureSpec(a.dp(760),MeasureSpec.EXACTLY);
                 super.onMeasure(w,h);
+            }
+            @Override protected void onLayout(boolean changed,int left,int top,int right,int bottom){
+                super.onLayout(changed,left,top,right,bottom);
+                // Restore against the incoming section's actual height, before its first frame.
+                if(pendingOffset>=0){
+                    scrollTo(0,pendingOffset);
+                    pendingOffset=-1;
+                }
             }
         };
         sections=a.box(true);
@@ -96,18 +106,20 @@ final class SettingsPanel {
 
     private void select(int section){
         int old=category;
+        if(old==section)return;
+        offsets[old]=offset();
         category=section;
+        pendingOffset=offsets[section];
         refresh();
-        scroll.scrollTo(0,0);
-        if(old!=section)a.enterSection(scroll,section-old);
+        a.enterSection(scroll,section-old);
     }
     View page(int offset){
         refresh();
-        if(offset>0)scroll.post(()->scroll.scrollTo(0,offset));
+        if(offset>0)pendingOffset=offset;
         return root;
     }
     int category(){return category;}
-    int offset(){return scroll.getScrollY();}
+    int offset(){return pendingOffset>=0?pendingOffset:scroll.getScrollY();}
 
     void group(int section,String title){
         LinearLayout block=a.box(true);
@@ -115,7 +127,7 @@ final class SettingsPanel {
         sections.addView(block,a.F,a.W);
         // The selected category already identifies the first group.
         if(!title.equals(FULL[section])){
-            TextView heading=a.heading(title,15);heading.setTextColor(a.MINT);
+            TextView heading=a.heading(title,18);
             heading.setPadding(0,0,0,a.dp(8));
             if(Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
             block.addView(heading,a.F,a.W);
@@ -130,7 +142,7 @@ final class SettingsPanel {
         block.addView(group,a.F,a.W);
     }
     static GradientDrawable surface(MainActivity a,int color,boolean first,boolean last){
-        float top=a.dp(first?20:5),bottom=a.dp(last?20:5);
+        float top=a.dp(first?16:4),bottom=a.dp(last?16:4);
         GradientDrawable shape=a.pill(color,0);
         shape.setCornerRadii(new float[]{top,top,top,top,bottom,bottom,bottom,bottom});
         return shape;
@@ -158,7 +170,7 @@ final class SettingsPanel {
         return view;
     }
     private void inset(View child){
-        child.setPadding(a.dp(16),a.dp(14),a.dp(16),a.dp(14));
+        child.setPadding(a.dp(16),a.dp(12),a.dp(16),a.dp(12));
     }
     private LinearLayout row(String label,View caption,Runnable action){
         LinearLayout row=a.box(false);
@@ -200,32 +212,39 @@ final class SettingsPanel {
 
     private void leading(LinearLayout row,String icon){
         ImageView glyph=new ImageView(a);
-        glyph.setImageDrawable(a.icon(icon,a.MINT));
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.dp(22),a.dp(22));
-        lp.setMarginEnd(a.dp(14));
+        glyph.setImageDrawable(a.icon(icon,a.SUB));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.dp(24),a.dp(24));
+        lp.setMarginEnd(a.dp(12));
         row.addView(glyph,0,lp);
+    }
+    private void disclosure(LinearLayout row,String symbol){
+        ImageView arrow=new ImageView(a);
+        arrow.setImageDrawable(a.inlineIcon(symbol,a.SUB));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.dp(20),a.dp(20));
+        lp.setMarginStart(a.dp(8));
+        row.addView(arrow,lp);
     }
     void item(String label,String icon,Supplier<String> value,Consumer<View> open){
         LinearLayout row=description(label,value,null);
         row.setOnClickListener(v->{if(a.ready)open.accept(v);});
         leading(row,icon);
-        ImageView arrow=new ImageView(a);
-        arrow.setImageDrawable(a.inlineIcon("chevd",a.SUB));
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.dp(20),a.dp(20));
-        lp.setMarginStart(a.dp(8));
-        row.addView(arrow,lp);
+        disclosure(row,"chevd");
     }
 
     View action(String label,String icon,Supplier<String> detail,String button,Runnable clicked){
         LinearLayout caption=a.box(true);
         LinearLayout row=description(label,detail,clicked,caption);
         leading(row,icon);
+        if(button==null){
+            disclosure(row,"chev");
+            return row;
+        }
         TextView value=a.text(button,14,a.MINT,false);
         value.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         // Keep the entire row as a single action. A trailing label should
         // never squeeze a device name or description into a narrow column.
         if(width<a.dp(310)*a.fontScale*a.getResources().getConfiguration().fontScale){
-            value.setPadding(0,a.dp(6),0,0);
+            value.setPadding(0,a.dp(8),0,0);
             caption.addView(value,a.F,a.W);
         }else{
             value.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
@@ -365,7 +384,7 @@ final class SettingsPanel {
         LinearLayout holder=a.box(true);
         inset(holder);
         TextView title=label("Visible editor sections");
-        title.setPadding(0,a.dp(4),0,a.dp(6));
+        title.setPadding(0,0,0,a.dp(8));
         holder.addView(title,a.F,a.W);
         LinearLayout grid=a.box(true);
         float scale=a.fontScale*a.getResources().getConfiguration().fontScale;
@@ -379,9 +398,9 @@ final class SettingsPanel {
                 String id=PhoneShell.PAGES[i],name=PhoneShell.NAMES[i];
                 TextView cell=a.button(name,v->{if(a.ready)toggle.accept(id);});
                 cell.setTextSize(13*a.fontScale);
-                cell.setPadding(a.dp(9),a.dp(5),a.dp(9),a.dp(5));
+                cell.setPadding(a.dp(8),a.dp(4),a.dp(8),a.dp(4));
                 cell.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-                cell.setCompoundDrawablePadding(a.dp(7));
+                cell.setCompoundDrawablePadding(a.dp(8));
                 a.selectionSurface(cell,a.BG,12,false);
                 bindings.add(()->{
                     boolean visible=shown.test(id);

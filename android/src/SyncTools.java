@@ -20,7 +20,7 @@ import org.json.*;
 final class SyncTools {
     private static final int SCAN = 5601;
     private static final String SERVICE = "_lockon._tcp.";
-    private static final String SEARCHING = "Looking for nearby computers…";
+    private static final String SEARCHING = "Looking for computers…";
     private static final String UNAVAILABLE = "Discovery unavailable. Scan a QR code or pair manually.";
     private static final Map<MainActivity,SyncTools> owners = new IdentityHashMap<>();
     private final MainActivity a;
@@ -221,6 +221,7 @@ final class SyncTools {
         boolean loading,loadFailed;
 
         final SettingsPanel.Segments tabs;
+        final boolean shortWindow=a.getResources().getConfiguration().screenHeightDp<=640;
 
         Screen() {
             int inset=Math.max(0,(a.phone.pageWidth()-a.dp(760))/2);
@@ -235,16 +236,17 @@ final class SyncTools {
                 ()->sending?1:0,index->selectTab(index==1),true);
             root.addView(tabs);
             scroll.setFillViewport(true);
-            content.setPadding(a.dp(16),a.dp(16),a.dp(16),a.dp(24));
+            content.setPadding(a.dp(16),a.dp(shortWindow?12:16),a.dp(16),a.dp(shortWindow?12:24));
             scroll.addView(content,a.F,a.W);
             root.addView(scroll,new LinearLayout.LayoutParams(a.F,0,1));
             root.addOnAttachStateChangeListener(this);
         }
         void selectTab(boolean send){
+            if(send==sending)return;
             sending=send;
             redraw();
             scroll.scrollTo(0,0);
-            a.arrive(scroll);
+            a.enterSection(scroll,send?1:-1);
         }
         @Override public void onViewAttachedToWindow(View v) {
             if(current!=null&&current!=this)stopDiscovery();
@@ -265,30 +267,27 @@ final class SyncTools {
             redraw();
             if(nsd!=null)discover(this);
         }
-        ImageView badge(String symbol){
-            ImageView icon=new ImageView(a);
-            icon.setImageDrawable(a.icon(symbol,a.MINT));
-            icon.setBackground(a.pill(a.RAISED,12));
-            int p=a.dp(8);
-            icon.setPadding(p,p,p,p);
-            return icon;
-        }
         LinearLayout deviceRow(String symbol,String name,String detail,String action,Runnable tap){
             boolean local=symbol.equals("phone");
             LinearLayout row=a.box(false),copy=EditorPages.column(a);
-            row.setPadding(a.dp(16),a.dp(12),a.dp(16),a.dp(12));
+            int padding=a.dp(shortWindow?8:12);
+            row.setPadding(a.dp(16),padding,a.dp(16),padding);
             row.setMinimumHeight(a.dp(72));
             row.setBackground(a.pill(a.PANEL,14));
-            row.addView(badge(symbol),a.dp(40),a.dp(40));
+            ImageView icon=new ImageView(a);
+            icon.setImageDrawable(a.icon(symbol,a.SUB));
+            row.addView(icon,a.dp(24),a.dp(24));
             copy.setPaddingRelative(a.dp(12),0,a.dp(8),0);
             if(local)EditorPages.add(copy,a.text(detail,13,a.SUB,false),0);
             EditorPages.add(copy,a.text(name,15,a.INK,true),4);
             if(!local&&!detail.isEmpty())EditorPages.add(copy,a.text(detail,13,a.SUB,false),4);
             row.addView(copy,a.flex());
             TextView link=a.text(action,14,a.MINT,true);
-            link.setMaxWidth((a.getResources().getDisplayMetrics().widthPixels-a.dp(100))/2);
             if(action.isEmpty())link.setCompoundDrawablesRelative(null,null,a.inlineIcon(local?"edit":"chev",local?a.MINT:a.SUB),null);
-            row.addView(link);
+            // A long action such as Reconnect must not crowd the computer name.
+            if(!action.isEmpty()&&a.phone.pageWidth()<a.dp(352)*a.fontScale*a.getResources().getConfiguration().fontScale)
+                EditorPages.add(copy,link,8);
+            else row.addView(link);
             row.setContentDescription(name+", "+detail+", "+(local?"Rename":action.isEmpty()?"Manage":action));
             row.setFocusable(true);
             row.setOnClickListener(v->tap.run());a.interactive(row,14);
@@ -297,7 +296,7 @@ final class SyncTools {
         void section(LinearLayout parent,String text){
             TextView title=a.heading(text,18);
             if(Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);
-            EditorPages.add(parent,title,24);
+            EditorPages.add(parent,title,shortWindow?16:24);
         }
         void redraw() {
             if(current!=this)return;
@@ -329,14 +328,14 @@ final class SyncTools {
             // the pairing actions puts them within thumb reach on tall phones.
             if(!sending&&paired.isEmpty()){
                 section(content,"Pair a computer");
-                EditorPages.add(content,a.text("Connect both devices to the same Wi-Fi, then open Sync on your computer.",14,a.SUB,false),8);
+                EditorPages.add(content,a.text("On the same Wi-Fi, open Sync on your computer.",14,a.SUB,false),8);
             }
             LinearLayout.LayoutParams space=new LinearLayout.LayoutParams(a.F,a.W,sending?0:1);
             space.topMargin=a.dp(!sending&&paired.isEmpty()?16:24);
             content.addView(nearby,space);
             updateNearby();
             if(!sending){
-                EditorPages.add(content,a.primary("Scan QR code",v->scan()),24);
+                EditorPages.add(content,a.primary("Scan QR code",v->scan()),16);
                 EditorPages.add(content,a.button("Pair manually",v->manual("")),8);
             }
         }
@@ -363,33 +362,55 @@ final class SyncTools {
                 return;
             }
             boolean empty=rows!=null&&rows.length()==0;
-            String title=empty?"No saved decks":chosen.isEmpty()?"Send a copy":
+            if(empty){
+                section(content,"No decks to send");
+                EditorPages.add(content,a.primary("Open Decks",v->a.showPage("DECKS")),16);
+                return;
+            }
+            String title=chosen.isEmpty()?"Send a copy":
                 chosen.size()==1?"1 deck selected":chosen.size()+" decks selected";
             section(content,title);
-            String message=empty?"Create or import a deck in Decks to send it to your computer.":
-                "Copies include cards, notes and tags. Folders and match logs stay on this device.";
-            EditorPages.add(content,a.text(message,14,a.SUB,false),8);
-            if(empty)return;
+            EditorPages.add(content,a.text("Copies include cards, notes and tags. Folders and match logs stay here.",14,a.SUB,false),8);
+            TextView choose=chosen.isEmpty()?a.primary("Choose decks",v->chooseDecks(null)):
+                a.button("Change selection",v->chooseDecks(null));
             if(rows==null){
-                EditorPages.add(content,a.text("Loading decks…",14,a.SUB,false),12);
-            }else{
-                TextView choose=chosen.isEmpty()?a.primary("Choose decks",v->chooseDecks(null)):
-                    a.button("Change selection",v->chooseDecks(null));
-                EditorPages.add(content,choose,16);
+                choose.setText("Loading decks…");choose.setEnabled(false);
+                choose.setBackground(a.pill(a.PANEL,14));choose.setTextColor(a.SUB);
             }
+            EditorPages.add(content,choose,16);
         }
         void chooseDecks(JSONObject peer){
             if(rows==null||rows.length()==0){a.notice("Create a deck first.");return;}
             LinkedHashSet<String> draft=new LinkedHashSet<>(chosen);
+            // Match library search without normalizing every deck on every keystroke.
+            JSONArray choicesAtOpen=rows;
+            String[] terms=new String[choicesAtOpen.length()];
+            for(int i=0;i<terms.length;i++){
+                JSONObject deck=choicesAtOpen.optJSONObject(i);
+                String folder=deck.isNull("folder")?"":deck.optString("folder");
+                terms[i]=DeckLibrary.fold(folder+" "+deck.optString("name"));
+            }
             LinearLayout form=EditorPages.column(a),list=EditorPages.column(a);
-            form.setPadding(a.dp(18),0,a.dp(18),a.dp(8));
+            form.setPadding(a.dp(16),0,a.dp(16),a.dp(8));
             EditText field=new EditText(a);field.setSingleLine();field.setMinHeight(a.dp(48));
-            a.searchHint(field,"Search decks and folders","Search decks");
-            form.addView(field,-1,-2);
+            field.setTextSize(15*a.fontScale);field.setBackground(null);
+            field.setTextColor(a.INK);field.setHintTextColor(a.SUB);
+            field.setPadding(a.dp(12),0,a.dp(8),0);
+            a.searchHint(field,"Search decks and folders","Search");
+            LinearLayout search=a.box(false);
+            a.searchSurface(search,field);
+            search.addView(field,a.flex());
+            TextView reset=a.iconButton("x","Clear search",v->field.setText(""));
+            search.addView(reset,a.dp(48),a.dp(48));
+            form.addView(search,a.F,a.W);
             LinearLayout controls=a.box(false);
             TextView count=a.text("",13,a.SUB,true);
+            count.setFontFeatureSettings("tnum");
+            count.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
             controls.addView(count,a.flex());
             TextView all=a.button("All",null),clear=a.button("Clear",null);
+            all.setContentDescription("Select all matching decks");
+            clear.setContentDescription("Clear all selections");
             EditorPages.addSpaced(controls,all);EditorPages.addSpaced(controls,clear);
             EditorPages.add(form,controls,8);
             ScrollView choices=new MobileScroll.Panel(a);choices.addView(list,-1,-2);
@@ -397,22 +418,25 @@ final class SyncTools {
             results.topMargin=a.dp(8);
             form.addView(choices,results);
             AlertDialog dialog=a.alert(peer==null?"Choose decks":"Send to "+peer.optString("name"))
-                .setView(form).setPositiveButton(peer==null?"Done":"Continue",null)
+                .setView(form).setPositiveButton(peer==null?"Apply":"Review",null)
                 .setNegativeButton("Cancel",null).create();
             Runnable selection=()->{
                 count.setText(draft.size()+" of 50");
                 count.setTextColor(draft.size()>50?a.DANGER:a.SUB);
+                clear.setEnabled(!draft.isEmpty());clear.setAlpha(clear.isEnabled()?1:.45f);
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(draft.size()<=50&&(peer==null||!draft.isEmpty()));
             };
             Runnable refresh=()->{
                 list.removeAllViews();
-                String query=field.getText().toString().trim().toLowerCase(Locale.ROOT);
+                String query=DeckLibrary.fold(field.getText().toString().trim());
+                reset.setVisibility(field.length()==0?View.GONE:View.VISIBLE);
+                ArrayList<CheckBox> visible=new ArrayList<>();
                 Map<String,List<JSONObject>> groups=new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-                for(int i=0;i<rows.length();i++){
-                    JSONObject deck=rows.optJSONObject(i);
+                for(int i=0;i<terms.length;i++){
+                    if(!terms[i].contains(query))continue;
+                    JSONObject deck=choicesAtOpen.optJSONObject(i);
                     String folder=deck.isNull("folder")?"":deck.optString("folder");
-                    if((folder+" "+deck.optString("name")).toLowerCase(Locale.ROOT).contains(query))
-                        groups.computeIfAbsent(folder,k->new ArrayList<>()).add(deck);
+                    groups.computeIfAbsent(folder,k->new ArrayList<>()).add(deck);
                 }
                 for(Map.Entry<String,List<JSONObject>> group:groups.entrySet()){
                     List<JSONObject> decks=group.getValue();
@@ -420,10 +444,15 @@ final class SyncTools {
                     boolean checked=true;
                     for(JSONObject deck:decks)checked&=draft.contains(deck.optString("id"));
                     folder.setChecked(checked);EditorPages.add(list,folder,8);
+                    visible.add(folder);
                     List<CheckBox> boxes=new ArrayList<>();
                     for(JSONObject deck:decks){
                         String id=deck.optString("id");
-                        CheckBox tick=check(deck.optString("name")+"   ·   "+deck.optInt("main"),false);
+                        String name=deck.optString("name");
+                        int cards=deck.optInt("main");
+                        CheckBox tick=check(name,false);
+                        tick.setContentDescription(name+", "+cards+(cards==1?" card":" cards"));
+                        visible.add(tick);
                         tick.setChecked(draft.contains(id));boxes.add(tick);
                         tick.setOnClickListener(v->{
                             if(tick.isChecked())draft.add(id);else draft.remove(id);
@@ -433,8 +462,16 @@ final class SyncTools {
                             selection.run();
                         });
                         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
-                        lp.setMarginStart(a.dp(14));lp.topMargin=a.dp(8);
-                        list.addView(tick,lp);
+                        lp.setMarginStart(a.dp(16));lp.topMargin=a.dp(8);
+                        LinearLayout row=a.box(false);
+                        row.addView(tick,a.flex());
+                        TextView size=a.text(cards+"/"+deck.optInt("limit",50),13,a.SUB,false);
+                        size.setFontFeatureSettings("tnum");size.setPadding(a.dp(8),0,0,0);
+                        size.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                        row.addView(size,a.W,a.W);
+                        row.setOnClickListener(v->tick.performClick());
+                        row.setFocusable(false);row.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                        list.addView(row,lp);
                     }
                     folder.setOnClickListener(v->{
                         for(int i=0;i<decks.size();i++){
@@ -445,10 +482,11 @@ final class SyncTools {
                         selection.run();
                     });
                 }
-                if(groups.isEmpty())EditorPages.add(list,a.text("No decks match.",14,a.SUB,false),0);
+                all.setEnabled(!groups.isEmpty());all.setAlpha(all.isEnabled()?1:.45f);
+                if(groups.isEmpty())EditorPages.add(list,a.text("No matching decks",14,a.SUB,false),0);
                 all.setOnClickListener(v->{
                     for(List<JSONObject> group:groups.values())for(JSONObject deck:group)draft.add(deck.optString("id"));
-                    for(int i=0;i<list.getChildCount();i++)if(list.getChildAt(i) instanceof CheckBox)((CheckBox)list.getChildAt(i)).setChecked(true);
+                    for(CheckBox box:visible)box.setChecked(true);
                     selection.run();
                 });
                 selection.run();
@@ -463,6 +501,11 @@ final class SyncTools {
             dialog.getWindow().setLayout(a.F,a.W);
             dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+                if(rows!=choicesAtOpen){
+                    dialog.dismiss();
+                    a.notice("Your decks changed. Choose decks again.");
+                    return;
+                }
                 chosen.clear();chosen.addAll(draft);
                 dialog.dismiss();redraw();
                 if(peer!=null)sendChosen(peer);
@@ -497,7 +540,7 @@ final class SyncTools {
             if(visible.isEmpty()){
                 if(sending&&paired.isEmpty()){
                     section(nearby,"No paired computers");
-                    EditorPages.add(nearby,a.text("Pair your computer in Devices to send decks.",14,a.SUB,false),8);
+                    EditorPages.add(nearby,a.button("Pair a computer",v->selectTab(false)),12);
                 }
                 boolean searching=SEARCHING.equals(status);
                 int tint=searching?a.SUB:a.DANGER;

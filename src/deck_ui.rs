@@ -316,7 +316,6 @@ impl State {
         }
         a.set_version_deltas(items(changes));
         a.set_version_index(selected.map_or(-1, |i| i as i32));
-        a.set_show_changes(false);
         self.dialogs.version = selected;
         a.set_editor_section(4);
         a.set_dialog(0);

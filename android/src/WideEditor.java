@@ -94,6 +94,7 @@ final class WideEditor {
                 if(changed)showResults();
             });
             SelectionMark.tab(a,targets[i]);
+            targets[i].setFontFeatureSettings("tnum");
             EditorPages.split(row,targets[i],8);
         }
         style=a.iconButton("list","Deck list view",v->{

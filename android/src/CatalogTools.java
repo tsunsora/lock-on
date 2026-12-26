@@ -7,6 +7,7 @@ import android.app.Dialog;
 import android.content.SharedPreferences;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.net.Uri;
 import android.text.Editable;
@@ -168,7 +169,7 @@ final class CatalogTools {
     void choose(String title,String[] choices,Consumer<Integer> use){
         a.alert(title).setItems(choices,(d,i)->use.accept(i)).setNegativeButton("Cancel",null).show();
     }
-    private void chooseOption(View anchor,String title,String[] labels,int selected,Consumer<Integer> use){
+    void chooseOption(View anchor,String title,String[] labels,int selected,Consumer<Integer> use){
         ChoiceMenu choices=new ChoiceMenu(a,anchor,title);
         for(int i=0;i<labels.length;i++){
             int index=i;
@@ -193,7 +194,7 @@ final class CatalogTools {
     private void chooseRules(View anchor){
         try{
             JSONArray rules=rules(a.syncCatalog());String[] labels=new String[rules.length()];
-            for(int j=0;j<labels.length;j++)labels[j]=rules.getJSONObject(j).optString("name")+" · "+rules.getJSONObject(j).optInt("mainDeckSize",50)+" cards";
+            for(int j=0;j<labels.length;j++)labels[j]=rules.getJSONObject(j).optString("name")+"\n"+rules.getJSONObject(j).optInt("mainDeckSize",50)+" cards";
             chooseOption(anchor,"Rules",labels,ruleIndex(rules),j->change("ruleset",rules.optJSONObject(j).optString("id"),false));
         }catch(Exception e){a.notice(e.getMessage());}
     }
@@ -225,7 +226,7 @@ final class CatalogTools {
         String[] orderLabels=new String[PhoneShell.ORDERS.length];
         for(int i=0;i<orderLabels.length;i++){
             String[] names=PhoneShell.ORDERS[i].split("_");
-            orderLabels[i]=display(names[0])+" · "+display(names[1])+" · "+display(names[2]);
+            orderLabels[i]=display(names[0])+", "+display(names[1])+", "+display(names[2]);
         }
         java.util.function.IntSupplier order=()->index(PhoneShell.ORDERS,local().getString("editorBar",PhoneShell.ORDERS[0]));
         panel.item("Bar order","list",()->orderLabels[order.getAsInt()],anchor->
@@ -233,7 +234,7 @@ final class CatalogTools {
                 local().edit().putString("editorBar",PhoneShell.ORDERS[i]).apply();
                 a.navigationChanged();refreshPanel();
             }));
-        panel.toggle("Analysis and Test on the bar","Give visible sections their own buttons beside More.",
+        panel.toggle("Pin Analysis and Test to the bar",null,
             ()->local().getBoolean("barExtras",false),()->{
                 local().edit().putBoolean("barExtras",!local().getBoolean("barExtras",false)).apply();
                 a.navigationChanged();refreshPanel();
@@ -264,9 +265,9 @@ final class CatalogTools {
 
         panel.group(0,"Navigation bar");
         navToggle(panel,"Show Sync","Hiding Sync keeps your paired devices.","syncShown");
-        View sync=panel.action("Sync","sync",null,"Open",()->a.showPage("SYNC"));
+        View sync=panel.action("Sync","sync",null,null,()->a.showPage("SYNC"));
         panel.visibleWhen(sync,()->!local().getBoolean("syncShown",true));
-        navToggle(panel,"Labels","Show names under navigation icons.","navLabels");
+        navToggle(panel,"Show labels",null,"navLabels");
 
         panel.group(1,"Appearance");
         panel.segments("Theme",new String[]{"System","Sky","Twilight"},()->index(THEMES,a.pref("settings.theme","DARK")),
@@ -284,17 +285,17 @@ final class CatalogTools {
 
         panel.group(2,"Deck editor");
         if(!a.phone.wide())editorSettings(panel);
-        toggle(panel,"Open decks as card images","Use grid view when opening a deck.","settings.deckAsCards",true,false);
-        toggle(panel,"Deck colors only","Filter available cards when a deck reaches its color limit.","settings.autoDeckColors",true,false);
+        toggle(panel,"Open decks in grid view",null,"settings.deckAsCards",true,false);
+        toggle(panel,"Match deck colors","Filter cards when the deck reaches its color limit.","settings.autoDeckColors",true,false);
         panel.item("Ruleset","cards",this::ruleName,this::chooseRules);
 
         panel.group(3,"Updates");
-        panel.action("Lock On","download",a.updates::summary,"Manage",()->a.updates.show(a));
-        panel.action("Card list","database",()->a.syncCatalog()==null?"":a.syncCatalog().optJSONArray("cards").length()+" cards","Manage",this::database);
+        panel.action("Lock On","download",a.updates::summary,null,()->a.updates.show(a));
+        panel.action("Card list","database",()->a.syncCatalog()==null?"":a.syncCatalog().optJSONArray("cards").length()+" cards",null,this::database);
         toggle(panel,"Check for card updates weekly",null,"settings.catalogChecks",false,false);
         panel.group(3,"Backups");
-        panel.action("Backups & migration","folder",()->"Save or restore your decks and private archives.","Manage",a::backups);
-        panel.action("About Lock On","info",null,"Details",()->a.show("Lock On "+a.updates.version,"Rust for Android · Local storage\n\nData from gcg-api (gcgapi.com), ODbL 1.0. Card images and text © Bandai. Unaffiliated with Bandai."));
+        panel.action("Backups & migration","folder",null,null,a::backups);
+        panel.action("About Lock On","info",null,null,()->a.show("Lock On "+a.updates.version,"Decks are stored on this device.\n\nData from gcg-api (gcgapi.com), ODbL 1.0. Card images and text © Bandai. Unaffiliated with Bandai."));
         panel.group(3,"Reset Lock On");
         panel.destructiveAction("Delete all data",this::confirmDeleteData);
         settingsPage=panel.page(restoreOffset);
@@ -464,7 +465,7 @@ final class CatalogTools {
         final TextView back=a.iconButton("back","Back to filters",v->showFilters());
         final TextView clear=a.button("Reset",v->reset());
         final TextView resultsButton=a.primary("",v->{if(field>=0)showFilters();else drawer.dismiss();});
-        final TextView resultLabel=a.text("",14,a.BG,true);
+        final TextView resultLabel=a.text("",14,a.ON_FILL,true);
         final boolean editor="EDITOR".equals(a.currentPage());
         final JSONObject options=copyFilters();
         final ArrayList<Runnable> refresh=new ArrayList<>();
@@ -496,7 +497,7 @@ final class CatalogTools {
             // Use the full width for the ten values on the Level and Cost rows.
             boolean stack=config.screenWidthDp<380||large;
             boolean compact=stack&&config.screenHeightDp<=680;
-            TextView guide=a.text("Tap a value or drag to select a range",13,a.SUB,false);
+            TextView guide=a.text("Tap values or drag across a range",13,a.SUB,false);
             guide.setPadding(0,a.dp(4),0,a.dp(compact?8:12));body.addView(guide,a.F,a.W);
             List<List<Integer>> stats=choices().stats;
             for(int k=0;k<stats.size();k++){
@@ -520,13 +521,16 @@ final class CatalogTools {
             }
             if(large){pickers(2);pickers(3);}
             else pickers(2,3);
-            trait.setHint("Trait contains…");
+            trait.setHint("Search traits");
             trait.setContentDescription("Trait");
             trait.setTextSize(15*a.fontScale);
             trait.setTextColor(a.INK);trait.setHintTextColor(a.SUB);
             trait.setCompoundDrawablesRelative(a.inlineIcon("search",a.SUB),null,null,null);
             trait.setCompoundDrawablePadding(a.dp(8));
-            trait.setBackground(a.pill(a.BG,12));trait.setPadding(a.dp(12),a.dp(8),a.dp(8),a.dp(8));
+            android.graphics.drawable.GradientDrawable focus=a.pill(Color.TRANSPARENT,12);
+            focus.setStroke(a.dp(2),a.MINT);
+            a.stateSurface(trait,a.pill(a.BG,12),focus,android.R.attr.state_focused);
+            trait.setPadding(a.dp(12),a.dp(8),a.dp(8),a.dp(8));
             trait.setSingleLine();trait.setMinHeight(a.dp(48));trait.setText(options.optString("traits"));
             trait.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
             trait.addTextChangedListener(new TextWatcher(){
@@ -554,6 +558,7 @@ final class CatalogTools {
             FrameLayout confirm=new FrameLayout(a);
             confirm.addView(resultsButton,a.F,a.F);
             resultLabel.setGravity(Gravity.CENTER);
+            resultLabel.setFontFeatureSettings("tnum");
             resultLabel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             resultLabel.setPadding(a.dp(8),0,a.dp(8),0);
             resultLabel.setMinimumHeight(a.dp(48));
@@ -583,8 +588,8 @@ final class CatalogTools {
 
         void showCount(){
             int count=a.cards.length();
-            String label=(field<0?"Show ":"Done · ")+java.text.NumberFormat.getIntegerInstance().format(count)
-                +(count==1?" card":" cards");
+            String matches=java.text.NumberFormat.getIntegerInstance().format(count)+(count==1?" card":" cards");
+            String label=field<0?"Show "+matches:"Done ("+matches+")";
             if(label.contentEquals(resultLabel.getText()))return;
             resultsButton.setContentDescription(label);
             resultLabel.setText(label);
@@ -664,6 +669,7 @@ final class CatalogTools {
             back.setVisibility(picking?View.VISIBLE:View.GONE);
             scroll.setVisibility(picking?View.GONE:View.VISIBLE);
             checklist.setVisibility(picking?View.VISIBLE:View.GONE);
+            a.enterSection(picking?checklist:scroll,picking?1:-1);
             clear.setText(picking?"All":"Reset");
             showCount();
         }
@@ -721,7 +727,7 @@ final class CatalogTools {
                 band.setDuration(120);band.setInterpolator(a.ease);
                 band.addUpdateListener(v->shade(v.getAnimatedFraction()));
                 setBackground(a.pill(a.BG,12));
-                highlight.setColor(a.MINT);
+                highlight.setColor(a.FILL);
                 setPadding(a.dp(4),0,a.dp(4),0);
                 setGravity(Gravity.CENTER_VERTICAL);
                 setBaselineAligned(false);
@@ -785,7 +791,7 @@ final class CatalogTools {
                     TextView chip=(TextView)getChildAt(i);
                     float next=chip.isSelected()?1:0;
                     amount[i]=from[i]+(next-from[i])*progress;
-                    int ink=amount[i]>=.5f?a.BG:a.INK;
+                    int ink=amount[i]>=.5f?a.ON_FILL:a.INK;
                     if(chip.getCurrentTextColor()!=ink)chip.setTextColor(ink);
                 }
                 invalidate();
@@ -879,7 +885,7 @@ final class CatalogTools {
     }
     String summary(JSONObject f,int j){
         JSONArray selected=f.optJSONArray(KEYS[j]);int count=selected==null?0:selected.length();
-        return LABELS[j]+" · "+(count==0?"All":count==1?optionName(j,selected.optString(0)):count+" selected");
+        return LABELS[j]+"\n"+(count==0?"All":count==1?optionName(j,selected.optString(0)):count+" selected");
     }
     boolean[] checkedChoices(JSONObject f,int j,String[] vals){
         boolean[] check=new boolean[vals.length];
@@ -907,7 +913,7 @@ final class CatalogTools {
     void database(){
         JSONObject file=a.syncCatalog();
         String count=java.text.NumberFormat.getIntegerInstance().format(file.optJSONArray("cards").length());
-        String installed=file.optString("name")+"\n"+count+" cards · Version "+file.optString("version");
+        String installed=file.optString("name")+"\n"+count+" cards, version "+file.optString("version");
         ChoiceMenu.actions(a,"Card list",installed,
             new ChoiceMenu.Action("Update card list","sync","Review the latest list from gcg-api.",()->download("",false)),
             caching

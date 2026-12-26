@@ -37,13 +37,15 @@ final class SelectionMark extends Drawable {
             if(state==android.R.attr.state_hovered)hover=true;
             if(state==android.R.attr.state_focused)focus=true;
         }
-        float target=selected?1f:pressed?.66f:focus?.58f:hover?.38f:0f;
+        // Re-tapping an active destination scrolls to the top. Give that
+        // press feedback too, without moving the icon or text.
+        float target=pressed?.66f:selected?1f:focus?.58f:hover?.38f:0f;
         if(animation!=null)animation.cancel();
         if(!view.isLaidOut()||!view.isShown()||!a.motion()||target==amount){
             amount=target;invalidateSelf();return true;
         }
         animation=ValueAnimator.ofFloat(amount,target);
-        animation.setDuration(pressed?75:155);
+        animation.setDuration(pressed?65:selected?140:90);
         animation.setInterpolator(a.ease);
         animation.addUpdateListener(v->{amount=(float)v.getAnimatedValue();invalidateSelf();});
         animation.start();

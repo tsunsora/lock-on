@@ -41,9 +41,12 @@ public final class MainActivity extends Activity {
     };
     static final int DARK_BG=0xff19191a, DARK_PANEL=0xff262627, DARK_INK=0xfff6f4ef;
     static final int LIGHT_BG=0xfff8f7f4, LIGHT_PANEL=0xffffffff, LIGHT_INK=0xff252422;
-    private static final int DARK_AMBER=0xffffb35c, LIGHT_AMBER=0xff884600;
+    // Twilight uses bright blue controls with dark labels and a lighter blue for text.
+    private static final int DARK_BLUE=0xff99c8ff, LIGHT_BLUE=0xff1f4fb8;
+    private static final int DARK_FILL=0xff65a4ff, DARK_ON_FILL=0xff081b36, DARK_SELECTED=0xff203b66;
     static int BG=DARK_BG, PANEL=DARK_PANEL, INK=DARK_INK, SUB=0xffbebbb5,
-        MINT=DARK_AMBER, GOLD=0xffffcf70, RAISED=0xff343435, SELECTED=0xff4b361f, DANGER=0xffffaca5;
+        MINT=DARK_BLUE, FILL=DARK_FILL, ON_FILL=DARK_ON_FILL,
+        GOLD=0xffffcf70, RAISED=0xff343435, SELECTED=DARK_SELECTED, DANGER=0xffffaca5;
     static final int F=-1, W=-2;
     CardGrid list;
     EditorState editorState;
@@ -82,7 +85,10 @@ public final class MainActivity extends Activity {
         boolean system=getPreferences(0).getBoolean("systemColors",false);
         MINT=accentColor(hex,system);
         // Keep the selection neutral when a different accent is in use.
-        SELECTED=system||!hex.isEmpty()?RAISED:light?0xffffe6c6:0xff4b361f;
+        boolean chosen=system||!hex.isEmpty();
+        SELECTED=chosen?RAISED:light?0xffdce7fb:DARK_SELECTED;
+        FILL=chosen||light?MINT:DARK_FILL;
+        ON_FILL=chosen?BG:light?Color.WHITE:DARK_ON_FILL;
     }
     private void systemBars(){
         Window window=getWindow();
@@ -103,7 +109,7 @@ public final class MainActivity extends Activity {
         }
     }
     int accentColor(String hex,boolean system){
-        int result=light?LIGHT_AMBER:DARK_AMBER;
+        int result=light?LIGHT_BLUE:DARK_BLUE;
         if(system||hex.matches("[a-fA-F0-9]{6}")){
             int rgb=result;
             if(system){
@@ -221,14 +227,15 @@ public final class MainActivity extends Activity {
         stateSurface(bar,pill(PANEL,14),edge,android.R.attr.state_activated);
         input.setOnFocusChangeListener((v,focused)->bar.setActivated(focused));
     }
-    void arrive(View v){
+    void arrive(View v){arrive(v,0);}
+    private void arrive(View v,int delay){
         v.animate().cancel();
         v.setTranslationX(0);v.setTranslationY(0);
         v.setScaleX(1);v.setScaleY(1);v.setAlpha(1);
         if(!motion())return;
         // Local changes share the shell's easing, without a second sideways slide.
         v.setAlpha(.62f);v.setScaleX(.987f);v.setScaleY(.987f);
-        v.animate().setStartDelay(0).alpha(1).scaleX(1).scaleY(1).setDuration(165).setInterpolator(ease);
+        v.animate().setStartDelay(delay).alpha(1).scaleX(1).scaleY(1).setDuration(165).setInterpolator(ease);
     }
     // Navigate between siblings in their visual order, with a bounded
     // distance even on a tablet. Only the body moves, never the dock.
@@ -270,19 +277,22 @@ public final class MainActivity extends Activity {
             for(int i=0;i<getChildCount();i++){
                 Row row=(Row)getChildAt(i);
                 View face=row.art.isShown()?row.art:row.name;
-                if(face!=null)arrive(face);
+                // Only stagger the first three rows of a deliberate reveal.
+                // Flinging and recycling never schedule an entrance.
+                if(face!=null)arrive(face,18*Math.min(2,i/Math.max(1,getNumColumns())));
             }
         }
     }
     void roll(TextView v,int direction){
         v.animate().cancel();
-        v.setRotationX(0);
+        v.setRotationX(0);v.setScaleX(1);v.setScaleY(1);
         if(!motion()||!v.isShown()){
             v.setTranslationY(0);v.setAlpha(1);return;
         }
         v.setTranslationY(dp(direction>0?5:-5));
+        if(direction>0){v.setScaleX(1.04f);v.setScaleY(1.04f);}
         v.setAlpha(.45f);
-        v.animate().translationY(0).alpha(1).setDuration(140).setInterpolator(ease);
+        v.animate().setStartDelay(0).translationY(0).scaleX(1).scaleY(1).alpha(1).setDuration(140).setInterpolator(ease);
     }
     final class PressButton extends TextView {
         private Drawable symbol;
@@ -447,16 +457,26 @@ public final class MainActivity extends Activity {
         interactive(b,14);
         return b;
     }
-    TextView stepButton(boolean add,View.OnClickListener action){
+    PressButton stepButton(boolean add,View.OnClickListener action){
         PressButton b=button("",v->{
             v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             action.onClick(v);
         });
         b.setContentDescription(add?"Add":"Remove");
-        b.setBackground(pill(add?MINT:RAISED,14));
+        b.setBackground(null);
         b.setPadding(0,0,0,0);
-        b.symbol(icon(add?"plus":"minus",add?BG:MINT));
+        b.symbol(icon(add?"plus":"minus",MINT));
+        if(add){
+            b.setMaxLines(1);b.setTextColor(SUB);
+            b.setAutoSizeTextTypeUniformWithConfiguration(10,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        }
         return b;
+    }
+    void copyAvailable(PressButton plus,boolean available){
+        if(plus.isEnabled()==available)return;
+        plus.setEnabled(available);
+        plus.symbol(available?icon("plus",MINT):null);
+        plus.setText(available?"":"Max");
     }
     LinearLayout.LayoutParams flex(){return new LinearLayout.LayoutParams(0,W,1);}
     LaunchScreen launch;
@@ -515,7 +535,7 @@ public final class MainActivity extends Activity {
     }
     TextView primary(String title,View.OnClickListener action){
         TextView b=button(title,action);
-        b.setBackground(pill(MINT,15));b.setTextColor(BG);return b;
+        b.setBackground(pill(FILL,15));b.setTextColor(ON_FILL);return b;
     }
     PressButton iconButton(String icon,String label,View.OnClickListener action){
         PressButton b=button("",action);
@@ -951,11 +971,14 @@ public final class MainActivity extends Activity {
         flash(rules,rim,360);
     }
     void flash(View v,GradientDrawable effect,long duration){
-        effect.setBounds(0,0,v.getWidth(),v.getHeight());
         v.getOverlay().add(effect);
         ValueAnimator fade=ValueAnimator.ofInt(255,255,0);
         fade.setDuration(duration);
-        fade.addUpdateListener(anim->effect.setAlpha((int)anim.getAnimatedValue()));
+        // On the first add, the stepper may still be waiting for layout.
+        fade.addUpdateListener(anim->{
+            effect.setBounds(0,0,v.getWidth(),v.getHeight());
+            effect.setAlpha((int)anim.getAnimatedValue());
+        });
         fade.addListener(new android.animation.AnimatorListenerAdapter(){
             @Override public void onAnimationEnd(android.animation.Animator animator){v.getOverlay().remove(effect);}
         });
@@ -1000,8 +1023,8 @@ public final class MainActivity extends Activity {
         alert(title).setMessage(body).setPositiveButton("Done",null).show();
     }
     void check(){
-        if(ready)show("Deck check",(issues.length()==0?"Deck meets the rules":lines(issues))+
-            "\n\nMain deck only counts non-resource cards. Tap a card to inspect it.\n\nLock On • Rust for Android\nData from gcg-api (gcgapi.com), ODbL 1.0. Card images and text © Bandai. Unaffiliated.");
+        if(ready)show("Deck check",issues.length()==0?"This deck meets the rules.":
+            lines(issues)+"\n\nResources don’t count toward the main deck size.");
     }
     private static final java.util.regex.Pattern ART_KEY=java.util.regex.Pattern.compile("[0-9a-f]{64}");
     InputStream artStream(String key)throws IOException{
@@ -1126,7 +1149,8 @@ public final class MainActivity extends Activity {
         };
         // A gallery cell needs only its artwork. Text and editing controls are
         // created on demand and retained when GridView recycles a row.
-        TextView name,meta,qty,minus,plus,add;
+        TextView name,meta,qty,minus,add,cost;
+        PressButton plus;
         LinearLayout info,step,caption;
         ValueAnimator controlChange;
         JSONObject card;
@@ -1134,8 +1158,13 @@ public final class MainActivity extends Activity {
             super(MainActivity.this);
             tile=asTile;companion=inPane;
             setOrientation(tile?VERTICAL:HORIZONTAL);setGravity(Gravity.CENTER_VERTICAL);
-            if(!tile){setBackground(pill(PANEL,16));setPadding(dp(12),dp(12),dp(12),dp(12));}
-            interactive(this,tile?8:16);
+            if(!tile){
+                // In list view the card face is already a strong boundary.
+                // Let spacing separate rows and reserve the fill for actions.
+                setPadding(dp(4),dp(4),dp(4),dp(4));
+                setMinimumHeight(dp(48));
+            }
+            interactive(this,tile?8:12);
             art.setOutlineProvider(cardOutline);art.setClipToOutline(true);
             art.setScaleType(ImageView.ScaleType.FIT_XY);
             if(tile){
@@ -1153,7 +1182,7 @@ public final class MainActivity extends Activity {
                 frame.gravity=Gravity.CENTER_HORIZONTAL;
                 addView(face,frame);
             }else{
-                face=null;addView(art,dp(76),dp(106));
+                face=null;addView(art,dp(56),dp(78));
             }
             setOnClickListener(v->{if(ready)DeckTools.detail(MainActivity.this,card,side());});
             setOnLongClickListener(v->{
@@ -1177,14 +1206,14 @@ public final class MainActivity extends Activity {
             if(info!=null)return;
             info=box(true);
             if(tile)addView(info,F,W);
-            else{info.setPadding(art.getVisibility()==VISIBLE?dp(14):0,0,0,0);addView(info,flex());}
+            else addView(info,flex());
         }
         private void labels(){
             if(name!=null)return;
             name=text("",15,INK,true);meta=text("",12,SUB,false);
             name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);
             meta.setMaxLines(2);meta.setEllipsize(TextUtils.TruncateAt.END);
-            meta.setPadding(0,dp(5),0,0);
+            meta.setPadding(0,dp(4),0,0);
             if(tile){
                 name.setTextSize(13*fontScale);name.setGravity(Gravity.CENTER);
                 meta.setGravity(Gravity.CENTER);meta.setMaxLines(1);meta.setTextSize(11*fontScale);
@@ -1196,12 +1225,26 @@ public final class MainActivity extends Activity {
             details();
             info.addView(name,0,new LinearLayout.LayoutParams(F,W));
             info.addView(meta,1,new LinearLayout.LayoutParams(F,W));
+            // A fixed column makes costs easy to compare down the catalog.
+            cost=text("",13,SUB,false);
+            cost.setGravity(Gravity.CENTER);
+            cost.setFontFeatureSettings("tnum");
+            cost.setMaxLines(2);
+            cost.setAutoSizeTextTypeUniformWithConfiguration(10,Math.round(13*fontScale),1,android.util.TypedValue.COMPLEX_UNIT_SP);
+            LinearLayout.LayoutParams value=new LinearLayout.LayoutParams(dp(44),W);
+            value.setMarginStart(dp(8));addView(cost,value);
         }
         private void describe(){
             labels();
             name.setText(card.optString("name"));
-            meta.setText(card.optString("id")+(tile?"":" · "+card.optString("kind"))
-                +(card.optInt("cost")<0?"":" · Cost "+card.optInt("cost")));
+            int price=card.optInt("cost",-1);
+            boolean column=!tile&&!phone.editor()&&price>=0&&list.getColumnWidth()>=dp(272);
+            if(!tile){
+                cost.setVisibility(column?VISIBLE:GONE);
+                if(column)cost.setText("Cost\n"+price);
+            }
+            meta.setText(card.optString("id")+(tile?"":"    "+CatalogTools.optionName(1,card.optString("kind")))
+                +(price<0||column?"":"    Cost "+price));
             if(tile){
                 boolean back=art.getVisibility()==VISIBLE;
                 if(caption.getTag()!=Boolean.valueOf(back)){
@@ -1222,15 +1265,16 @@ public final class MainActivity extends Activity {
             qty=text("",16,INK,true);step=box(false);
             qty.setFontFeatureSettings("tnum");
             minus=stepButton(false,v->change(-1));plus=stepButton(true,v->change(1));
-            add=button("Add",v->change(1));
+            add=button("Add",v->{
+                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                change(1);
+            });
             qty.setGravity(Gravity.CENTER);qty.setMaxLines(1);
             qty.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             qty.setAutoSizeTextTypeUniformWithConfiguration(10,16,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-            step.setBackground(pill(tile?PANEL:BG,10));
+            step.setBackground(pill(PANEL,10));
             // Tapping the count or a disabled + should never open the artwork.
             step.setClickable(true);step.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-            minus.setBackground(null);plus.setBackground(null);
-            ((PressButton)plus).symbol(icon("plus",MINT));
             // Split the available width evenly on either side of the count.
             // List rows cap the stepper so the buttons stay near their value.
             step.addView(minus,new LinearLayout.LayoutParams(0,F,1));
@@ -1244,7 +1288,7 @@ public final class MainActivity extends Activity {
             add.setMinHeight(0);add.setMaxLines(1);
             for(View control:new View[]{step,add}){
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(tile?F:dp(126),dp(48));
-                lp.topMargin=dp(tile?8:10);
+                lp.topMargin=dp(8);
                 info.addView(control,lp);
             }
         }
@@ -1260,14 +1304,13 @@ public final class MainActivity extends Activity {
             // The first and last copy exchange Add and the stepper. Blend
             // their surfaces without translating or fading either button.
             if(!copies||(delta>0&&"1".contentEquals(qty.getText()))){
-                int base=tile?PANEL:BG;
-                int start=copies?RAISED:base;
+                int start=copies?RAISED:PANEL;
                 if(controlChange!=null&&controlChange.isRunning()){
                     start=(int)controlChange.getAnimatedValue();
                     controlChange.end();
                 }
                 GradientDrawable surface=(GradientDrawable)(copies?step:add).getBackground();
-                controlChange=ValueAnimator.ofArgb(start,copies?base:RAISED);
+                controlChange=ValueAnimator.ofArgb(start,copies?PANEL:RAISED);
                 controlChange.setDuration(140);controlChange.setInterpolator(ease);
                 controlChange.addUpdateListener(v->surface.setColor((int)v.getAnimatedValue()));
                 controlChange.start();
@@ -1289,6 +1332,7 @@ public final class MainActivity extends Activity {
                     if(controlChange!=null){controlChange.end();controlChange=null;}
                     step.getOverlay().clear();add.getOverlay().clear();
                     qty.animate().cancel();qty.setAlpha(1);qty.setTranslationY(0);
+                    qty.setScaleX(1);qty.setScaleY(1);
                 }
             }
             card=item;
@@ -1299,10 +1343,16 @@ public final class MainActivity extends Activity {
             art.setVisibility(artwork?VISIBLE:GONE);
             if(!tile||!artwork||key.isEmpty())describe();
             else if(caption!=null)caption.setVisibility(GONE);
-            if(!tile&&info!=null)info.setPadding(artwork?dp(14):0,0,0,0);
-            if(artwork)load(art,key,tile?Math.max(columnWidth,dp(104)):dp(76),cardBack,tile?this::describe:null);
-            else if(art.getTag()!=null)load(art,"",0,null,null);
             boolean buttons=phone.editor()&&editable&&card.optBoolean("playable");
+            if(!tile){
+                info.setPadding(artwork?dp(12):0,0,0,0);
+                // Match the height of a name and metadata, plus the stepper when editing.
+                ViewGroup.LayoutParams lp=art.getLayoutParams();
+                int width=dp(buttons?72:56);
+                if(lp.width!=width){lp.width=width;lp.height=Math.round(width*88f/63);art.setLayoutParams(lp);}
+            }
+            if(artwork)load(art,key,tile?Math.max(columnWidth,dp(104)):art.getLayoutParams().width,cardBack,tile?this::describe:null);
+            else if(art.getTag()!=null)load(art,"",0,null,null);
             if(buttons){
                 controls();
                 // Keep the count from stealing space from either 48 dp button.
@@ -1326,7 +1376,7 @@ public final class MainActivity extends Activity {
             boolean canAdd=q<card.optInt(side?"side_limit":"limit");
             String value=Integer.toString(q);
             if(!TextUtils.equals(qty.getText(),value))qty.setText(value);
-            plus.setEnabled(canAdd);plus.setAlpha(canAdd?1f:.38f);
+            copyAvailable(plus,canAdd);
             add.setEnabled(canAdd);add.setAlpha(canAdd?1f:.38f);
             boolean outside=!side&&q==0&&phone.browser.offColor(card.optJSONArray("colors"));
             String action=!canAdd?"Limit":outside?"Off-color":"Add";

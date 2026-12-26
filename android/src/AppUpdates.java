@@ -260,7 +260,7 @@ final class AppUpdates {
             bar.setProgressTintList(android.content.res.ColorStateList.valueOf(a.MINT));
             box.addView(bar,a.F,a.dp(16));
             action=a.button("",v->{if(ready())install();else download(false);});
-            action.setBackground(a.pill(a.MINT,14));action.setTextColor(a.BG);
+            action.setBackground(a.pill(a.FILL,14));action.setTextColor(a.ON_FILL);
             box.addView(action,a.F,a.W);
             check=a.button("Check for updates",v->check());
             check.setBackground(a.pill(a.RAISED,16));

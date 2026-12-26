@@ -28,7 +28,7 @@ final class DeckLibrary {
     private final EditText search;
     private final FrameLayout content;
     private final MobileScroll.Grid list;
-    private final LinearLayout emptySearch;
+    private final ScrollView emptySearch;
     private final TextView emptyMessage;
     private final List<JSONObject> displayed=new ArrayList<>();
     private final Map<String,Integer> folders=new LinkedHashMap<>();
@@ -70,7 +70,7 @@ final class DeckLibrary {
         header.addView(titleSlot,a.flex());
         create=a.primary("New deck",v->newDeck());
         create.setSingleLine();create.setMinHeight(dp(48));create.setPadding(dp(14),0,dp(14),0);
-        create.setBackground(a.pill(a.MINT,14));
+        create.setBackground(a.pill(a.FILL,14));
         if(!compact()){
             create.setCompoundDrawablesRelative(a.inlineIcon("plus",create.getCurrentTextColor()),null,null,null);
             create.setCompoundDrawablePadding(dp(6));
@@ -97,12 +97,8 @@ final class DeckLibrary {
         sort=a.iconButton("sort","Sort by "+SORTS[order],v->sortMenu());
         updateSort();
         tools.addView(sort,dp(48),F);
-        View divider=new View(a);divider.setBackgroundColor((a.SUB&0xffffff)|0x40000000);
-        LinearLayout.LayoutParams dividerBox=margin(dp(1),dp(20),4,0);
-        dividerBox.rightMargin=dp(4);
-        tools.addView(divider,dividerBox);
         switcher=a.iconButton("list","List view",v->layout(!gallery));
-        tools.addView(switcher,dp(48),F);
+        tools.addView(switcher,margin(dp(48),F,8,0));
         filters.addView(tools,margin(W,dp(48),8,0));
         root.addView(filters,F,W);
 
@@ -110,6 +106,7 @@ final class DeckLibrary {
         for(int i=0;i<STATES.length;i++){
             int index=i;
             TextView tab=a.text("",13,a.SUB,true);
+            tab.setFontFeatureSettings("tnum");
             tab.setGravity(Gravity.CENTER);tab.setMaxLines(1);
             tab.setAutoSizeTextTypeUniformWithConfiguration(10,Math.max(12,(int)(14*a.fontScale)),1,android.util.TypedValue.COMPLEX_UNIT_SP);
             tab.setOnClickListener(v->{if(status!=index){status=index;filter(true);}});
@@ -137,13 +134,15 @@ final class DeckLibrary {
             if(r-x!=or-ox)list.post(()->columns(list.getWidth()));
         });
         layout(gallery);
-        emptySearch=a.box(true);emptySearch.setGravity(Gravity.CENTER);
-        emptySearch.setPadding(dp(24),0,dp(24),0);
+        // Keep the recovery action reachable with the keyboard open or large text.
+        emptySearch=new MobileScroll.Panel(a);emptySearch.setFillViewport(true);
+        LinearLayout recovery=a.box(true);recovery.setGravity(Gravity.CENTER);
+        recovery.setPadding(dp(24),dp(12),dp(24),dp(12));
+        emptySearch.addView(recovery,F,W);
         emptyMessage=a.text("",15,a.SUB,false);emptyMessage.setGravity(Gravity.CENTER);
-        emptyMessage.setCompoundDrawables(null,a.inlineIcon("search",a.SUB),null,null);
-        emptyMessage.setCompoundDrawablePadding(dp(12));
-        emptySearch.addView(emptyMessage,F,W);
-        emptySearch.addView(a.button("Show all decks",v->{
+        emptyMessage.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        recovery.addView(emptyMessage,F,W);
+        recovery.addView(a.button("Show all decks",v->{
             hideKeyboard();folder=null;status=0;
             if(search.length()>0)search.setText("");else filter(true);
         }),margin(W,W,0,12));
@@ -160,7 +159,12 @@ final class DeckLibrary {
             public void beforeTextChanged(CharSequence s,int start,int count,int after){}
             public void onTextChanged(CharSequence s,int start,int before,int count){}
             public void afterTextChanged(Editable text){
-                clear.setVisibility(text.length()>0?VISIBLE:GONE);filter(true);
+                int visibility=text.length()>0?VISIBLE:GONE;
+                if(compact()&&clear.getVisibility()!=visibility){
+                    // Give the typed query the magnifier's space when Clear appears.
+                    search.setCompoundDrawablesRelative(visibility==VISIBLE?null:a.inlineIcon("search",a.SUB),null,null,null);
+                }
+                clear.setVisibility(visibility);filter(true);
             }
         });
         root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
@@ -252,7 +256,7 @@ final class DeckLibrary {
         list.changeLayout(adapter,()->{
             gallery=value;
             columns(list.getWidth()>0?list.getWidth():a.getResources().getDisplayMetrics().widthPixels);
-            list.setVerticalSpacing(dp(gallery?16:10));
+            list.setVerticalSpacing(dp(gallery?16:8));
         });
         if(changed)a.getPreferences(0).edit().putBoolean("libraryGallery",value).apply();
         switcher.symbol(a.icon(gallery?"list":"grid",a.INK));
@@ -267,7 +271,8 @@ final class DeckLibrary {
         for(int i=0;i<tabs.getChildCount();i++){
             TextView tab=(TextView)tabs.getChildAt(i);
             tab.setVisibility(i==3&&!conflicts?GONE:VISIBLE);
-            String text=STATES[i]+"  "+counts[i];
+            String text=conflicts&&compact()?STATES[i]:STATES[i]+"  "+counts[i];
+            tab.setContentDescription(STATES[i]+", "+counts[i]);
             if(!text.contentEquals(tab.getText()))tab.setText(text);
             if(tab.isSelected()==(i==status))continue;
             tab.setSelected(i==status);
@@ -289,8 +294,8 @@ final class DeckLibrary {
         }
         String name=folder==null?"My decks":folder.isEmpty()?"No folder":folder;
         boolean count=!showTabs&&status==0&&(folder!=null||!query.isEmpty());
-        heading.setText(count?name+" · "+counts[0]:name);
-        heading.setContentDescription(heading.isEnabled()?heading.getText()+", folders and import":null);
+        heading.setText(count&&!compact()?name+"  "+counts[0]:name);
+        heading.setContentDescription(heading.isEnabled()?name+(count?", "+counts[0]:"")+", folders and import":null);
         updateTabs();
         switch(order){
             case 1:displayed.sort(Comparator.comparing(r->value(r,"name"),String.CASE_INSENSITIVE_ORDER));break;
@@ -304,10 +309,11 @@ final class DeckLibrary {
         if(top){list.setSelection(0);if(!search.hasFocus())a.arrive(list);}
         list.setVisibility(displayed.isEmpty()?GONE:VISIBLE);
         emptySearch.setVisibility(displayed.isEmpty()&&!rows.isEmpty()?VISIBLE:GONE);
-        emptyMessage.setText(!query.isEmpty()?"No matching decks. Try a deck name, card name or number.":
-            status==1?"No legal decks here yet. Open a draft to see what it needs.":
-            status==2?"No drafts here.":status==3?"No conflicts here.":
-            "This folder is empty. Create a deck here or move one from another folder.");
+        if(emptySearch.getVisibility()==VISIBLE){
+            emptyMessage.setText(!query.isEmpty()?"No matching decks":
+                status==1?"No legal decks here yet":status==2?"No drafts here":status==3?"No conflicts here":
+                "This folder is empty. Create a deck here or move one into it.");
+        }
     }
     /** Match "zaku ii" to "Zaku Ⅱ" and "lodz" to "Łódź", like the card search in Rust. */
     static String fold(String text){
@@ -332,14 +338,19 @@ final class DeckLibrary {
     // All menu entries share the palette, 48 dp touch rows and the active-choice mark.
     private static final class Choice {
         final String label, icon;
+        final int count;
         final Runnable run;
-        Choice(String label,String icon,Runnable run){this.label=label;this.icon=icon;this.run=run;}
+        Choice(String label,String icon,Runnable run){this(label,icon,-1,run);}
+        Choice(String label,String icon,int count,Runnable run){
+            this.label=label;this.icon=icon;this.count=count;this.run=run;
+        }
     }
     private void show(View anchor,List<Choice> choices){
         hideKeyboard();
         if(openPopup!=null)openPopup.dismiss();
         ListPopupWindow popup=new ListPopupWindow(a);
         popup.setAnchorView(anchor);popup.setModal(true);
+        if(!a.motion())popup.setAnimationStyle(0);
         popup.setInputMethodMode(ListPopupWindow.INPUT_METHOD_NOT_NEEDED);
         popup.setWidth(Math.min(dp(270),root.getWidth()-dp(32)));
         popup.setVerticalOffset(dp(4));
@@ -347,8 +358,7 @@ final class DeckLibrary {
         int center=position[0]+anchor.getWidth()/2;
         root.getLocationInWindow(position);
         popup.setDropDownGravity(center>position[0]+root.getWidth()/2?Gravity.END:Gravity.START);
-        GradientDrawable bg=a.pill(a.PANEL,14);bg.setStroke(1,(a.SUB&0xffffff)|0x44000000);
-        popup.setBackgroundDrawable(bg);
+        popup.setBackgroundDrawable(a.pill(a.PANEL,16));
         popup.setAdapter(new BaseAdapter(){
             public int getCount(){return choices.size();}
             public Object getItem(int i){return choices.get(i);}
@@ -356,13 +366,26 @@ final class DeckLibrary {
             public View getView(int i,View old,ViewGroup parent){
                 Choice c=choices.get(i);
                 int color=c.icon.equals("trash")?a.DANGER:c.icon.equals("check")?a.MINT:a.INK;
-                TextView row=old instanceof TextView?(TextView)old:a.text("",15,color,false);
-                row.setText(c.label);row.setTextColor(color);row.setMinHeight(dp(48));
-                row.setMaxLines(2);row.setEllipsize(TextUtils.TruncateAt.END);
-                // Reserve the checkmark column even for the unselected sort choices.
-                row.setPaddingRelative(dp(c.icon.isEmpty()?46:14),dp(8),dp(14),dp(8));
-                row.setCompoundDrawablePadding(dp(12));
-                row.setCompoundDrawablesRelative(c.icon.isEmpty()?null:a.inlineIcon(c.icon,color),null,null,null);
+                LinearLayout row=old instanceof LinearLayout?(LinearLayout)old:a.box(false);
+                if(row.getChildCount()==0){
+                    row.setMinimumHeight(dp(48));
+                    row.setPaddingRelative(dp(12),dp(8),dp(12),dp(8));
+                    TextView label=a.text("",15,color,false);
+                    label.setMaxLines(2);label.setEllipsize(TextUtils.TruncateAt.END);
+                    label.setCompoundDrawablePadding(dp(12));
+                    row.addView(label,a.flex());
+                    TextView count=a.text("",13,a.SUB,false);
+                    count.setFontFeatureSettings("tnum");
+                    row.addView(count,margin(W,W,12,0));
+                }
+                TextView label=(TextView)row.getChildAt(0),count=(TextView)row.getChildAt(1);
+                label.setText(c.label);label.setTextColor(color);
+                // Reserve the checkmark column even for unselected sort choices.
+                label.setPaddingRelative(c.icon.isEmpty()?dp(32):0,0,0,0);
+                label.setCompoundDrawablesRelative(c.icon.isEmpty()?null:a.inlineIcon(c.icon,color),null,null,null);
+                count.setVisibility(c.count<0?GONE:VISIBLE);
+                if(c.count>=0)count.setText(String.valueOf(c.count));
+                row.setContentDescription(c.count<0?c.label:c.label+", "+c.count);
                 return row;
             }
         });
@@ -373,6 +396,9 @@ final class DeckLibrary {
         popup.getListView().setDivider(new ColorDrawable(Color.TRANSPARENT));
         popup.getListView().setDividerHeight(dp(8));
         popup.getListView().setPadding(dp(4),dp(4),dp(4),dp(4));
+        // ListPopupWindow creates the ListView on first show. Re-measure the
+        // existing window with its final dividers before the first frame.
+        popup.show();
     }
     private void updateSort(){
         sort.symbol(a.icon("sort",order==0?a.INK:a.MINT));
@@ -392,7 +418,7 @@ final class DeckLibrary {
         if(tabs.getVisibility()!=VISIBLE){
             for(int i=1;i<=2;i++){
                 int index=i;
-                choices.add(new Choice("Show "+(i==1?"legal decks":"drafts")+" · "+counts[i],"sliders",()->{
+                choices.add(new Choice("Show "+(i==1?"legal decks":"drafts"),"sliders",counts[i],()->{
                     status=index;filter(true);
                 }));
             }
@@ -402,10 +428,10 @@ final class DeckLibrary {
     private void select(String f){folder=f;status=0;filter(true);}
     private void folderMenu(){
         List<Choice> choices=new ArrayList<>();
-        choices.add(new Choice("All decks · "+rows.size(),folder==null?"check":"decks",()->select(null)));
+        choices.add(new Choice("All decks",folder==null?"check":"decks",rows.size(),()->select(null)));
         for(String f:folders.keySet()){
             String label=f.isEmpty()?"No folder":f;
-            choices.add(new Choice(label+" · "+folders.get(f),f.equals(folder)?"check":"folder",()->select(f)));
+            choices.add(new Choice(label,f.equals(folder)?"check":"folder",folders.get(f),()->select(f)));
         }
         choices.add(new Choice("New folder","folderplus",()->prompt(a,"New folder","Folder name","",name->
             a.apply("folder",obj("name",name).toString(),0,()->{folder=existing(name);status=0;refresh();}))));
@@ -534,7 +560,7 @@ final class DeckLibrary {
             if(event.getLocalState()!=item)return false;
             switch(event.getAction()){
                 case DragEvent.ACTION_DRAG_ENTERED:
-                    v.setBackground(a.pill(a.MINT,10));chip.setTextColor(a.BG);break;
+                    v.setBackground(a.pill(a.FILL,10));chip.setTextColor(a.ON_FILL);break;
                 case DragEvent.ACTION_DRAG_EXITED:
                     v.setBackground(a.pill(a.PANEL,10));chip.setTextColor(a.MINT);break;
                 case DragEvent.ACTION_DROP:move(item,dest);break;
@@ -586,7 +612,7 @@ final class DeckLibrary {
         }
         TextView heading=a.heading("Build your first deck",22);heading.setGravity(Gravity.CENTER);
         intro.addView(heading,margin(F,W,0,intro.getChildCount()>0?20:0));
-        TextView hint=a.text("Start with a name, then pick cards. You can save a draft at any size.",15,a.SUB,false);
+        TextView hint=a.text("Your draft saves as you add cards.",15,a.SUB,false);
         hint.setGravity(Gravity.CENTER);hint.setMaxWidth(dp(312));
         hint.setLineSpacing(dp(3),1);hint.setPadding(dp(8),0,dp(8),0);
         intro.addView(hint,margin(W,W,0,8));
@@ -682,9 +708,9 @@ final class DeckLibrary {
             super(a);
             this.type=type;
             boolean banner=type==COVER;
-            setBackground(a.pill(a.PANEL,18));setClipToOutline(true);
+            setBackground(a.pill(a.PANEL,16));setClipToOutline(true);
             setOnClickListener(v->open(item));
-            setOnLongClickListener(v->drag(this));a.interactive(this,18);
+            setOnLongClickListener(v->drag(this));a.interactive(this,16);
             int coverWidth=banner?F:dp(type==INITIAL?48:compact()?64:72);
             int coverHeight=banner?dp(compact()?96:112):type==INITIAL?dp(48):F;
             initial=a.heading("",type==INITIAL?22:26);initial.setGravity(Gravity.CENTER);
@@ -703,7 +729,7 @@ final class DeckLibrary {
             addView(initial,mark);
             if(art!=null)addView(art,coverWidth,coverHeight);
             LinearLayout info=a.box(false);
-            info.setPadding(dp(banner?16:12),dp(banner?8:14),dp(6),dp(14));
+            info.setPadding(dp(banner?16:12),dp(banner?8:12),dp(4),dp(12));
             FrameLayout.LayoutParams offset=new FrameLayout.LayoutParams(F,W);
             if(banner)offset.topMargin=coverHeight;else offset.leftMargin=mark.leftMargin+coverWidth;
             addView(info,offset);
@@ -711,14 +737,16 @@ final class DeckLibrary {
             info.addView(body,a.flex());
             LinearLayout line=a.box(false);
             title=a.heading("",type==STRIP?17:19);
-            title.setSingleLine();title.setEllipsize(TextUtils.TruncateAt.END);
+            title.setEllipsize(TextUtils.TruncateAt.END);
             line.addView(title,a.flex());
-            colors=a.box(false);line.addView(colors,margin(W,W,6,0));
+            colors=a.box(false);line.addView(colors,margin(W,W,8,0));
             body.addView(line,F,W);
             LinearLayout meta=a.box(false);
             summary=a.text("",13,a.SUB,false);
             summary.setGravity(Gravity.CENTER);
-            size=a.text("",13,a.SUB,false);size.setSingleLine();size.setFontFeatureSettings("tnum");
+            // Match the conflict icon's line box so adjacent grid cells stay the same height.
+            summary.setMinHeight(dp(24));
+            size=a.text("",13,a.INK,true);size.setSingleLine();size.setFontFeatureSettings("tnum");
             summary.setSingleLine();summary.setEllipsize(TextUtils.TruncateAt.END);
             score=a.text("",12,a.SUB,false);score.setSingleLine();
             score.setEllipsize(TextUtils.TruncateAt.END);
@@ -726,10 +754,10 @@ final class DeckLibrary {
             summary.setFontFeatureSettings("tnum");score.setFontFeatureSettings("tnum");time.setFontFeatureSettings("tnum");
             // The record gets exactly the remaining width, even on a resized
             // grid or when the system scales labels independently.
-            LinearLayout.LayoutParams gap=a.flex();gap.leftMargin=dp(10);
-            meta.addView(summary,W,W);meta.addView(size,margin(W,W,8,0));meta.addView(score,gap);
+            LinearLayout.LayoutParams gap=a.flex();gap.leftMargin=dp(12);
+            meta.addView(size,W,W);meta.addView(summary,margin(W,W,8,0));meta.addView(score,gap);
             score.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(r-l!=or-ol)fitRecord(r-l);});
-            meta.addView(time,margin(W,W,8,0));body.addView(meta,margin(F,W,0,8));
+            meta.addView(time,margin(W,W,8,0));body.addView(meta,margin(F,W,0,4));
             more=a.iconButton("more","Deck actions",v->actions(item,v));
             info.addView(more,dp(48),dp(48));
         }
@@ -742,6 +770,8 @@ final class DeckLibrary {
         void bind(JSONObject data){
             item=data;
             String name=item.optString("name");
+            // A single column can expand freely. Keep adjacent grid cells aligned.
+            title.setMaxLines(list.getNumColumns()==1&&compact()?2:1);
             title.setText(name);more.setContentDescription("Actions for "+name);
             initial.setText(name.isEmpty()?"":name.substring(0,name.offsetByCodePoints(0,1)).toUpperCase(Locale.ROOT));
             if(art!=null)a.load(art,value(item,"art"),type==COVER);
@@ -749,18 +779,20 @@ final class DeckLibrary {
             int issues=item.optInt("issueCount");
             String state=conflict?"Review":issues>0?BrowserPage.issueLabel(issues):legal?"Legal":"Draft";
             if(!state.contentEquals(summary.getText())){
-                summary.setText(state);summary.setTextColor(conflict?a.GOLD:issues>0?a.DANGER:a.SUB);
-                summary.setBackground(conflict?a.pill((a.GOLD&0xffffff)|0x18000000,7):null);
-                int inset=conflict?dp(8):0;
-                summary.setPadding(inset,dp(3),inset,dp(3));
+                summary.setText(state);summary.setTextColor(conflict||issues>0?a.DANGER:legal?a.GOLD:a.SUB);
+                summary.setCompoundDrawablesRelative(conflict?a.inlineIcon("alert",a.DANGER):null,null,null,null);
+                summary.setCompoundDrawablePadding(dp(4));
+                summary.setPadding(0,dp(2),0,dp(2));
                 summary.setContentDescription(conflict?"Review conflicting versions":state);
             }
             size.setText(item.optInt("main")+"/"+item.optInt("limit",50));
             time.setText(age(item.optLong("updated")));
+            // Avoid squeezing the count or a conflict warning in a narrow list row.
+            time.setVisibility(order==0&&(type==COVER||!compact())?VISIBLE:GONE);
             CardColor.bind(a,colors,item.optJSONArray("colors"));
             String raw=item.optInt("games")>0?item.optString("score"):"";
-            record=raw.replace("  0L","").replace("  0D","").replace("    ·    "," · ").replace("  "," ");
-            rate=record.substring(record.lastIndexOf('·')+1).trim();
+            rate=raw.substring(raw.lastIndexOf('·')+1).trim();
+            record=raw.replace("  0L","").replace("  0D","").replace("  "," ").replace("  ·  ","   ");
             fitRecord(score.getWidth());
             score.setContentDescription(raw);
         }

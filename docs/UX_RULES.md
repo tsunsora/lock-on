@@ -12,7 +12,7 @@ Lock On is a working tool first. In impeccable's terms every screen is an **Oper
 
 - **Product.** A deck builder for the Gundam Card Game, on phone and desktop, that syncs between them without an account.
 - **Character.** Calm, quick, a little playful.
-- **World.** A dusk sky over a hangar, with charcoal surfaces, warm amber highlights and gold for completion.
+- **World.** A dusk sky over a hangar, with charcoal surfaces, Gundam blue highlights and gold for completion.
 - **Moments.** The cards, which are the one bright thing on any screen, and the Lock On moment when a deck becomes legal (V5).
 - **Signature.** The Lock On reticle. It is the mark, the progress spinner, and the brackets that close when a deck becomes legal. Nothing else borrows its shape.
 
@@ -110,14 +110,14 @@ Lock On follows the philosophy of Nintendo's recent menus (Switch 2 era) inside 
   - **Default surfaces.** Use charcoal at twilight (#19191A ground, #262627 panels and #343435 raised controls) and warm off-white by day (#F8F7F4 ground and white tiles). Reserve black for Pure black mode. Keep the surfaces quiet so the artwork stands out.
   - **Light mode.** Place white panels on a pale tinted ground and give tiles a 16% ink hairline. This separates artwork, titles and status from the background. Controls keep their own neutral fill.
   - **Three text roles:** primary (`onSurface`), secondary (`onSurfaceVariant`) and muted. Muted is for meta and captions only and still reaches 4.5:1. No fourth near-identical tint.
-  - **Primary.** Warm amber (#FFB35C at twilight and #884600 by day) marks actions, focus and selection. Use it for primary buttons, the selected tab, chip, segment and destination, **+**, and counts in the deck. Use a softer fill behind selected labels.
+  - **Primary.** Gundam blue marks actions, focus and selection. In Twilight, use #65A4FF on primary buttons with #081B36 labels. Use #99C8FF for text, icons and outlines, with #203B66 behind selected tabs, chips and segments. In Sky, use #1F4FB8 with white labels on solid buttons. Keep the same blue for **+** and deck counts in each theme.
   - **Secondary (sky blue)** is for information, such as an info notice or a link, and never fills a control. Charts are one slate ramp, so a bar never reads as a card colour or an action.
   - **Tertiary (soft gold)** is for celebration only: a full gauge, a finished sync and the Lock On moment. There is one gold, #FFC34D, for every fill and for text at twilight. Text on a day panel uses the darker #9A6200, because the gold can't carry text on white.
   - **Errors** keep Material's error role, toned to sit in the palette.
   - **Card colours** are for card identity: cost orbs, the card faces and a deck tile's colour tint. They never colour chrome.
   - **The logo** keeps its own white tile and cobalt blue mark (V9), whatever the accent. It carries no label and sits apart from the nav, so it reads as the logo, not a button.
   - A full deck that needs review holds its gauge in slate rather than gold.
-- **V3a. Theme colour.** Windows and Android start with the built-in amber palette. Day or night mode is a separate choice. Keep saved custom colours and explicit system colour preferences.
+- **V3a. Theme colour.** Windows and Android start with the built-in blue palette. Day or night mode is a separate choice. Keep saved custom colours and explicit system colour preferences.
   - **Material colour roles.** Use shared roles for text, controls, surfaces, outlines and errors. Check foreground contrast with system colours and custom accents.
   - **Generated schemes on Windows.** A system or custom accent generates a Material palette. By day the sky uses `surfaceContainerLow` under white panels. At twilight panels take `surfaceContainerHigh`, with `surfaceContainerHighest` for raised steps. Android keeps neutral panels and uses the chosen accent for actions and selected labels.
   - **Color style.** Windows Settings > Appearance offers **Tonal spot** (the default), **Neutral**, **Vibrant** and **Expressive** when a system or custom colour is active.
@@ -125,8 +125,8 @@ Lock On follows the philosophy of Nintendo's recent menus (Switch 2 era) inside 
   - **Meanings stay put.** Celebration gold (tertiary), the card colours, the chart slates and the app icon's white and cobalt blue don't follow the accent, because each one says something. The error red comes from the scheme, and Material keeps it red whatever the accent.
   - **Readable whatever the accent.** Action labels, text on the ground and on panels, muted text, container text and the chosen option on its thumb all clear 4.5:1 in every style, with or without pure black.
   - **Theme color.** In Windows Appearance, turn off **Material You colors** to see the Lock On swatch, six preset colours and a custom hex field. The same options appear when Windows has no usable accent. The swatches preview the current mode. On Android phones, open **Settings > Theme > Theme color** to choose Default, a preset, System or Custom color. These choices sync between devices.
-  - **Return to amber.** Select the first swatch on Windows or **Default** on Android.
-  - **Startup.** Android starts on charcoal before preferences are available. Once the app takes over, use the selected theme. Windows follows changes to the system accent while **Material You colors** is enabled. If the system accent is missing or too grey, use the saved colour or the amber default.
+  - **Return to the default.** Select the first swatch on Windows or **Default** on Android.
+  - **Startup.** Android starts on charcoal before preferences are available. Once the app takes over, use the selected theme. Windows follows changes to the system accent while **Material You colors** is enabled. If the system accent is missing or too grey, use the saved colour or the blue default.
 - **V4. Card faces carry identity at a glance.** A tile always shows its cost (top-left). With artwork, the image sits over the drawn face, so a slow or broken link never leaves a blank.
   - A card without artwork gets a drawn face laid out like a printed card: the card's colour, a corner tab with the cost and the level under it, the type's line symbol where the art would be, and a deep band along the bottom with the name on up to two lines, the colour and type in words (*Blue unit*) and AP / HP. Words only ever sit on the deep tone, never on the bright face, so they read on every colour. The band is one height on every card, so symbols and bands line up across a grid.
   - Card types use the same outline weight as the rest of the toolbar. Use a shield for a unit, a person for a pilot, a bolt for a command, a castle for a base and a cube for a resource. Keep these silhouettes distinct at the smallest chip size.
@@ -219,6 +219,8 @@ Compare controls with the same purpose across screens. Look for off-scale spacin
 ## Research behind the rules
 
 **Craft guides**
+
+- [deslop-ui](https://github.com/gwevans/skills/tree/main/skills/deslop-ui) informs the action hierarchy and layout. Keep one clear primary action, make the full row usable and reserve space for changing values. In the editor, use the accent to show the destination and changed quantities. In Versions, reveal earlier entries in batches and keep the reader’s place.
 
 - [Lucide’s icon guide](https://lucide.dev/guide/design/icon-design-guide) and [Tabler Icons](https://github.com/tabler/tabler-icons) inform I6. Use open gaps and round joins. Give each action a distinct silhouette. Sort uses opposing arrows, Decks uses layers and Copy uses overlapping squares.
 - The [UI UX Pro Max guidelines](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill/blob/main/src/ui-ux-pro-max/data/ux-guidelines.csv) inform the Android layout. Aim for 48 dp touch targets, keep focused fields above the keyboard and reflow labels before they clip.

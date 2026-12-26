@@ -321,13 +321,15 @@ final class PhoneShell {
         LinearLayout wrapper=a.box(true);
         wrapper.setBackground(a.pill(a.PANEL,24));
         wrapper.setClickable(true);wrapper.setClipToOutline(true);
-        wrapper.setPadding(0,a.dp(6),0,a.dp(10));
-        LinearLayout header=a.box(false);header.setPadding(a.dp(18),0,a.dp(10),a.dp(4));
-        header.addView(a.heading("Deck tools",20),a.flex());
+        wrapper.setPadding(0,a.dp(8),0,a.dp(12));
+        LinearLayout header=a.box(false);header.setPadding(a.dp(16),0,a.dp(8),a.dp(4));
+        TextView title=a.heading("Deck tools",20);
+        if(android.os.Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);
+        header.addView(title,a.flex());
         header.addView(a.iconButton("x","Close deck tools",v->hideMenu()));
         wrapper.addView(header,a.F,a.W);
         LinearLayout grid=a.box(true);
-        grid.setPadding(a.dp(10),0,a.dp(10),0);
+        grid.setPadding(a.dp(8),0,a.dp(8),0);
         boolean large=a.getResources().getConfiguration().fontScale*a.fontScale>1.18f;
         int columns=Math.min(overflow.size(),large||overflow.size()==4?2:3);
         for(int start=0;start<overflow.size();start+=columns){
@@ -342,10 +344,10 @@ final class PhoneShell {
                 tile.setBackground(a.pill(tile.isSelected()?a.SELECTED:a.BG,12));
                 // Size the tile from its contents. Extra minimum height on a
                 // TextView separates the top drawable from its centered label.
-                tile.setMinHeight(a.dp(48));tile.setPadding(a.dp(4),a.dp(11),a.dp(4),a.dp(11));
+                tile.setMinHeight(a.dp(48));tile.setPadding(a.dp(4),a.dp(12),a.dp(4),a.dp(12));
                 tile.setCompoundDrawablesWithIntrinsicBounds(null,a.icon(ICONS[i],tile.isSelected()?a.MINT:a.SUB),null,null);
                 tile.setCompoundDrawablePadding(a.dp(4));
-                LinearLayout.LayoutParams cell=a.flex();
+                LinearLayout.LayoutParams cell=new LinearLayout.LayoutParams(0,a.F,1);
                 cell.setMargins(a.dp(4),a.dp(4),a.dp(4),a.dp(4));row.addView(tile,cell);
             }
             grid.addView(row,a.F,a.W);
@@ -356,7 +358,7 @@ final class PhoneShell {
         manage.setCompoundDrawablePadding(a.dp(10));manage.setPadding(a.dp(12),0,a.dp(12),0);
         manage.setTextColor(a.INK);
         LinearLayout.LayoutParams manageParams=new LinearLayout.LayoutParams(a.F,a.W);
-        manageParams.topMargin=a.dp(6);
+        manageParams.setMargins(a.dp(4),a.dp(8),a.dp(4),0);
         grid.addView(manage,manageParams);
         ScrollView scroll=new MobileScroll.Panel(a);
         scroll.addView(grid,a.F,a.W);
@@ -369,7 +371,7 @@ final class PhoneShell {
         navigationChanged();
         if(a.motion()){
             menu.setAlpha(0);menu.animate().alpha(1).setDuration(130);
-            wrapper.setTranslationY(a.dp(20));
+            wrapper.setTranslationY(a.dp(12));
             wrapper.animate().translationY(0).setDuration(190).setInterpolator(a.ease);
         }
     }

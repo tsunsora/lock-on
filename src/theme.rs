@@ -86,9 +86,9 @@ impl Colors {
                 .map(|rgb| Color::from_rgb_u8(rgb.red, rgb.green, rgb.blue))
         } else {
             let rgb = if light {
-                [0x884600, 0x795f46, 0xffe6c6]
+                [0x1f4fb8, 0x56657f, 0xdce7fb]
             } else {
-                [0xffb35c, 0xe0c3a5, 0x4b361f]
+                [0x99c8ff, 0xb7c6e2, 0x203b66]
             };
             rgb.map(|v| Color::from_argb_encoded(0xff000000 | v))
         }
@@ -105,7 +105,8 @@ impl Colors {
         if let Some(schemes) = &self.0 {
             let s = &schemes[usize::from(!light)];
             p.set_accent(c(s.primary));
-            p.set_on_accent(c(s.on_primary));
+            p.set_fill(c(s.primary));
+            p.set_on_fill(c(s.on_primary));
             p.set_ink(c(s.on_surface));
             p.set_muted(c(s.on_surface_variant));
             p.set_surface(c(s.surface));
@@ -129,7 +130,9 @@ impl Colors {
         } else {
             let [accent, _, selected] = self.swatch(light);
             p.set_accent(accent);
-            p.set_on_accent(pair(0xffffff, 0x351c00));
+            // Bright blue controls need dark labels in Twilight.
+            p.set_fill(pair(0x1f4fb8, 0x65a4ff));
+            p.set_on_fill(pair(0xffffff, 0x081b36));
             p.set_surface(pair(0xf8f7f4, 0x19191a));
             p.set_ink(pair(0x252422, 0xf6f4ef));
             p.set_muted(pair(0x5b5853, 0xbebbb5));
@@ -137,7 +140,11 @@ impl Colors {
             p.set_panel(pair(0xffffff, 0x262627));
             p.set_control(pair(0xeae8e4, 0x343435));
             p.set_selected(selected);
-            p.set_thumb(pair(0xffffff, 0x4b361f));
+            p.set_thumb(if light {
+                Color::from_rgb_u8(255, 255, 255)
+            } else {
+                selected
+            });
             p.set_thumb_ink(accent);
             p.set_tile(pair(0xffffff, 0x262627));
             p.set_sky_top(pair(0xfaf9f6, 0x1e1e1f));

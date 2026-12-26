@@ -1,5 +1,16 @@
 # Changelog
 
+## 26.12.74 (2026-12-25)
+
+- **New default color.** Gundam blue replaces amber on both apps. Twilight uses a brighter blue for buttons and selections, with navy text on solid blue buttons. Colors you picked yourself stay as they are. For an amber accent, enter FFB35C as a custom color.
+- **Keyboard browsing on Windows.** Press Enter in card search, then use the arrow keys to move through results and Enter to open a card. In the deck editor, + and - change its copies. Sort, filter and library menus also work with the arrow keys, Home, End and Escape.
+- **Cleaner deck editor.** Add buttons stay quiet until you point at them. A card at its copy limit can't be dragged into the deck, and the deck pane is outlined when you can drop one.
+- **Easier recovery from empty results.** Windows offers Clear search and Clear filters separately. Android keeps your sort order when you reset filters.
+- **Versions on Windows.** Long histories show 20 entries at a time. Closing a comparison returns you to the same place in the list.
+- **Android lists and controls.** The card list fits more cards on screen and lines up costs in a column where there is room. The + button shows Max at the copy limit. Long deck names get more space.
+- **Settings and Sync.** Whole rows are tappable, and each Android Settings section keeps its scroll position. The deck picker for sending copies shows deck sizes and has a clear button for search.
+- **Motion.** Menus open from the control you used, and changing quantities, tabs and sections moves more consistently. Reduced motion still turns this off.
+
 ## 26.12.73 (2026-12-25)
 
 - **Faster editing.** Both apps reuse card names and printing IDs while you edit a list. Android can update Side counts without reloading the catalog when the artwork stays the same.

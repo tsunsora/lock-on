@@ -742,7 +742,28 @@ pub(super) fn motion_review(app: &App, timer: &Timer, dir: PathBuf) {
             52 => {
                 assert_eq!(a.get_top_row(),0);
                 assert!(!a.get_jump_focused());
-                fs::write(dir.join("motion-checks.txt"),format!("Page drift sampled: {moving}. Editor and browser enlarged views, pointer tilt, return, reduced motion, hover replacement, dismissal, DPI change, bounded Back to top, wheel and thumb interruption and keyboard return passed.")).unwrap();
+                a.invoke_focus_search();
+                a.window().dispatch_event(WindowEvent::KeyPressed { text: Key::Return.into() });
+                a.window().dispatch_event(WindowEvent::KeyReleased { text: Key::Return.into() });
+            }
+            53 => {
+                for key in [Key::End, Key::Home, Key::DownArrow, Key::Return] {
+                    a.window().dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+                    a.window().dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+                }
+                assert!(a.get_show_detail());
+                assert_eq!(a.get_detail().id, a.get_cards().row_data(1).unwrap().id);
+                capture("result-focus");
+                a.set_card_menu(1);
+            }
+            54 => {
+                for key in [Key::Home, Key::DownArrow, Key::Return] {
+                    a.window().dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+                    a.window().dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+                }
+                assert_eq!(a.get_card_menu(), 0);
+                assert_eq!(a.get_card_sort(), 6, "Newest is second in the sort menu");
+                fs::write(dir.join("motion-checks.txt"),format!("Page drift sampled: {moving}. Editor and browser enlarged views, pointer tilt, return, reduced motion, hover replacement, dismissal, DPI change, bounded Back to top, wheel and thumb interruption, keyboard return, inspection and sorting passed.")).unwrap();
                 slint::quit_event_loop().unwrap();
             }
             _ => {}
@@ -1229,17 +1250,22 @@ pub(super) fn settings_review(
                 26 => {
                     assert_eq!(
                         a.global::<Palette>().get_accent(),
-                        Color::from_argb_encoded(0xff884600)
+                        Color::from_argb_encoded(0xff1f4fb8)
                     );
+                    let palette = a.global::<Palette>();
+                    assert_eq!(palette.get_fill(), Color::from_argb_encoded(0xff1f4fb8));
+                    assert_eq!(palette.get_on_fill(), Color::from_argb_encoded(0xffffffff));
                     capture("sky");
                     segment(2, 150.);
                     assert!(!a.global::<Palette>().get_light());
                 }
                 27 => {
-                    assert_eq!(
-                        a.global::<Palette>().get_accent(),
-                        Color::from_argb_encoded(0xffffb35c)
-                    );
+                    let palette = a.global::<Palette>();
+                    assert_eq!(palette.get_accent(), Color::from_argb_encoded(0xff99c8ff));
+                    assert_eq!(palette.get_fill(), Color::from_argb_encoded(0xff65a4ff));
+                    assert_eq!(palette.get_on_fill(), Color::from_argb_encoded(0xff081b36));
+                    assert_eq!(palette.get_selected(), Color::from_argb_encoded(0xff203b66));
+                    assert_eq!(palette.get_thumb(), palette.get_selected());
                     assert_eq!(
                         a.global::<Palette>().get_surface(),
                         Color::from_argb_encoded(0xff19191a)
@@ -1253,10 +1279,17 @@ pub(super) fn settings_review(
                     row(354.);
                     assert_eq!(a.get_swatch(), 6);
                     assert!(!a.get_error().is_empty());
-                    a.invoke_dismiss_toast();
+                    click(right - 24., 298.);
+                    assert_eq!(a.get_theme_hex(), a.get_saved_hex());
+                    assert!(!a.get_toast_active(), "Swatch clears invalid color");
+                    a.set_theme_hex("bad".into());
+                    row(354.);
+                    assert!(!a.get_error().is_empty());
                     a.set_theme_hex("#3271aa".into());
                     row(354.);
                     assert_eq!(a.get_swatch(), -1);
+                    assert_eq!(a.get_theme_hex(), a.get_saved_hex());
+                    assert!(!a.get_toast_active(), "Color feedback belongs on Apply");
                 }
                 28 => {
                     capture("color");

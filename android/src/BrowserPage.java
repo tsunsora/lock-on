@@ -73,6 +73,9 @@ final class BrowserPage {
         cover=new ImageView(a);cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
         cover.setBackground(a.pill(a.PANEL,11));cover.setClipToOutline(true);
         identity=a.box(false);identity.setMinimumHeight(dp(48));
+        identity.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if(r-l!=or-ol)showCover();
+        });
         LinearLayout.LayoutParams portrait=new LinearLayout.LayoutParams(dp(44),dp(44));
         portrait.rightMargin=dp(10);identity.addView(cover,portrait);
         a.title=a.heading("",19);a.title.setMaxLines(2);a.title.setEllipsize(TextUtils.TruncateAt.END);
@@ -81,7 +84,7 @@ final class BrowserPage {
         LinearLayout nameplate=a.box(true);
         nameplate.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
         nameplate.addView(a.title,a.W,a.W);
-        deckColors=a.box(false);deckColors.setPadding(0,dp(5),0,0);
+        deckColors=a.box(false);deckColors.setPadding(0,dp(4),0,0);
         nameplate.addView(deckColors,a.W,a.W);
         identity.addView(nameplate,a.flex());
         identity.setOnClickListener(v->DeckTools.metadata(a));a.interactive(identity,12);
@@ -94,9 +97,9 @@ final class BrowserPage {
         rules.setPadding(dp(4),0,dp(12),0);
         LinearLayout values=a.box(false);
         a.count=a.text("",13,a.MINT,true);a.count.setSingleLine();a.count.setFontFeatureSettings("tnum");
-        a.count.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        a.count.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
         values.addView(a.count);
-        legal=a.text("",12,a.SUB,true);legal.setMaxLines(2);legal.setPadding(dp(8),0,0,0);
+        legal=a.text("",12,a.SUB,true);legal.setMaxLines(2);legal.setPadding(dp(4),0,0,0);
         legal.setGravity(Gravity.END);legal.setFontFeatureSettings("tnum");
         values.addView(legal);rules.addView(values,a.W,a.W);
         FrameLayout track=new FrameLayout(a);
@@ -134,6 +137,7 @@ final class BrowserPage {
                 else{resultCount();a.adapter.notifyDataSetChanged();}
             });
             SelectionMark.segment(a,targets[i]);
+            targets[i].setFontFeatureSettings("tnum");
             targets[i].setContentDescription((wideEditor?"Add to ":"")+(which?"Side deck":"Main deck"));
             targets[i].setPadding(dp(3),0,dp(3),0);
             EditorPages.split(sideTarget,targets[i],8);
@@ -160,7 +164,8 @@ final class BrowserPage {
         categoryMenu.setCompoundDrawablePadding(dp(4));
         categoryMenu.setPadding(dp(6),0,dp(2),0);actions.addView(categoryMenu);
         catalogSort=chip("",v->a.tools.chooseSort(v));catalogSort.setBackground(null);
-        catalogSort.setCompoundDrawables(a.inlineIcon("sort",a.MINT),null,null,null);
+        catalogSort.setTextColor(a.INK);
+        catalogSort.setCompoundDrawables(a.inlineIcon("sort",a.INK),null,null,null);
         catalogSort.setCompoundDrawablePadding(dp(6));catalogSort.setPadding(dp(8),0,dp(2),0);
         actions.addView(catalogSort);
         deckSort=a.iconButton("sort","Sort cards",v->a.tools.chooseSort(v));actions.addView(deckSort,dp(48),dp(48));
@@ -190,6 +195,7 @@ final class BrowserPage {
         clear=a.iconButton("x","Clear search",v->a.search.setText(""));clear.setVisibility(View.GONE);
         // While the keyboard hides the toolbar, retain a live count in the field.
         typingCount=a.text("",13,a.SUB,false);typingCount.setVisibility(View.GONE);
+        typingCount.setFontFeatureSettings("tnum");
         typingCount.setPadding(dp(4),0,dp(8),0);typingCount.setMaxLines(1);
         typingCount.setAutoSizeTextTypeUniformWithConfiguration(10,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         typingCount.setMaxWidth(dp(96));
@@ -223,7 +229,6 @@ final class BrowserPage {
                 super.onMeasure(w,h);
             }
         };
-        palette.setBackground(a.pill(a.PANEL,14));
         quick.addView(palette,a.flex());
         for(int i=0;i<CardColor.NAMES.size();i++){
             String key=CardColor.NAMES.get(i);
@@ -273,7 +278,13 @@ final class BrowserPage {
         emptyHint.setPadding(0,dp(8),0,0);emptyBox.addView(emptyHint,a.W,a.W);
         emptyAction=a.primary("",v->{
             if(a.inDeck)a.deckDetails();
-            else {a.search.setText("");a.tools.apply(a.tools.defaults(editor));}
+            else {
+                a.search.setText("");
+                // Reset only the criteria that can hide cards. Keep the chosen sort.
+                JSONObject next=a.tools.defaults(editor);
+                if(a.tools.currentFilters().has("sort"))CatalogTools.put(next,"sort",a.tools.currentFilters().optInt("sort"));
+                a.tools.apply(next);
+            }
         });
         emptyAction.setPadding(dp(20),0,dp(20),0);
         LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(a.W,a.W);ep.topMargin=dp(16);
@@ -323,9 +334,9 @@ final class BrowserPage {
     }
     private void resizeControls(){
         sideTarget.getLayoutParams().width=dp(toolPane!=null?120:narrow?132:148);
-        categoryMenu.setMaxWidth(dp(narrow?96:112));
+        categoryMenu.getLayoutParams().width=dp(narrow?96:112);
         heading.setMaxWidth(dp(narrow?80:100));
-        catalogSort.setMaxWidth(dp(narrow?96:112));
+        catalogSort.getLayoutParams().width=dp(narrow?96:112);
         // At 680dp the full color strip and a phone-width search row fit together.
         tools.setOrientation(inlineTools?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
         // The list clips its last row at the bottom inset. Keep a real
@@ -336,10 +347,10 @@ final class BrowserPage {
         quick.getLayoutParams().width=inlineTools?dp(320):a.F;
         searchRow.setLayoutParams(inlineTools?a.flex():wide());
         a.title.setTextSize((narrow?17:19)*a.fontScale);
-        // A long localized count or a very large text preference must still
-        // leave room for the editable title and its disclosure affordance.
-        int cap=dp(narrow?122:150);
-        legal.setMaxWidth(cap/2);a.count.setMaxWidth(cap/2);a.count.setMinWidth(dp(40));
+        // Reserve both slots. A second digit or a change from Draft to Legal
+        // must not move the name, the edit icon or the start of the track.
+        a.count.getLayoutParams().width=dp(narrow?44:48);
+        legal.getLayoutParams().width=dp(narrow?56:64);
         legal.setAutoSizeTextTypeUniformWithConfiguration(10,Math.round(12*a.fontScale),1,android.util.TypedValue.COMPLEX_UNIT_SP);
         a.count.setAutoSizeTextTypeUniformWithConfiguration(10,Math.round(13*a.fontScale),1,android.util.TypedValue.COMPLEX_UNIT_SP);
         if(a.ready){filtersChanged();resultCount();showCover();}
@@ -657,8 +668,8 @@ final class BrowserPage {
         // give the same destination two different entry points.
         boolean guide=deck&&a.editable&&a.getResources().getConfiguration().screenHeightDp>=460;
         emptyHint.setVisibility(guide?View.VISIBLE:View.GONE);
-        if(guide)emptyHint.setText(side?"Use Add cards to set aside options for this deck.":
-            "Use Add cards to choose your first card. Your deck saves as you build.");
+        if(guide)emptyHint.setText(side?"Choose Add cards to set cards aside.":
+            "Choose Add cards to start building.");
         emptyAction.setText(deck?"Deck details":"Reset search and filters");
         emptyAction.setVisibility(deck&&a.editable?View.GONE:View.VISIBLE);
         // The catalog may have had zero results when it was detached. GridView
@@ -672,29 +683,30 @@ final class BrowserPage {
         if(top)a.list.setSelection(0);
     }
     private void showCover(){
-        android.content.res.Configuration config=a.getResources().getConfiguration();
-        boolean room=config.screenWidthDp>=400||config.fontScale*a.fontScale<1.2f;
-        boolean show=(!narrow&&room||toolPane!=null)&&!coverKey.isEmpty()&&a.enabled("showArtwork",true);
+        // Reserve six em for the title after the portrait, spacing and edit icon.
+        // The identity slot already excludes the meter and any wide-editor actions.
+        boolean room=identity.getWidth()>=dp(44+10+16+8)+6*a.title.getTextSize();
+        boolean show=room&&!coverKey.isEmpty()&&a.enabled("showArtwork",true);
         cover.setVisibility(show?View.VISIBLE:View.GONE);
         if(show)a.load(cover,coverKey,false);
     }
     private void resultCount(){
         String count=java.text.NumberFormat.getIntegerInstance().format(visible.length());
         String destination=side?"Side":"Main";
-        typingCount.setText(editor?destination+" · "+count:count);
-        if(editor&&!narrow&&count.length()<=3)count+=visible.length()==1?" card":" cards";
+        typingCount.setText(editor?destination+"  "+count:count);
+        if(editor&&count.length()<=(narrow?1:3))count+=visible.length()==1?" card":" cards";
         a.label.setText(deckPage()?"":count);
-        a.label.setContentDescription(deckPage()?null:visible.length()+" matching cards");
-        typingCount.setContentDescription(editor?(side?"Adding to side deck, ":"Adding to main deck, ")
-            +visible.length()+" matching cards":a.label.getContentDescription());
+        String matches=visible.length()+(visible.length()==1?" matching card":" matching cards");
+        a.label.setContentDescription(deckPage()?null:matches);
+        typingCount.setContentDescription(editor?(side?"Adding to side deck, ":"Adding to main deck, ")+matches:matches);
     }
     private void chooseCategory(){
         ArrayList<String> names=new ArrayList<>(),keys=new ArrayList<>();
         names.add("All types");keys.add("");
         for(int i=0;i<KINDS.length;i++)if(totals[i]>0){
-            names.add(TYPES[i]+"s  ·  "+totals[i]);keys.add(KINDS[i]);
+            names.add(TYPES[i]+(totals[i]==1?"":"s")+"    "+totals[i]);keys.add(KINDS[i]);
         }
-        a.tools.choose(side?"Side deck":"Main deck",names.toArray(new String[0]),i->{
+        a.tools.chooseOption(categoryMenu,side?"Side deck":"Main deck",names.toArray(new String[0]),keys.indexOf(category),i->{
             category=keys.get(i);update(true);showResults();
         });
     }

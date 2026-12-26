@@ -202,7 +202,7 @@ final class DeckTools {
                     TextView target=a.button(name,v->{
                         scope=index;show(index==2?preview:selected[index],false);
                     });
-                    a.stateSurface(target,a.pill(android.graphics.Color.TRANSPARENT,9),a.pill(a.MINT,9),android.R.attr.state_selected);
+                    a.stateSurface(target,a.pill(android.graphics.Color.TRANSPARENT,9),a.pill(a.FILL,9),android.R.attr.state_selected);
                     target.setContentDescription("Artwork for "+(index==2?"both sections":name));
                     target.setPadding(a.dp(3),0,a.dp(3),0);target.setMaxLines(1);
                     target.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
@@ -263,7 +263,7 @@ final class DeckTools {
             for(int i=0;i<targets.getChildCount();i++){
                 TextView b=(TextView)targets.getChildAt(i);
                 boolean on=(i==0?2:i-1)==scope;
-                b.setSelected(on);b.setTextColor(on?a.BG:a.INK);
+                b.setSelected(on);b.setTextColor(on?a.ON_FILL:a.INK);
             }
             for(int i=0;i<options.getChildCount();i++){
                 View thumb=options.getChildAt(i);
@@ -496,17 +496,21 @@ final class DeckTools {
                     String name=side==1?"Side":"RESOURCE".equals(kind)?"Resource":"Main";
                     String op=side==1?"side":"adjust";
                     LinearLayout group=EditorPages.column(a),steps=a.box(false);
+                    steps.setBackground(a.pill(a.RAISED,10));
                     TextView section=a.text(name,13,a.SUB,true);section.setGravity(Gravity.CENTER);
                     group.addView(section,a.F,a.W);
                     TextView minus=a.stepButton(false,v->{if(!a.ready)return;dialog.dismiss();a.send(op,id,-1);});
                     minus.setEnabled(count>0);minus.setAlpha(count>0?1f:.45f);
                     minus.setContentDescription("Remove from "+name);steps.addView(minus,a.dp(48),a.dp(48));
                     TextView amount=a.text(""+count,18,a.INK,true);amount.setGravity(Gravity.CENTER);
+                    amount.setFontFeatureSettings("tnum");
+                    amount.setMaxLines(1);
+                    amount.setAutoSizeTextTypeUniformWithConfiguration(10,18,1,android.util.TypedValue.COMPLEX_UNIT_SP);
                     amount.setContentDescription(count+" in "+name);
                     steps.addView(amount,a.flex());
-                    TextView plus=a.stepButton(true,v->{if(!a.ready)return;dialog.dismiss();a.send(op,id,1);});
+                    MainActivity.PressButton plus=a.stepButton(true,v->{if(!a.ready)return;dialog.dismiss();a.send(op,id,1);});
                     boolean canAdd=count<card.optInt(side==1?"side_limit":"limit",Integer.MAX_VALUE);
-                    plus.setEnabled(canAdd);plus.setAlpha(canAdd?1f:.45f);
+                    a.copyAvailable(plus,canAdd);
                     plus.setContentDescription(canAdd?"Add to "+name:"Copy limit reached in "+name);
                     steps.addView(plus,a.dp(48),a.dp(48));
                     EditorPages.add(group,steps,8);

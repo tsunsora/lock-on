@@ -2,7 +2,7 @@
 
 A catalog is one UTF-8 JSON file holding cards, printings and optional deck rules. Merging decks leaves each device's catalog alone. Mirroring can replace it.
 
-On Windows, open **Settings → Data & updates → Card list → Manage**. On Android, use **Settings → Data → Card list → Manage**. Download the gcg-api card list or import a compatible JSON file. Review the proposed catalog before installing it. Existing decks retain unknown card numbers if a card is missing from the new catalog.
+On Windows, open **Settings → Data & updates → Card list → Manage**. On Android, use **Settings → Data → Card list**. Download the gcg-api card list or import a compatible JSON file. Review the proposed catalog before installing it. Existing decks retain unknown card numbers if a card is missing from the new catalog.
 
 > Check that you're allowed to use and share the card text and artwork you put in a catalog. Bandai doesn't publish an official data feed.
 

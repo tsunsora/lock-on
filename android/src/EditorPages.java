@@ -494,7 +494,7 @@ final class EditorPages {
         TextView first=a.button("1st",null),second=a.button("2nd",null);
         for(TextView choice:new TextView[]{first,second}){
             choice.setTextSize(14*a.fontScale);
-            a.stateSurface(choice,a.pill(Color.TRANSPARENT,10),a.pill(MINT,10),android.R.attr.state_selected);
+            a.stateSurface(choice,a.pill(Color.TRANSPARENT,10),a.pill(FILL,10),android.R.attr.state_selected);
             choice.setOnClickListener(v->{
                 boolean selected=!v.isSelected();
                 turn(first,choice==first&&selected);turn(second,choice==second&&selected);
@@ -581,7 +581,7 @@ final class EditorPages {
         field.setTextSize(14*a.fontScale);field.setPadding(a.dp(10),0,a.dp(10),0);
     }
     private void turn(TextView field,boolean selected){
-        field.setSelected(selected);field.setTextColor(selected?BG:INK);
+        field.setSelected(selected);field.setTextColor(selected?ON_FILL:INK);
     }
     private int count(JSONObject deck,String section) {
         int n=0;

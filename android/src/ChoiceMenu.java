@@ -156,12 +156,24 @@ final class ChoiceMenu {
         window.setGravity(Gravity.TOP|Gravity.LEFT);
         window.setDimAmount(.26f);
         dialog.create();
-        a.preparePopup(dialog);
+        a.trackPopup(dialog);
+        window.setWindowAnimations(0);
         WindowManager.LayoutParams params=window.getAttributes();
         params.width=width;params.height=height;
         params.x=Math.max(gap,Math.min(x,bounds.width()-width-gap));params.y=y;
         window.setAttributes(params);
         dialog.show();
+        if(a.motion()){
+            // A short menu can open on either side of its trigger. Grow the
+            // surface from the nearest point, including when edge-clamped.
+            View surface=window.getDecorView();
+            int centerX=at[0]-bounds.left+anchor.getWidth()/2;
+            int centerY=at[1]-bounds.top+anchor.getHeight()/2;
+            surface.setPivotX(Math.max(0,Math.min(width,centerX-params.x)));
+            surface.setPivotY(Math.max(0,Math.min(height,centerY-params.y)));
+            surface.setAlpha(0);surface.setScaleX(.95f);surface.setScaleY(.95f);
+            surface.animate().alpha(1).scaleX(1).scaleY(1).setDuration(165).setInterpolator(a.ease);
+        }
         if(current!=null)scroll.post(()->{
             if(!dialog.isShowing())return;
             if(!scroll.isInTouchMode())current.requestFocus();

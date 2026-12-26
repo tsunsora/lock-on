@@ -487,6 +487,7 @@ impl State {
     }
 
     fn preference(&mut self, a: &App, cmd: &str, i: usize) -> Result<()> {
+        const INVALID_COLOR: &str = "Enter a six-digit hex color, such as #2E86C1.";
         let mut v = catalog::prefs(&self.db)?;
         let before = v.clone();
         let pick = |choices: &[&str]| choices.get(i).map(|s| json!(s)).ok_or("Unknown choice");
@@ -503,8 +504,7 @@ impl State {
             }
             "pref-swatch" => v["settings.themeColor"] = pick(&SWATCHES)?,
             "pref-hex" => {
-                let code = hex_color(&a.get_theme_hex())
-                    .ok_or("Enter a six-digit hex color, such as #2E86C1.")?;
+                let code = hex_color(&a.get_theme_hex()).ok_or(INVALID_COLOR)?;
                 v["settings.themeColor"] = json!(code);
             }
             "pref-artwork" => v["showArtwork"] = json!((!self.catalog.art).to_string()),
@@ -582,12 +582,14 @@ impl State {
             }
             _ => return Err("Unknown preference".into()),
         }
+        // The button displays Applied once saved. Clear only the validation message.
+        let choosing_color = matches!(cmd, "pref-swatch" | "pref-hex");
+        if choosing_color && a.get_error().as_str() == INVALID_COLOR {
+            a.invoke_dismiss_toast();
+        }
         if before == v {
-            if matches!(cmd, "pref-swatch" | "pref-hex") {
+            if choosing_color {
                 self.settings(a)?;
-                if cmd == "pref-hex" {
-                    a.invoke_show_toast("Theme color applied".into(), ToastKind::Success);
-                }
             }
             return Ok(());
         }
@@ -619,9 +621,6 @@ impl State {
                 self.apply_scale(a);
             }
             self.refresh_view(a);
-        }
-        if cmd == "pref-hex" {
-            a.invoke_show_toast("Theme color applied".into(), ToastKind::Success);
         }
         Ok(())
     }

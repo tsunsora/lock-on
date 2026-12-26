@@ -32,6 +32,7 @@ Windows keeps open decks in tabs. Closing a tab leaves the saved deck in the lib
 ### Deck editor (level 2)
 
 - **Build the list.** Search the catalog by name, card number or effect. Pick the main deck or side deck before adding cards. In the grid, quantity controls sit directly below the artwork. Use list view or open the card for its name.
+- **Browse by keyboard on Windows.** Press Ctrl+F to search and Enter to focus the first result. Use the arrows, Home or End to move through matches, then Enter to inspect a card. In the editor, use + or − on the focused result to change its quantity. Sort and filter menus also accept the arrow keys, Enter and Escape.
 - **Choose a printing.** Selecting alternate art updates the preview and keeps card details open. Windows can remember a printing for the next copy you add to the selected section. Android lets you pick an artwork for Main, Side or Both before or after adding a card. Set the deck cover from card details.
 - **Check the list.** Review the main deck count, legality and level and cost curves. Open **Analysis → Links** to see matched units and missing pilots, even when the link count is zero. On Windows, select a unit to find compatible cards and open one for details. Your search and filters stay in place. The side deck stays separate from the main count.
 - **Practice.** Draw five cards, optionally put the hand on the bottom of the deck and draw five more. Keep the hand to set six shields. Reveal or hide them and practice draws without editing the deck.
@@ -58,7 +59,7 @@ Windows uses a sidebar for General, Appearance, Deck editor and Data & updates. 
 - **General** includes the launch screen and device name. Windows also offers the welcome tour.
 - **Appearance** controls the theme and animations.
 - **Deck editor** controls deck preferences. On Windows, drag the divider to resize the catalog and deck panes.
-- **Data & updates** includes **Card list → Manage** for updates, imports and artwork. Review catalog changes before installing them. Use the [backup guide](RUST_MIGRATION.md) to save or restore decks.
+- For updates, imports and artwork, use **Data & updates → Card list → Manage** on Windows or **Data → Card list** on Android. Review catalog changes before installing them. Use the [backup guide](RUST_MIGRATION.md) to save or restore decks.
 - **Delete all data** sits below backup and restore in **Data & updates**. Explain what will be lost, require the exact word **DELETE** and a separate confirmation, and allow cancellation without changes. The app closes after confirmation. Reopen it with a fresh profile.
 - **App updates** shows the installed version, checks [GitHub Releases](https://github.com/tsunsora/lock-on/releases/latest) daily or on demand and verifies the download. Windows can install on exit if enabled. Android offers unmetered downloads and shows a system installation prompt.
 
