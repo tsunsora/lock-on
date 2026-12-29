@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.12.77 (2026-12-28)
+
+- **Android notifications.** Deleting a deck or moving it from the library shows the deck name with **Undo** and a close button. The message disappears without shifting the list. You can still recover the last deletion from the library heading menu, even if you deleted your only deck.
+- **Saves and errors.** Android shows one message at a time. Tap shortened text to read the full message. The timer pauses while you read it.
+- **Deck editor.** Cards now scroll right up to the bottom navigation bar on Android in both grid and list views.
+
 ## 26.12.76 (2026-12-26)
 
 - **Custom catalogs.** Text and QR imports now distinguish card and printing IDs such as `ABC-123-P1` and `ABC-123_P1` in existing catalogs, including printings without artwork. New catalogs flag conflicting IDs before installation.

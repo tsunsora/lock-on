@@ -23,7 +23,7 @@ final class DeckLibrary {
     private static final String[] STATES={"All","Legal","Drafts","Conflicts"};
     private final MainActivity a;
     private final LinearLayout root, filters, tabs;
-    private final TextView heading, create, clear, undo;
+    private final TextView heading, create, clear;
     private final MainActivity.PressButton sort, switcher;
     private final EditText search;
     private final FrameLayout content;
@@ -148,11 +148,6 @@ final class DeckLibrary {
         }),margin(W,W,0,12));
         content.addView(emptySearch,F,F);
         root.addView(content,new LinearLayout.LayoutParams(F,0,1));
-        undo=a.button("Undo deletion",v->{if(a.ready&&canUndo)a.send("undoDelete","",0);});
-        undo.setCompoundDrawablesRelative(a.inlineIcon("undo",a.MINT),null,null,null);
-        undo.setCompoundDrawablePadding(dp(8));undo.setVisibility(GONE);
-        LinearLayout.LayoutParams undoBox=margin(F,W,16,4);
-        undoBox.rightMargin=dp(16);undoBox.bottomMargin=dp(8);root.addView(undo,undoBox);
         content.setVisibility(GONE);filters.setVisibility(GONE);tabs.setVisibility(GONE);
         create.setVisibility(GONE);heading.setEnabled(false);
         search.addTextChangedListener(new TextWatcher(){
@@ -174,6 +169,7 @@ final class DeckLibrary {
     }
 
     View view(){return root;}
+    boolean empty(){return rows.isEmpty();}
     int dp(int i){return a.dp(i);}
     private boolean compact(){return a.phone.pageWidth()<dp(352)||a.getResources().getConfiguration().fontScale*a.fontScale>1.2f;}
     private LinearLayout.LayoutParams margin(int width,int height,int left,int top){
@@ -220,11 +216,10 @@ final class DeckLibrary {
             if(status==3&&!conflicts)status=0;
             showTabs=conflicts||legal&&drafts;
             canUndo=data.optBoolean("undo");
-            if(!moving)undo.setVisibility(canUndo?VISIBLE:GONE);
             boolean first=rows.isEmpty();
             create.setVisibility(first?GONE:VISIBLE);
-            heading.setEnabled(!first);
-            heading.setCompoundDrawablesRelative(null,null,first?null:a.inlineIcon("chevd",a.SUB),null);
+            heading.setEnabled(!first||canUndo);
+            heading.setCompoundDrawablesRelative(null,null,heading.isEnabled()?a.inlineIcon("chevd",a.SUB):null,null);
             filters.setVisibility(first||dropArea.getVisibility()==VISIBLE?GONE:VISIBLE);
             if(welcome!=null){content.removeView(welcome);welcome=null;}
             if(first){
@@ -240,6 +235,7 @@ final class DeckLibrary {
                 }
             }
             content.setVisibility(VISIBLE);
+            if(root.isAttachedToWindow())a.phone.notices.reposition();
         });
     }
 
@@ -295,7 +291,9 @@ final class DeckLibrary {
         String name=folder==null?"My decks":folder.isEmpty()?"No folder":folder;
         boolean count=!showTabs&&status==0&&(folder!=null||!query.isEmpty());
         heading.setText(count&&!compact()?name+"  "+counts[0]:name);
-        heading.setContentDescription(heading.isEnabled()?name+(count?", "+counts[0]:"")+", folders and import":null);
+        String menu=rows.isEmpty()?"":", folders and import";
+        if(canUndo)menu+=", Undo last deletion";
+        heading.setContentDescription(heading.isEnabled()?name+(count?", "+counts[0]:"")+menu:null);
         updateTabs();
         switch(order){
             case 1:displayed.sort(Comparator.comparing(r->value(r,"name"),String.CASE_INSENSITIVE_ORDER));break;
@@ -428,6 +426,8 @@ final class DeckLibrary {
     private void select(String f){folder=f;status=0;filter(true);}
     private void folderMenu(){
         List<Choice> choices=new ArrayList<>();
+        if(canUndo)choices.add(new Choice("Undo last deletion","undo",()->a.send("undoDelete","",0)));
+        if(rows.isEmpty()){show(heading,choices);return;}
         choices.add(new Choice("All decks",folder==null?"check":"decks",rows.size(),()->select(null)));
         for(String f:folders.keySet()){
             String label=f.isEmpty()?"No folder":f;
@@ -503,7 +503,7 @@ final class DeckLibrary {
         choices.add(new Choice("Export deck","export",()->withDeck(item,()->a.openSection("EXPORT"))));
         if(!item.optBoolean("conflict"))
             choices.add(new Choice("Delete","trash",()->{
-                Runnable remove=()->withDeck(item,()->{finishMove();a.send("deleteDeck","",0);});
+                Runnable remove=()->withDeck(item,a::deleteDeck);
                 if(canUndo)confirm(a,"Delete this deck?",name+"\nThis replaces the last deletion you can undo.","Delete",remove);
                 else remove.run();
             }));
@@ -529,29 +529,15 @@ final class DeckLibrary {
             String previous=value(a.snapshot,"folder");
             if(previous.equals(dest))return;
             saveDetails(value(a.snapshot,"name"),dest,()->{
-                undo.setText("Undo move");
-                undo.setVisibility(VISIBLE);
-                undo.setOnClickListener(v->{
-                    if(!a.ready)return;
-                    finishMove();
-                    withDeck(item,()->{
-                        if(dest.equals(value(a.snapshot,"folder")))saveDetails(value(a.snapshot,"name"),previous,null);
-                        else a.notice("This deck has moved again.");
-                    });
-                });
-                undo.removeCallbacks(endMove);undo.postDelayed(endMove,5500);
-                moving=true;
-                a.notice(dest.isEmpty()?"Removed from folder":"Moved to "+dest);
+                String current=value(a.snapshot,"folder");
+                a.phone.notices.show("folder",current.isEmpty()?"Removed from folder":"Moved to "+current,
+                    value(a.snapshot,"name"),()->withDeck(item,()->{
+                        if(current.equals(value(a.snapshot,"folder")))
+                            saveDetails(value(a.snapshot,"name"),previous,()->a.saved("Move undone"));
+                        else a.problem("This deck has moved again.");
+                    }));
             });
         });
-    }
-    private boolean moving;
-    private final Runnable endMove=this::finishMove;
-    private void finishMove(){
-        moving=false;undo.removeCallbacks(endMove);
-        undo.setText("Undo deletion");
-        undo.setVisibility(canUndo?VISIBLE:GONE);
-        undo.setOnClickListener(v->{if(a.ready&&canUndo)a.send("undoDelete","",0);});
     }
 
     private void addTarget(JSONObject item,String dest){

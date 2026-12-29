@@ -74,7 +74,9 @@ final class DeckTools {
                 switch(i){
                     case 0:prompt(a,"Duplicate","Deck name",a.snapshot.optString("name")+" (copy)",s->a.send("duplicate",s,0));break;
                     case 1:folders(a,data.optJSONArray("folders"));break;
-                    case 2:confirm(a,"Delete this deck?","Undo the latest deletion from Manage deck or Decks.","Delete",()->a.send("deleteDeck","",0));break;
+                    case 2:confirm(a,"Delete this deck?",data.optBoolean("undo")
+                        ?"This replaces the last deletion you can undo."
+                        :"You can undo this from the My decks menu.","Delete",a::deleteDeck);break;
                     case 3:a.send("undoDelete","",0);break;
                 }
             }).setNegativeButton("Close",null).show();

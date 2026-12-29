@@ -100,6 +100,10 @@ On the disposable fixture, confirm once and relaunch. Verify an empty library, d
 
 ## Android walkthroughs
 
+In a disposable library, move a deck to a folder and tap **Undo**. Delete a deck and check that one notice names it, leaves navigation reachable and disappears without shifting the list. Open the library heading menu and use **Undo last deletion**. Repeat with the only deck, dismiss the notice manually and verify recovery still works. Check the editor's Delete action, a long name, large text at 320 dp, both themes and Reduced motion. Confirm that rapid messages replace each other and each Undo applies only once.
+
+On a phone with bottom navigation, scroll **Deck** until a card is partly visible at the bottom. Check that the artwork reaches the navigation bar without a blank strip. Scroll to the end and tap the last quantity controls. Repeat in list view and after switching to **Add cards** and back.
+
 Start a search, type through zero matches and clear it. Drag a stat range, reverse direction, tap two separate values and reset. Check that the result count follows the latest selection and the button stays under your finger. Change layouts, sort, and swap two open decks while scrolling. Confirm only the new artwork or empty message settles, and the quantity controls stay put. Add the first copy, remove the last and try a preferred printing.
 
 In **Matches**, check 360 dp at normal text size, then 320 dp at normal and 135% Android text size. Measure the Android accessibility bounds. Opponent, 1st, 2nd, Add note and the result buttons must be at least 48 dp tall with 8 dp between neighboring targets. Leave 12 dp above Win, Loss and Draw. Select 2nd, enter an opponent and a note, then log a win. With a populated log, open the keyboard again and check that the focused field stays visible. Reopen the game and check the spacing between Result and Turn order and between Remove, Cancel and Save. Verify the saved turn, note and result.

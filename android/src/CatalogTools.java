@@ -166,7 +166,7 @@ final class CatalogTools {
                 if(key.equals("settings.autoDeckColors")||key.equals("settings.cardSort")||key.equals("settings.deckAsCards"))
                     a.editorState.defaultsChanged(key);
                 if(settingsPanel!=null)refreshPanel();
-                else a.notice("Setting saved");
+                else a.saved("Setting saved");
             }
         });
     }
@@ -200,7 +200,7 @@ final class CatalogTools {
             JSONArray rules=rules(a.syncCatalog());String[] labels=new String[rules.length()];
             for(int j=0;j<labels.length;j++)labels[j]=rules.getJSONObject(j).optString("name")+"\n"+rules.getJSONObject(j).optInt("mainDeckSize",50)+" cards";
             chooseOption(anchor,"Rules",labels,ruleIndex(rules),j->change("ruleset",rules.optJSONObject(j).optString("id"),false));
-        }catch(Exception e){a.notice(e.getMessage());}
+        }catch(Exception e){a.problem(e.getMessage());}
     }
     private int ruleIndex(JSONArray rules){
         for(int i=0;i<rules.length();i++)
@@ -973,7 +973,8 @@ final class CatalogTools {
             b.setPositiveButton(archive==null?"Install":"Include settings",(d,w)->{
                 Runnable done=()->{
                     if(url!=null)local().edit().putString("catalogUrl",url).apply();
-                    cachePalette();a.notice("Card list installed");a.recreate();
+                    // The replacement activity has no page to host an in-app message yet.
+                    cachePalette();Toast.makeText(a,"Card list installed",Toast.LENGTH_SHORT).show();a.recreate();
                 };
                 if(archive!=null)a.execute("archive",archive,0,done,prefs,file);
                 else a.configure(prefs,file,done);
@@ -1055,7 +1056,12 @@ final class CatalogTools {
             }
             caching=false;
             String message=added+" images added · "+failed+" failed";
-            a.runOnUiThread(()->{if(!a.isDestroyed()){a.notice(message);a.adapter.notifyDataSetChanged();}});
+            boolean complete=failed==0;
+            a.runOnUiThread(()->{
+                if(a.isDestroyed())return;
+                if(complete)a.saved(message);else a.problem(message);
+                a.adapter.notifyDataSetChanged();
+            });
         });
     }
 }

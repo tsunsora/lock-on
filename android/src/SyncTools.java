@@ -348,7 +348,7 @@ final class SyncTools {
                 },message->{
                     loading=false;
                     rows=new JSONArray();loadFailed=true;
-                    if(current==this&&sending){redraw();a.notice(message);}
+                    if(current==this&&sending){redraw();a.problem(message);}
                 });
             }
             if(loadFailed){

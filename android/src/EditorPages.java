@@ -523,8 +523,8 @@ final class EditorPages {
                     request.put("id","").put("opponent",opponent.getText().toString().trim())
                         .put("notes",note.getText().toString().trim()).put("result",name.toUpperCase(Locale.ROOT))
                         .put("wentFirst",first.isSelected()?Boolean.TRUE:second.isSelected()?Boolean.FALSE:JSONObject.NULL);
-                }catch(JSONException invalid){a.notice("Could not log game");return;}
-                a.apply("match",request.toString(),0,()->a.notice(name+" logged"));
+                }catch(JSONException invalid){a.problem("Could not log game");return;}
+                a.apply("match",request.toString(),0,()->a.saved(name+" logged"));
             });
             log.setTextColor("Win".equals(name)?MINT:INK);
             log.setBackground(a.pill(RAISED,10));
@@ -602,7 +602,7 @@ final class EditorPages {
             versions(scroll,data,conflict);
             if(!conflict){
                 TextView keep=a.primary("Keep as a version",v->{
-                    if(a.ready)a.apply("keepVersion","",0,()->a.notice("Version kept"));
+                    if(a.ready)a.apply("keepVersion","",0,()->a.saved("Version kept"));
                 });
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(F,W);
                 lp.setMargins(a.dp(16),a.dp(12),a.dp(16),a.dp(24));
@@ -689,7 +689,7 @@ final class EditorPages {
                 loading=false;
             },error->{
                 if(!active())return;
-                a.notice(error);
+                a.problem(error);
                 add(body,a.button("Retry loading versions",v->{body.removeView(v);more();}),8);
             });
         }
@@ -748,7 +748,7 @@ final class EditorPages {
                         DeckTools.reviewVersion(a,reply,request);
                 },error->{
                     button.setEnabled(true);
-                    if(button.isShown()&&active())a.notice(error);
+                    if(button.isShown()&&active())a.problem(error);
                 });
             }),12);
         }

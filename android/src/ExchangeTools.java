@@ -24,6 +24,12 @@ import org.json.JSONObject;
 
 /** User-directed deck exchange. The shared Rust reader validates a list before we offer to add a copy. */
 final class ExchangeTools {
+    private static final Object FOOTER=new Object();
+    private static final int BOTTOM_PADDING=24;
+    static int noticeInset(MainActivity a,View host){
+        View actions=host.findViewWithTag(FOOTER);
+        return actions==null?0:a.dp(BOTTOM_PADDING)+Math.max(a.dp(48),actions.getHeight());
+    }
     private static final int OPEN = 70, SAVE = 71;
     private static final String[] SORTS = {"Level", "Cost", "Number", "Name", "Quantity"};
     private static final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -44,7 +50,7 @@ final class ExchangeTools {
     }
     static View page(MainActivity a,String section) {
         LinearLayout body=EditorPages.column(a);
-        body.setPadding(a.dp(16),a.dp(8),a.dp(16),a.dp(24));
+        body.setPadding(a.dp(16),a.dp(8),a.dp(16),a.dp(BOTTOM_PADDING));
         if("TEXT".equals(section))editor(a,body);
         else new Export(a,body);
         return body;
@@ -63,6 +69,7 @@ final class ExchangeTools {
             android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         body.addView(field,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout actions=a.box(false);
+        actions.setTag(FOOTER);
         TextView undo=a.button("Undo edits",null),apply=a.primary("Apply to deck",null);
         EditorPages.split(actions,undo,0);EditorPages.split(actions,apply,8);
         EditorPages.add(body,actions,12);
@@ -97,7 +104,7 @@ final class ExchangeTools {
                         .setMessage(result.optString("preview"))
                         .setNegativeButton("Keep editing",null)
                         .setPositiveButton("Save changes",(d,i)->a.apply("replaceList",change,0,
-                            ()->a.notice("Deck updated from the list"))).show();
+                            ()->a.saved("Deck updated from the list"))).show();
                 });
             });
         });
@@ -116,6 +123,7 @@ final class ExchangeTools {
             this.a=a;this.body=body;
             order=prefs(a).getInt("order",0);
             tools=a.box(false);actions=a.box(false);pane=new FrameLayout(a);
+            actions.setTag(FOOTER);
             EditorPages.add(body,EditorPages.tabs(a,new String[]{"List","Image","QR code"},null,0,i->{
                 if(tab!=i){tab=i;show();}
             }),0);
@@ -340,7 +348,7 @@ final class ExchangeTools {
                         int n;
                         while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
                     }
-                    a.runOnUiThread(() -> Toast.makeText(a, "Deck saved", Toast.LENGTH_SHORT).show());
+                    a.runOnUiThread(() -> a.saved("Deck saved"));
                 }
             } catch (Exception e) { error(a, e); }
         });

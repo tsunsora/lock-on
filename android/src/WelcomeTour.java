@@ -153,7 +153,11 @@ final class WelcomeTour {
     }
 
     private void finish(){
-        if(!a.ready){a.notice("Please wait for the current change to finish.");return;}
+        if(!a.ready){
+            // The tour is a separate window above the activity's notice bar.
+            Toast.makeText(a,"Please wait for the current change to finish.",Toast.LENGTH_SHORT).show();
+            return;
+        }
         dialog.dismiss();
         if(!THEMES[theme].equals(a.pref("settings.theme","DARK")))a.tools.change("settings.theme",THEMES[theme],true);
     }

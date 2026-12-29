@@ -264,7 +264,6 @@ final class BrowserPage {
             if(r-l!=or-ol)fitTypeButton();
         });
         a.list=a.new CardGrid();
-        a.list.setPadding(dp(12),dp(6),dp(12),dp(12));a.list.setClipToPadding(true);
         a.list.setHorizontalSpacing(dp(8));a.list.setVerticalSpacing(dp(12));
         a.list.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
         a.list.setSelector(new ColorDrawable(Color.TRANSPARENT));
@@ -445,7 +444,9 @@ final class BrowserPage {
         int inset=dp(a.grid&&editor?8:12);
         int count=a.grid&&editor?editorColumns(a,pane,inset)
             :Math.max(1,(pane-dp(16))/dp(a.grid?99:340));
-        if(a.list.getPaddingLeft()!=inset)a.list.setPadding(inset,dp(6),inset,dp(12));
+        // The phone deck scrolls right up to the bottom dock.
+        int bottom=deckPage()&&toolPane==null?0:dp(12);
+        a.list.setPadding(inset,dp(6),inset,bottom);
         // GridView compares against the requested count. getNumColumns() still
         // reports the old layout if the user switches twice within a frame.
         a.list.setNumColumns(count);

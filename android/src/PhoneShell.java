@@ -33,6 +33,7 @@ final class PhoneShell {
     final LinearLayout root;
     final BrowserPage browser;
     final Dock dock;
+    final NoticeBar notices;
     private DeckLibrary library;
     private String page="", section="DECK", previous="DECKS";
     private String savedPage, savedSection;
@@ -83,6 +84,7 @@ final class PhoneShell {
             return w.consumeSystemWindowInsets();
         });
         host=new FrameLayout(a);
+        notices=new NoticeBar(a,host);
         root.addView(host,rail?new LinearLayout.LayoutParams(0,a.F,1):new LinearLayout.LayoutParams(a.F,0,1));
         browser=new BrowserPage(a,rail&&!split,split);
         editorLayout();
@@ -116,6 +118,7 @@ final class PhoneShell {
         host.addView(progress,new FrameLayout.LayoutParams(a.dp(32),a.dp(32),Gravity.CENTER));
     }
     void detach(){
+        notices.clear();
         if(decorBar.getCallback()!=null)a.getWindow().getDecorView().getOverlay().remove(decorBar);
     }
     void save(Bundle state){
@@ -162,6 +165,7 @@ final class PhoneShell {
         old.setAlpha(1);old.setScaleX(1);old.setScaleY(1);
     }
     private void mount(View content,boolean transition){
+        notices.clear();
         finishExit();
         if(content.getParent()!=host){
             View before=host.getChildAt(0);
@@ -246,6 +250,12 @@ final class PhoneShell {
         if(editor()&&!op.equals("switch"))browser.refreshSection();
         if(page.equals("SETTINGS"))a.tools.refreshPanel();
     }
+    boolean noticeAtTop(){
+        if(page.equals("DECKS"))return library.empty();
+        // Leave pinned search fields, forms and action rows usable.
+        return catalog()||editor()&&(section.equals("MATCHES")||section.equals("ADD")
+            ||section.equals("VERSIONS")||section.equals("TEST"));
+    }
     private void updateDock(){
         dock.setVisibility(keyboard||editor()&&wide()?View.GONE:View.VISIBLE);
     }
@@ -310,6 +320,7 @@ final class PhoneShell {
     }
     void more(){
         if(menu!=null){hideMenu();return;}
+        notices.clear();
         finishExit();
         closeInput();
         if(overflow.isEmpty()){DeckTools.menu(a);return;}
@@ -396,6 +407,7 @@ final class PhoneShell {
             case MotionEvent.ACTION_DOWN:
                 downX=event.getRawX();downY=event.getRawY();
                 eligible=editor()&&!wide()&&!keyboard&&menu==null&&browser.swipeArea(downY)
+                    &&!notices.containsTouch(event)
                     &&downX>a.dp(22)&&downX<root.getWidth()-a.dp(22);
                 break;
             case MotionEvent.ACTION_POINTER_DOWN: case MotionEvent.ACTION_CANCEL: eligible=false;break;

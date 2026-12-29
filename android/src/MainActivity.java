@@ -70,7 +70,14 @@ public final class MainActivity extends Activity {
     JSONObject syncCatalog(){return cardFile;}
     String pref(String key,String fallback){return preferences.optString(key,fallback);}
     boolean enabled(String key,boolean fallback){return Boolean.parseBoolean(pref(key,""+fallback));}
-    void notice(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
+    void notice(String text){phone.notices.show("info",text,null,null);}
+    void saved(String text){phone.notices.show("check",text,null,null);}
+    void problem(String text){phone.notices.show("alert",text,null,null);}
+    void deleteDeck(){
+        String name=snapshot.optString("name");
+        apply("deleteDeck","",0,()->phone.notices.show("trash","Deck deleted",name,
+            ()->send("undoDelete","",0)));
+    }
     private boolean light;
     void palette() {
         String theme=getPreferences(0).getString("theme","DARK");
@@ -648,7 +655,7 @@ public final class MainActivity extends Activity {
                     runOnUiThread(()->{if(!isDestroyed())show("Could not save archive",error.getMessage());});
                     return;
                 }
-                runOnUiThread(()->{if(!isDestroyed())Toast.makeText(this,"Original archive saved",Toast.LENGTH_LONG).show();});
+                runOnUiThread(()->saved("Original archive saved"));
             });
         }
     }
@@ -682,8 +689,8 @@ public final class MainActivity extends Activity {
                     if(out==null)throw new IOException("Cannot open destination");
                     out.write(data);
                 }
-                runOnUiThread(()->notice("File saved"));
-            }catch(Exception e){runOnUiThread(()->notice("Save failed: "+e.getMessage()));}
+                runOnUiThread(()->saved("File saved"));
+            }catch(Exception e){runOnUiThread(()->problem("Save failed: "+e.getMessage()));}
         });
     }
     // The old AtomicFiles stay intact after migration.
@@ -748,7 +755,7 @@ public final class MainActivity extends Activity {
         if(getPreferences(0).contains("resumeDeck"))getPreferences(0).edit().remove("resumeDeck").remove("resumeGeneration").apply();
     }
     void query(String op,String arg,int n,java.util.function.Consumer<JSONObject> callback){
-        query(op,arg,n,callback,this::notice);
+        query(op,arg,n,callback,this::problem);
     }
     void query(String op,String arg,int n,java.util.function.Consumer<JSONObject> callback,java.util.function.Consumer<String> failed){
         calls.execute(()->{
@@ -854,7 +861,7 @@ public final class MainActivity extends Activity {
                         if(out==null)throw new IOException("Could not open backup destination");
                         out.write(reply.getString("backup").getBytes(StandardCharsets.UTF_8));
                     }
-                    runOnUiThread(()->notice("Backup saved"));return;
+                    runOnUiThread(()->saved("Backup saved"));return;
                 }
                 if(switching){
                     getPreferences(0).edit().putString("resumeDeck",target.id).putLong("resumeGeneration",journal.generation()).apply();
@@ -899,7 +906,8 @@ public final class MainActivity extends Activity {
                         SyncTools.ready(this);
                     }
                     if(op.equals("mirror"))tools.cachePalette();
-                    if(op.equals("importFile")||op.equals("archive"))notice("Imported decks saved");
+                    if(op.equals("importFile")||op.equals("archive"))saved("Imported decks saved");
+                    if(op.equals("undoDelete"))saved("Deck restored");
                     if(success!=null)success.run();
                 });
             } catch(Exception ex){
@@ -919,7 +927,7 @@ public final class MainActivity extends Activity {
                     }else{
                         if(previous!=null){render(previous,true);editorState.restore(inDeck);}
                         else if(change)filter.run();
-                        notice(ex.getMessage());
+                        problem(ex.getMessage());
                     }
                     if(incomplete!=null)incomplete.run();
                 });
