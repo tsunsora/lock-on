@@ -218,7 +218,7 @@ final class PhoneShell {
             case "SETTINGS":
                 mount(a.tools.settingsView(),transition);a.tools.refreshPanel();break;
             default:
-                if(library==null)library=new DeckLibrary(a);
+                if(library==null)library=new DeckLibrary(a,rail);
                 mount(library.view(),transition);library.refresh();break;
         }
     }

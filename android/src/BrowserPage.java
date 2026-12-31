@@ -374,8 +374,7 @@ final class BrowserPage {
         catalogSort.getLayoutParams().width=dp(narrow?96:112);
         // At 680dp the full color strip and a phone-width search row fit together.
         tools.setOrientation(inlineTools?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
-        // The list clips its last row at the bottom inset. Keep a real
-        // gutter before the swatches and align the columns on wider screens.
+        // In stacked layouts the swatch row shares its lower gap with search.
         quick.setPadding(dp(12),dp(8),dp(inlineTools?4:12),dp(4));
         searchInsets();
         fitTypeButton();
@@ -479,8 +478,9 @@ final class BrowserPage {
         int inset=dp(a.grid&&editor?8:12);
         int count=a.grid&&editor?editorColumns(a,pane,inset)
             :Math.max(1,(pane-dp(16))/dp(a.grid?99:340));
-        // The phone deck scrolls right up to the bottom dock.
-        int bottom=deckPage()&&toolPane==null?0:dp(12);
+        // The controls below the list already supply the gap. Keep the inset
+        // at the exposed screen edge in short landscape layouts.
+        int bottom=toolPane==null?0:dp(12);
         a.list.setPadding(inset,dp(6),inset,bottom);
         // GridView compares against the requested count. getNumColumns() still
         // reports the old layout if the user switches twice within a frame.

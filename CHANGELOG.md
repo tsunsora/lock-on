@@ -1,5 +1,10 @@
 # Changelog
 
+## 26.12.81 (2026-12-31)
+
+- **Cards and Add cards.** The color filters sit closer to the cards. Card numbers no longer flash as you scroll through Add cards. If you stop with only the quantity controls visible, the numbers show which cards they belong to.
+- **Decks.** Both gallery and list views now scroll right up to the bottom navigation bar.
+
 ## 26.12.80 (2026-12-31)
 
 - **Card sorting.** Number is now called Oldest in Cards, the deck editor and Settings. Choose Oldest or Newest to sort by set release. Card numbers still count up within each set, and your saved preference stays the same.

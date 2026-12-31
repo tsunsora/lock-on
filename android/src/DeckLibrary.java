@@ -46,7 +46,7 @@ final class DeckLibrary {
     private String folder;
     private ListPopupWindow openPopup;
 
-    DeckLibrary(MainActivity owner){
+    DeckLibrary(MainActivity owner,boolean rail){
         a=owner;
         gallery=a.getPreferences(0).getBoolean("libraryGallery",!a.shortLandscape()&&a.enabled("showArtwork",true));
         order=a.getPreferences(0).getInt("librarySort",0);
@@ -124,7 +124,9 @@ final class DeckLibrary {
         root.addView(dropArea,F,dp(52));
 
         content=new FrameLayout(a);
-        list=new MobileScroll.Grid(a);list.setPadding(dp(16),dp(shortWindow?8:12),dp(16),dp(16));
+        list=new MobileScroll.Grid(a);
+        // Let rows scroll up to the bottom dock. A side rail leaves an exposed page edge.
+        list.setPadding(dp(16),dp(shortWindow?8:12),dp(16),rail?dp(16):0);
         list.setHorizontalSpacing(dp(12));
         list.setVerticalScrollbarPosition(View.SCROLLBAR_POSITION_RIGHT);
         list.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);

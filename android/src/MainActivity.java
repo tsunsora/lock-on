@@ -272,23 +272,34 @@ public final class MainActivity extends Activity {
     // their hit areas untouched, including when a deck tab switches layouts.
     final class CardGrid extends MobileScroll.Grid {
         private int reveal=-1;
+        private boolean scrolling;
         private final TextPaint identifier=new TextPaint(Paint.ANTI_ALIAS_FLAG);
         CardGrid(){
             super(MainActivity.this);
             identifier.setColor(SUB);identifier.setTextAlign(Paint.Align.CENTER);
             identifier.setTextSize(dp(11));
+            // A clipped row needs a label at rest. During a drag or fling each
+            // passing row would flash its number for only a few frames.
+            setOnScrollListener(new OnScrollListener(){
+                @Override public void onScrollStateChanged(AbsListView view,int state){
+                    scrolling=state!=SCROLL_STATE_IDLE;
+                    invalidate();
+                }
+                @Override public void onScroll(AbsListView view,int first,int visible,int total){}
+            });
         }
         @Override protected void dispatchDraw(Canvas canvas){
             super.dispatchDraw(canvas);
             // A row can stop with just its quantity strip above a different
             // card. Identify those controls without moving any tap targets.
-            if(!phone.editor()||getChildCount()==0)return;
+            if(scrolling||!phone.editor()||getChildCount()==0)return;
             for(int i=0;i<getChildCount();i++){
                 Row row=(Row)getChildAt(i);
                 if(!row.tile||row.getTop()>=getPaddingTop())break;
                 if(row.info==null||row.info.getVisibility()!=VISIBLE||row.card==null)continue;
                 int bottom=row.getBottom();
-                if(bottom-getPaddingTop()>dp(72)||bottom-getPaddingTop()<dp(14))continue;
+                int visible=bottom-getPaddingTop();
+                if(visible>row.info.getHeight()||visible<dp(14))continue;
                 CharSequence text=TextUtils.ellipsize(row.card.optString("id"),identifier,
                     row.getWidth()-dp(6),TextUtils.TruncateAt.MIDDLE);
                 canvas.drawText(text,0,text.length(),(row.getLeft()+row.getRight())*.5f,bottom-dp(2),identifier);
@@ -297,6 +308,7 @@ public final class MainActivity extends Activity {
         void revealCards(){reveal=motion()&&isShown()?generation:-1;}
         @Override protected void onDetachedFromWindow(){
             reveal=-1;
+            scrolling=false;
             super.onDetachedFromWindow();
         }
         @Override protected void onVisibilityChanged(View view,int visibility){
