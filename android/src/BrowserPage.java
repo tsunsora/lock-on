@@ -61,6 +61,7 @@ final class BrowserPage {
     // of calling it empty or showing the deck's cards under another heading.
     private boolean waiting,failed,loadedDeck;
     boolean waiting(){return waiting;}
+    boolean resultsUnavailable(){return waiting||failed;}
     void await(){
         if(!failed&&visible.length()>0&&loadedDeck==a.inDeck)return;
         failed=false;waiting=true;resultCount();
@@ -649,7 +650,9 @@ final class BrowserPage {
         }
         if(editor&&split!=null&&!top)
             split.refreshDeck();
-        if(full){
+        // An edit can return the previous view's rows if a page switch failed
+        // or was superseded. Only a new view or deck can resolve that state.
+        if(full&&(top||!resultsUnavailable())){
             waiting=false;failed=false;loadedDeck=a.inDeck;
             sideCards=sideCards(reply);
             boolean wasEmpty=visible.length()==0;
@@ -670,7 +673,7 @@ final class BrowserPage {
         if((before==0)!=(after==0)||(!typing&&after>0))showResults();
     }
     private void update(boolean top){
-        if(waiting||failed)return;
+        if(resultsUnavailable())return;
         boolean deck=deckPage();
         visible=a.cards;
         if(deck){
@@ -722,7 +725,7 @@ final class BrowserPage {
         if(show)a.load(cover,coverKey,false);
     }
     private void resultCount(){
-        if(waiting||failed){
+        if(resultsUnavailable()){
             a.label.setText("");typingCount.setText("");
             a.label.setContentDescription(null);typingCount.setContentDescription(null);
             return;

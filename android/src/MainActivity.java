@@ -895,6 +895,7 @@ public final class MainActivity extends Activity {
                             initialView=null;
                         }
                         render(page,searchOnly||focus);
+                        if(change&&!focus&&phone.browser.waiting())filter.run();
                         if(init){
                             phone.start();
                             boolean welcome=savedTour!=null||(freshProfile&&!getPreferences(0).getBoolean("tourSeen",false));
@@ -939,7 +940,10 @@ public final class MainActivity extends Activity {
                     }else{
                         if(previous!=null){render(previous,true);editorState.restore(inDeck);}
                         else if(change)filter.run();
-                        else if(searchOnly)phone.browser.loadFailed();
+                        else if(searchOnly){
+                            phone.browser.loadFailed();
+                            tools.resultsChanged();
+                        }
                         problem(ex.getMessage());
                     }
                     if(incomplete!=null)incomplete.run();

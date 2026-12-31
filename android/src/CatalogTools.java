@@ -591,6 +591,12 @@ final class CatalogTools {
         }
 
         void showCount(){
+            if(a.phone.browser.resultsUnavailable()){
+                String label=field<0?"Show results":"Done";
+                resultsButton.setContentDescription(label);
+                resultLabel.setText(label);
+                return;
+            }
             int count=a.cards.length();
             String matches=java.text.NumberFormat.getIntegerInstance().format(count)+(count==1?" card":" cards");
             String label=field<0?"Show "+matches:"Done ("+matches+")";
