@@ -2089,6 +2089,8 @@ export component App inherits Window {
     in-out property <int> choice;
     in-out property <string> first;
     in-out property <string> second;
+    in-out property <string> match-opponent;
+    in-out property <string> match-note;
     in-out property <string> third;
     in-out property <string> fourth;
     in-out property <string> body;
@@ -3822,13 +3824,13 @@ export component App inherits Window {
                 property <bool> notes;
                 x:0px;y:summary.height;width:summary.width;height:(self.notes ? 146px : 98px);
                 animate height {duration:Motion.medium; easing:ease-out;}
-                Field {x:0px;y:0px;width:parent.width - 158px;hint:"Opponent";value<=>root.first;}
+                Field {x:0px;y:0px;width:parent.width - 158px;hint:"Opponent";value<=>root.match-opponent;}
                 for name[i] in ["1st","2nd"]: Action {
                     x:parent.width - 150px + i*54px;y:0px;height:40px;width:46px;label:name;selected:root.choice==i+1;
                     accessible-label:i==0 ? "Went first" : "Went second";
                     fire=>{root.choice=root.choice==i+1 ? 0 : i+1;}}
-                Action {x:parent.width - 42px;y:0px;height:40px;width:42px;label:"Notes";icon-only:true;glyph:@image-url("../assets/note.svg");selected:entry.notes || root.second!="";fire=>{entry.notes=!entry.notes;}}
-                if self.notes: Field {x:0px;y:48px;width:parent.width;hint:"Notes";value<=>root.second;
+                Action {x:parent.width - 42px;y:0px;height:40px;width:42px;label:"Notes";icon-only:true;glyph:@image-url("../assets/note.svg");selected:entry.notes || root.match-note!="";fire=>{entry.notes=!entry.notes;}}
+                if self.notes: Field {x:0px;y:48px;width:parent.width;hint:"Notes";value<=>root.match-note;
                     opacity:clamp((parent.height - 103px)/43px,0,1);}
                 for name[i] in ["Win","Loss","Draw"]: Action {
                     width:(parent.width - 16px)/3;x:i*(self.width+8px);y:parent.height - 50px;height:40px;label:name;
@@ -3841,7 +3843,7 @@ export component App inherits Window {
                 Label {x:0px;y:0px;height:30px;font-weight:600;text:"By opponent   " + root.by-opponent.length;}
                 opponent-bars := RecordBars {
                     x:0px;y:32px;entries:root.by-opponent;selectable:true;
-                    select(name)=>{root.first=name;matches.reveal-row(entry.y,entry.height);}
+                    select(name)=>{root.match-opponent=name;matches.reveal-row(entry.y,entry.height);}
                     reveal(top,h)=>{matches.reveal-row(top - matches.absolute-position.y - matches.content-y,h);}
                 }
             }

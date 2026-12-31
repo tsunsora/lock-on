@@ -1511,8 +1511,8 @@ impl State {
             }
             "matches" => {
                 a.set_editor_section(3);
-                a.set_first("".into());
-                a.set_second("".into());
+                a.set_match_opponent("".into());
+                a.set_match_note("".into());
                 a.set_choice(0);
                 self.match_report(a);
                 a.set_dialog(0);
@@ -1522,8 +1522,8 @@ impl State {
                 d.matches.push(Game {
                     id: format!("{:032x}", rand::random::<u128>()),
                     played_at: now(),
-                    opponent: input(),
-                    notes: a.get_second().to_string(),
+                    opponent: a.get_match_opponent().trim().to_string(),
+                    notes: a.get_match_note().to_string(),
                     result: (*["WIN", "LOSS", "DRAW"]
                         .get(i)
                         .ok_or("Choose a game result.")?)
@@ -2190,6 +2190,10 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
     assert_eq!(s.deck().count("MAIN"), d.count("MAIN"));
     s.adjust(a, &card, -1)?;
     s.adjust_in(a, &card, 1, true)?;
+    s.act(a, "matches", 0)?;
+    a.set_match_opponent("Practice".into());
+    a.set_match_note("Kept opening hand".into());
+    a.set_choice(1);
     s.act(a, "tools", 0)?;
     let details = a
         .get_options()
@@ -2198,12 +2202,21 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
         .expect("Deck details missing from editor menu");
     s.act(a, "menu-pick", details as i32)?;
     assert_eq!(a.get_dialog(), 6);
+    a.set_first("Discard this title".into());
+    a.set_dialog(0);
+    assert_eq!(a.get_match_opponent(), "Practice");
+    assert_eq!(a.get_match_note(), "Kept opening hand");
+    s.act(a, "tools", 0)?;
+    s.act(a, "menu-pick", details as i32)?;
     a.set_second("Test folder".into());
     a.set_body("after".into());
     s.act(a, "apply", 0)?;
-    s.act(a, "matches", 0)?;
-    a.set_first("Practice".into());
     s.act(a, "log", 0)?;
+    let game = &s.deck().matches[0];
+    assert_eq!(game.opponent, "Practice");
+    assert_eq!(game.notes, "Kept opening hand");
+    assert_eq!(game.went_first, Some(true));
+    assert!(a.get_match_opponent().is_empty() && a.get_match_note().is_empty());
     assert_eq!(a.get_recent_results().row_data(9).unwrap(), "W");
     s.act(a, "section-action", 0)?;
     a.set_edit_order(2);
