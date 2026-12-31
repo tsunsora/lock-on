@@ -675,7 +675,9 @@ pub(super) fn motion_review(app: &App, timer: &Timer, dir: PathBuf) {
                 capture("reduced");
                 point(32.,y,true);
                 assert_eq!(a.get_card_menu(),0);
+                assert!(!a.get_card_closing(), "Reduced artwork dismissal");
                 a.invoke_dismiss();
+                assert!(!a.get_card_closing() && a.get_dialog() == 0, "Reduced inspector dismissal");
                 a.invoke_navigate(1);
             }
             23 => {
@@ -860,7 +862,43 @@ pub(super) fn motion_review(app: &App, timer: &Timer, dir: PathBuf) {
             }
             86 => {
                 assert!(same(&window(), &faces[0]), "Compact cover did not settle");
-                fs::write(dir.join("motion-checks.txt"),format!("Page drift sampled: {moving}. Editor and browser enlarged views, pointer tilt, return, reduced motion, hover replacement, dismissal, DPI change, bounded Back to top, wheel and thumb interruption, keyboard return, inspection, sorting, artwork and cover fades passed.")).unwrap();
+                a.invoke_open_deck("prototype-0".into());
+            }
+            90 => a.invoke_inspect(a.get_rows().row_data(0).unwrap().id),
+            94 => point(x-200.,y,true),
+            98 => {
+                assert_eq!(a.get_card_menu(),5);
+                faces = vec![window()];
+            }
+            100 => {
+                // Native Escape is intercepted by winit before Slint dispatches to focus.
+                a.invoke_dismiss();
+                assert_eq!(a.get_card_menu(),0);
+                assert!(a.get_card_closing(), "Artwork must remain visible during dismissal");
+                a.invoke_dismiss();
+                assert_eq!(a.get_dialog(),3,"Repeat dismissal must leave the inspector open");
+            }
+            101 | 105 => {
+                assert!(a.get_card_closing(), "Missing intermediate card frame");
+                faces.push(window());
+                capture(if step == 101 {"art-closing"} else {"inspector-closing"});
+            }
+            103 | 107 => {
+                assert!(!a.get_card_closing());
+                let settled = window();
+                assert!(!same(&faces[0], &faces[1]) && !same(&faces[1], &settled), "Missing fade");
+                if step == 103 {
+                    assert_eq!((a.get_card_menu(),a.get_dialog()),(0,3));
+                    faces = vec![settled];
+                }
+            }
+            104 => {
+                point(x + a.get_inspector_width()/2. - 59., y - a.get_inspector_height()/2. + 40.,true);
+                assert!(a.get_card_closing());
+            }
+            108 => {
+                assert_eq!((a.get_dialog(), a.get_screen()), (0,2));
+                fs::write(dir.join("motion-checks.txt"),format!("Page drift sampled: {moving}. Editor and browser enlarged views, pointer tilt, return, reduced motion, hover replacement, animated card dismissal, DPI change, bounded Back to top, wheel and thumb interruption, keyboard return, inspection, sorting, artwork and cover fades passed.")).unwrap();
                 slint::quit_event_loop().unwrap();
             }
             _ => {}

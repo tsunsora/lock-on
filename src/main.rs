@@ -1654,7 +1654,10 @@ impl State {
                     self.pending_prints
                         .remove(&(self.record().id.clone(), cid.to_owned(), !side));
                 }
-                a.set_dialog(0)
+                // The side-deck shortcut also uses "move" without opening an inspector.
+                if a.get_dialog() == 3 {
+                    a.invoke_dismiss();
+                }
             }
             _ => return self.native(a, cmd, i),
         }

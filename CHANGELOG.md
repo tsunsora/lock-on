@@ -1,5 +1,10 @@
 # Changelog
 
+## 26.12.80 (2026-12-31)
+
+- **Card sorting.** Number is now called Oldest in Cards, the deck editor and Settings. Choose Oldest or Newest to sort by set release. Card numbers still count up within each set, and your saved preference stays the same.
+- **Card details.** On Windows and Android, enlarged artwork and card details fade and shrink as you close them. Reduced motion closes them immediately.
+
 ## 26.12.79 (2026-12-31)
 
 - **Deck editing.** Windows keeps Add visible in compact windows and lets you change quantities from card details. Open Deck details from either More menu. On Android, Edit as text keeps unfinished changes when you switch decks or rotate the screen while the app is running. Apply changes to save them.

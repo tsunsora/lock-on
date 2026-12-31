@@ -197,7 +197,7 @@ public final class MainActivity extends Activity {
         close.setScaleType(ImageView.ScaleType.CENTER);
         close.setImageDrawable(icon("x",overArt?Color.WHITE:INK));
         close.setContentDescription("Close");
-        close.setOnClickListener(v->dialog.dismiss());
+        close.setOnClickListener(v->dialog.cancel());
         interactive(close,24);
         return close;
     }

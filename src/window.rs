@@ -176,6 +176,9 @@ pub(super) fn bind(
                 && !modifiers.super_key()
                 && let Some(app) = app_weak.upgrade() =>
             {
+                if app.get_card_closing() {
+                    return EventResult::PreventDefault;
+                }
                 let key = event.key_without_modifiers();
                 let ctrl =
                     modifiers.control_key() && app.get_dialog() == 0 && app.get_card_menu() != 5;

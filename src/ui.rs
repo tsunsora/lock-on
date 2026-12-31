@@ -71,6 +71,7 @@ global Motion {
     public pure function snap(v: length) -> length { return round(v / pixel) * pixel; }
     in-out property <bool> reduced;
     in-out property <bool> modal;
+    in-out property <bool> card-closing;
     out property <duration> short: reduced ? 0ms : 90ms;
     out property <duration> medium: reduced ? 0ms : 140ms;
     out property <duration> long: reduced ? 0ms : 190ms;
@@ -215,7 +216,7 @@ component ButtonKeys inherits FocusScope {
     in property <bool> in-modal;
     in property <bool> has-menu;
     callback open-menu();
-    enabled: root.available && (!Motion.modal || root.in-modal);
+    enabled: root.available && !Motion.card-closing && (!Motion.modal || root.in-modal);
     callback activate();
     key-pressed(e) => {
         if (self.enabled && self.has-menu && e.modifiers.shift && e.text == Key.F10) {
@@ -239,9 +240,10 @@ component FocusLine inherits Rectangle {
 // One-shot transitions keep scrolling and pointer geometry independent of animation.
 component Arrival inherits Rectangle {
     property <bool> ready;
-    transform-scale-x: ready || Motion.reduced ? 100% : 97%;
-    transform-scale-y: self.transform-scale-x;
-    animate transform-scale-x { duration: Motion.long; easing: cubic-bezier(0.2, 0, 0, 1); }
+    in property <float> exit-progress;
+    property <float> entry-scale: ready || Motion.reduced ? 1 : 0.97;
+    transform-scale: entry-scale * (1 - 0.03 * exit-progress);
+    animate entry-scale { duration: Motion.long; easing: cubic-bezier(0.2, 0, 0, 1); }
     Timer { interval: 1ms; running: !root.ready; triggered => { root.ready = true; } }
     opacity: ready || Motion.reduced ? 1 : 0;
     animate opacity { duration: Motion.medium; easing: cubic-bezier(0.2, 0, 0, 1); }
@@ -1359,6 +1361,7 @@ component Stepper inherits Rectangle {
 
 // Keep the hit box flat while the image turns so the pointer never chases an edge.
 component CardViewer inherits Rectangle {
+    in property <float> exit-progress;
     in property <Tile> card;
     in property <image> projection;
     in property <length> size;
@@ -1368,8 +1371,9 @@ component CardViewer inherits Rectangle {
     callback aim(float, float);
     callback close();
     property <bool> ready;
-    property <float> appear: root.ready || Motion.reduced ? 1 : 0;
-    animate appear { duration: Motion.long; easing: cubic-bezier(0.2, 0, 0, 1); }
+    property <float> entry: root.ready || Motion.reduced ? 1 : 0;
+    animate entry { duration: Motion.long; easing: cubic-bezier(0.2, 0, 0, 1); }
+    property <float> appear: root.entry * (1 - root.exit-progress);
     Timer { running: !root.ready; interval: 1ms; triggered => { root.ready = true; } }
     background: #000.with-alpha(62% * root.appear);
     TouchArea {
@@ -1885,6 +1889,7 @@ export component App inherits Window {
     detail-cue := DeckCue { length: 140ms; }
     changed screen => {
         root.settings-menu = 0;
+        card-exit.finish();
         root.direction = root.route-index < root.previous-index ? -1 : 1;
         root.previous-index = root.route-index;
         detail-cue.finish();
@@ -1922,7 +1927,7 @@ export component App inherits Window {
     in-out property <string> reset-code;
     changed dialog => {
         if root.dialog != 0 { root.settings-menu = 0; }
-        Motion.modal = root.dialog != 0 || root.card-menu == 5 || root.settings-menu != 0;
+        if root.dialog != 0 { card-exit.finish(); }
         if (root.dialog != 52) { root.reset-code = ""; }
         if (root.dialog != 21 && root.dialog != 25) { root.tour-catalog = false; }
     }
@@ -1942,7 +1947,7 @@ export component App inherits Window {
     in-out property <bool> show-detail;
     in-out property <int> card-menu;
     in property <image> projected-card;
-    in property <bool> moving-card;
+    in-out property <bool> moving-card;
     in property <bool> sync-card-redraw;
     property <length> viewer-size: min(root.height - 112px, root.width * 0.9 * 88 / 63);
     property <color> viewer-rim: root.detail.tint.mix(#fff, 55%);
@@ -1956,9 +1961,20 @@ export component App inherits Window {
     callback frame-card(float, color);
     callback reset-card();
     changed card-menu => {
-        Motion.modal = root.dialog != 0 || root.card-menu == 5 || root.settings-menu != 0;
-        if (root.card-menu != 5) { root.reset-card(); }
+        if root.card-menu != 0 { card-exit.finish(); }
+        if root.card-menu != 5 { root.moving-card = false; }
     }
+    // Keep the outgoing layer and its last rendered tilt until the fade ends.
+    card-exit := DeckCue { length: 150ms; }
+    property <bool> exiting-art;
+    out property <bool> card-closing: card-exit.elapsed < card-exit.length;
+    property <float> card-exit-progress: root.card-closing ? pow(card-exit.elapsed / card-exit.length, 2) : 0;
+    property <bool> viewer-shown: root.card-menu == 5 || (root.card-closing && root.exiting-art);
+    property <bool> inspector-shown: root.dialog == 3 || (root.card-closing && !root.exiting-art);
+    changed viewer-shown => { if !root.viewer-shown { root.reset-card(); } }
+    changed card-closing => { Motion.card-closing = root.card-closing; }
+    property <bool> modal-active: root.dialog != 0 || root.card-menu == 5 || root.settings-menu != 0 || root.card-closing;
+    changed modal-active => { Motion.modal = root.modal-active; }
     in property <int> card-sort;
     in property <int> deck-colors;
     in property <int> card-types;
@@ -2119,9 +2135,6 @@ export component App inherits Window {
         else if which == 3 { root.act("pref-rules",i); }
     }
     changed settings-section => { root.settings-menu = 0; }
-    changed settings-menu => {
-        Motion.modal = root.dialog != 0 || root.card-menu == 5 || root.settings-menu != 0;
-    }
 
     in property <int> start-choice;
     in property <int> default-sort;
@@ -2151,6 +2164,7 @@ export component App inherits Window {
             }
             root.reset-card();
             drawer-cue.finish();
+            card-exit.finish();
             exit-cue.finish();
             swap-cue.finish();
         }
@@ -2175,8 +2189,13 @@ export component App inherits Window {
     property <bool> tour-catalog;
     in property <[Tile]> tour-cards;
     public function dismiss() {
+        if root.card-closing { return; }
         if (root.settings-menu != 0) {root.settings-menu = 0;}
-        else if (root.card-menu == 5) {root.card-menu=0;}
+        else if (root.card-menu == 5 || root.dialog == 3) {
+            root.exiting-art = root.card-menu == 5;
+            if root.exiting-art { root.card-menu = 0; } else { root.dialog = 0; }
+            card-exit.play();
+        }
         else if (root.dialog == 24 || root.dialog == 25) {root.act("choose",0);}
         else if (root.dialog == 29) {root.dialog=18;}
         else if (root.dialog == 50) {root.dialog=51;}
@@ -2203,7 +2222,7 @@ export component App inherits Window {
     keys := FocusScope {
         key-pressed(e) => {
             if (e.text == Key.Escape) { root.dismiss(); return accept; }
-            if (e.modifiers.control && root.dialog == 0 && root.card-menu != 5) {
+            if (e.modifiers.control && root.dialog == 0 && root.card-menu != 5 && !root.card-closing) {
                 if (e.text == "f") {root.focus-search(); return accept;}
                 if (e.text == "w" && root.screen == 2) {root.act("closeTab",0);return accept;}
                 if (e.text == Key.Tab) {root.act("cycle",e.modifiers.shift ? -1 : 1);return accept;}
@@ -2277,7 +2296,7 @@ export component App inherits Window {
                     SettingsMenu {
                         title: "Sort cards by"; detail: "Applies to Cards and open deck tabs.";
                         selected: root.settings-menu == 1;
-                        labels: ["Number", "Newest", "Level", "Cost", "AP", "HP", "Name"];
+                        labels: ["Oldest", "Newest", "Level", "Cost", "AP", "HP", "Name"];
                         index: [0,2,3,6,4,5,1][root.default-sort];
                         open(options, current, x, y) => {root.open-setting(1,options,current,x,y);}
                     }
@@ -2994,7 +3013,7 @@ export component App inherits Window {
     property <length> sort-pos: root.search-end - root.sort-width;
     out property <length> filter-pos: root.sort-pos - 56px;
     property <length> result-count-width: 44px;
-    property <[string]> sort-labels: ["Number", "Level", "Cost", "Name", "AP", "HP", "Newest"];
+    property <[string]> sort-labels: ["Oldest", "Level", "Cost", "Name", "AP", "HP", "Newest"];
     card-search := Field {
         visible: root.catalog-shown;
         x: root.search-pos; y: root.search-top;
@@ -4841,21 +4860,24 @@ export component App inherits Window {
     }
     out property <length> inspector-width: min(root.width - 24px, root.card-prints.length > 1 ? 944px : 840px);
     out property <length> inspector-height: min(root.height - 24px, 575px);
-    if root.dialog==1 || root.dialog==2 || root.dialog==3 || root.dialog==6 || root.dialog==7 || root.dialog==11 || root.dialog==32: Rectangle {
+    if root.dialog==1 || root.dialog==2 || root.inspector-shown || root.dialog==6 || root.dialog==7 || root.dialog==11 || root.dialog==32: Rectangle {
+        property <float> exit-progress: root.exiting-art ? 0 : root.card-exit-progress;
+        opacity: 1 - self.exit-progress;
         background: #00000088;
-        TouchArea {clicked => {root.dialog = 0;}}
+        TouchArea {clicked => {root.dismiss();}}
         Arrival {
-            y:(parent.height - self.height)/2 + self.rise;
-            cache-rendering-hint: root.card-menu == 5;
+            exit-progress: parent.exit-progress;
+            y:(parent.height - self.height)/2 + self.rise + self.exit-progress * 12px;
+            cache-rendering-hint: root.viewer-shown;
             property <bool> adding-folder;
-            width: root.dialog == 1 ? 520px : root.dialog == 32 ? 440px : root.dialog == 3 ? root.inspector-width : root.dialog >= 5 ? 660px : 420px;
-            height: root.dialog == 1 ? (self.adding-folder ? 334px : 282px) : root.dialog == 32 ? 210px : root.dialog == 11 ? 310px : root.dialog == 3 ? root.inspector-height : root.dialog >= 5 ? min(560px, root.height - 24px) : 205px;
+            width: root.dialog == 1 ? 520px : root.dialog == 32 ? 440px : root.inspector-shown ? root.inspector-width : root.dialog >= 5 ? 660px : 420px;
+            height: root.dialog == 1 ? (self.adding-folder ? 334px : 282px) : root.dialog == 32 ? 210px : root.dialog == 11 ? 310px : root.inspector-shown ? root.inspector-height : root.dialog >= 5 ? min(560px, root.height - 24px) : 205px;
             border-radius: 16px; background:Palette.panel; border-width:1px; border-color:Palette.line;
             TouchArea {}
             Heading {x:24px; y:18px; height:40px; width:parent.width - 145px; font-size:19px;
-                text: root.dialog == 1 ? "New deck" : root.dialog == 2 ? "Rename deck" : root.dialog == 3 ? root.detail.title : root.heading; }
-            if root.dialog!=1: Action {in-modal:true; x: parent.width - 95px; y: 20px; width: 73px; label: "Close"; fire => {root.dialog = 0;}}
-            if root.dialog <= 2: Field { in-modal:true; x: 24px; y: 77px; width: parent.width - 48px; hint: "Deck name"; value <=> root.draft-name;
+                text: root.dialog == 1 ? "New deck" : root.dialog == 2 ? "Rename deck" : root.inspector-shown ? root.detail.title : root.heading; }
+            if root.dialog!=1: Action {in-modal:true; x: parent.width - 95px; y: 20px; width: 73px; label: "Close"; fire => {root.dismiss();}}
+            if root.dialog == 1 || root.dialog == 2: Field { in-modal:true; x: 24px; y: 77px; width: parent.width - 48px; hint: "Deck name"; value <=> root.draft-name;
                 init => {self.focus();}
                 submit => {root.edit-name(root.draft-name,root.dialog == 1);} }
             if root.dialog == 2: Action {in-modal:true; x:24px;y:143px;width:parent.width - 48px;prominent:true; label:"Save name";fire=>{root.edit-name(root.draft-name,false);}}
@@ -4882,7 +4904,7 @@ export component App inherits Window {
                 Action {in-modal:true; x:282px;y:parent.height - 62px;width:94px;label:"Cancel";fire=>{root.dialog=0;}}
                 Action {in-modal:true; x:386px;y:parent.height - 62px;width:110px;label:"Create";prominent:true;fire=>{root.edit-name(root.draft-name,true);}}
             }
-            if root.dialog == 3: Rectangle {
+            if root.inspector-shown: Rectangle {
                 x: 24px; y: 76px; width: parent.width - 48px; height: parent.height - 100px;
                 // The print selector shares the artwork column, never the rules viewport.
                 if root.card-prints.length > 1: printing-strip := ScrollView {
@@ -4994,12 +5016,14 @@ export component App inherits Window {
             }
         }
     }
-    if root.card-menu == 5: CardViewer {
+    if root.viewer-shown: CardViewer {
+        exit-progress: root.card-exit-progress;
         card: root.detail; projection: root.projected-card; size: root.viewer-size; rim: root.viewer-rim;
         tilt-x: root.tilt-x; tilt-y: root.tilt-y;
         aim(x, y) => { root.aim-card(x, y); }
-        close => { root.card-menu = 0; }
+        close => { root.dismiss(); }
     }
+    if root.card-closing: TouchArea { scroll-event(e) => { return accept; } }
     // Each notification is an event, even when the text is identical.
     out property <string> toast-text;
     out property <ToastKind> toast-kind;
@@ -5021,7 +5045,7 @@ export component App inherits Window {
     }
     out property <float> toast-opacity: toast-active ? 1 : 0;
     animate toast-opacity { duration: root.toast-active ? Motion.medium : Motion.short; easing: ease-out; }
-    if root.toast-opacity > 0 && (root.toast-kind == ToastKind.error || (root.dialog == 0 && root.card-menu != 5)): Toast {
+    if root.toast-opacity > 0 && (root.toast-kind == ToastKind.error || (root.dialog == 0 && root.card-menu != 5 && !root.card-closing)): Toast {
         message: root.toast-text; kind: root.toast-kind; max-width-hint: root.width - 48px;
         x: Motion.snap((root.width - self.width) / 2);
         y: Motion.snap(root.height - self.height - 24px + (1 - root.toast-opacity) * 6px);

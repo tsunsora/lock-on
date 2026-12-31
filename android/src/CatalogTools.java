@@ -32,7 +32,7 @@ import org.json.*;
 final class CatalogTools {
     private final MainActivity a;
     private static final String FEED="https://raw.githubusercontent.com/yzRobo/gcg-api/main/data/";
-    private static final String[] SORT={"Number","Level","Cost","Name","AP","HP","Newest"};
+    private static final String[] SORT={"Oldest","Level","Cost","Name","AP","HP","Newest"};
     private static final String[] SORT_ID={"NUMBER","LEVEL","COST","NAME","AP","HP","NEWEST"};
     private static final String[] ACCENT={"","00897B","357FE3","8052C7","D4522A"};
     private static final String[] ACCENT_NAMES={"Default","Teal","Blue","Violet","Coral","System","Custom color"};

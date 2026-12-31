@@ -6,6 +6,8 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.view.*;
+import android.view.animation.AnimationUtils;
+import android.view.animation.Interpolator;
 import android.widget.*;
 import java.util.Locale;
 import org.json.JSONObject;
@@ -14,6 +16,7 @@ import org.json.JSONObject;
 final class CardInspect extends FrameLayout {
     private static final float MAX_TILT=14f, CAMERA_DISTANCE=14f;
     private static final float OMEGA=26f;
+    private static final float REST_SCALE=.965f;
     private final MainActivity owner;
     private final ImageView face;
     private final Axis xAxis=new Axis(), yAxis=new Axis();
@@ -27,18 +30,32 @@ final class CardInspect extends FrameLayout {
             a.show(name,card.optString("id"));
             return;
         }
-        Dialog dialog=new Dialog(a,android.R.style.Theme_Material_NoActionBar);
+        FrameLayout stage=new FrameLayout(a);
+        CardInspect cardView=new CardInspect(a,card,color);
+        Dialog dialog=new Dialog(a,android.R.style.Theme_Material_NoActionBar){
+            private boolean closing;
+            // Back, Close and the backdrop cancel. Activity teardown dismisses immediately.
+            @Override public void cancel(){
+                if(!isShowing()||closing)return;
+                if(!a.motion()){super.cancel();return;}
+                closing=true;
+                Interpolator exit=AnimationUtils.loadInterpolator(a,android.R.interpolator.fast_out_linear_in);
+                cardView.face.animate().scaleX(REST_SCALE).scaleY(REST_SCALE)
+                    .setDuration(135).setInterpolator(exit);
+                stage.animate().alpha(0).setDuration(135).setInterpolator(exit)
+                    .withEndAction(super::cancel);
+            }
+        };
         Window window=dialog.getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         window.setDimAmount(0);
         window.setStatusBarColor(Color.BLACK);
         window.setNavigationBarColor(Color.BLACK);
-        FrameLayout stage=new FrameLayout(a);
         int tint=edge(color);
         int glow=Color.rgb(Color.red(tint)/5,Color.green(tint)/5,Color.blue(tint)/5);
         stage.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
             new int[]{0xff0b0d10,glow,0xff070809}));
-        stage.setOnClickListener(v->dialog.dismiss());
+        stage.setOnClickListener(v->dialog.cancel());
         LinearLayout column=a.box(true);
         column.setGravity(Gravity.CENTER);
         column.setClipChildren(false);column.setClipToPadding(false);
@@ -55,7 +72,6 @@ final class CardInspect extends FrameLayout {
             EditorPages.add(header,title,4);
             column.addView(header,a.F,a.W);
         }
-        CardInspect cardView=new CardInspect(a,card,color);
         column.addView(cardView,new LinearLayout.LayoutParams(a.F,0,1));
         stage.addView(column,a.F,a.F);
         ImageButton close=a.closeButton(dialog,true);
@@ -75,7 +91,7 @@ final class CardInspect extends FrameLayout {
         dialog.show();
         if(a.motion()){
             stage.setAlpha(0);stage.animate().alpha(1).setDuration(140).setInterpolator(a.ease);
-            cardView.face.setScaleX(.965f);cardView.face.setScaleY(.965f);
+            cardView.face.setScaleX(REST_SCALE);cardView.face.setScaleY(REST_SCALE);
             cardView.face.animate().scaleX(1).scaleY(1).setDuration(190).setInterpolator(a.ease);
         }
     }

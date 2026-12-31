@@ -1,6 +1,6 @@
 [package]
 name = "lock-on"
-version = "26.12.79"
+version = "26.12.80"
 edition = "2024"
 publish = false
 

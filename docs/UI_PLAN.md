@@ -24,6 +24,10 @@ In the Welcome Tour, reach 50 practice cards, rotate the phone and confirm the c
 
 Use Ctrl+F in Cards and the deck editor. Press Enter to move to the results, then use the arrow keys, Home and End. Check the first and last matches in Grid and List. Press Enter to inspect the focused card. Confirm that a zero-result search offers **Clear search** and that clearing it leaves filters intact. **Clear filters** should preserve the query. Open Sort, move with the keyboard and confirm with Enter. Repeat for the set and rarity menus, then press Escape to leave the selection unchanged.
 
+On both platforms check **Oldest** and **Newest** in the catalog, editor browser and Settings. Switching between them reverses set release order and keeps card numbers ascending within each set. An existing Number preference should display as Oldest. The deck itself keeps its order.
+
+Open a deck card and enlarge the artwork. Close each layer with its button, the backdrop and Escape or Android Back. The artwork should shrink and fade back to the same printing. The next close should shrink and fade the details panel back to the same deck position. Repeat a tap during dismissal and check that no underlying control fires. Compare the Windows motion review captures `motion-art-closing.png` and `motion-inspector-closing.png`. Repeat with Reduced Motion and Android animations disabled for immediate dismissal.
+
 In Versions, use a deck with more than 40 saved versions and at least four card changes. Expand **Show all**, then tab to **Show more versions**. Press Enter to focus the next entry. Open it, return with **All versions**, and check that focus, scroll position and the expanded summary are preserved. Repeat at the last page and with the mouse.
 
 In Theme, try an invalid hex color, then select the current swatch. The warning should disappear. Try again and correct the color by typing. The button should read **Applied** and the size controls should stay clear.
