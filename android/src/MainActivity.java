@@ -930,6 +930,7 @@ public final class MainActivity extends Activity {
                 boolean available=storageReady;
                 runOnUiThread(()->{
                     if(isDestroyed()||isFinishing())return;
+                    if(searchOnly&&id!=generation)return;
                     ready=available; search.setEnabled(available);
                     if(init&&launch!=null)launch.finish();
                     if(!available){
@@ -938,7 +939,7 @@ public final class MainActivity extends Activity {
                     }else{
                         if(previous!=null){render(previous,true);editorState.restore(inDeck);}
                         else if(change)filter.run();
-                        else phone.browser.settle();
+                        else if(searchOnly)phone.browser.loadFailed();
                         problem(ex.getMessage());
                     }
                     if(incomplete!=null)incomplete.run();

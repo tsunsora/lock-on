@@ -38,7 +38,7 @@ final class BrowserPage {
         return result;
     }
     private Boolean gridIcon;
-    private int fillTint;
+    private int countTint,fillTint;
     private ValueAnimator tintChange;
     private String status="",coverKey="";
     private boolean editor,typing;
@@ -59,15 +59,25 @@ final class BrowserPage {
     int size(){return visible.length();}
     // A page can open before its results arrive. Leave the space quiet instead
     // of calling it empty or showing the deck's cards under another heading.
-    private boolean waiting,loadedDeck;
+    private boolean waiting,failed,loadedDeck;
     boolean waiting(){return waiting;}
     void await(){
-        if(visible.length()>0&&loadedDeck==a.inDeck)return;
-        waiting=true;resultCount();
+        if(!failed&&visible.length()>0&&loadedDeck==a.inDeck)return;
+        failed=false;waiting=true;resultCount();
         for(View v:new View[]{a.list,emptyBox})
             if(v.getVisibility()==View.VISIBLE)v.setVisibility(View.INVISIBLE);
     }
-    void settle(){if(waiting){waiting=false;update(false);}}
+    void loadFailed(){
+        // The last successful rows may belong to a different page or search.
+        waiting=false;failed=true;resultCount();
+        a.list.setVisibility(View.GONE);
+        categoryMenu.setVisibility(View.GONE);
+        emptyHint.setVisibility(View.GONE);
+        a.empty.setText("Could not load cards");
+        emptyAction.setText("Try again");
+        emptyAction.setVisibility(View.VISIBLE);
+        emptyBox.setVisibility(View.VISIBLE);
+    }
     JSONObject item(int i){return visible.optJSONObject(i);}
     boolean browsing(){return !editor||section.equals("DECK")||section.equals("ADD");}
     private int dp(int n){return a.dp(n);}
@@ -288,7 +298,8 @@ final class BrowserPage {
         emptyHint.setLineSpacing(dp(3),1);emptyHint.setMaxWidth(dp(282));
         emptyHint.setPadding(0,dp(8),0,0);emptyBox.addView(emptyHint,a.W,a.W);
         emptyAction=a.primary("",v->{
-            if(a.inDeck)a.deckDetails();
+            if(failed){await();a.refreshResults();}
+            else if(a.inDeck)a.deckDetails();
             else {
                 a.search.setText("");
                 // Reset only the criteria that can hide cards. Keep the chosen sort.
@@ -582,8 +593,8 @@ final class BrowserPage {
         colorLimit=reply.optInt("colorLimit",2);
         int limit=Math.max(1,reply.optInt("size",50));
         int tint=a.total>limit?a.DANGER:a.total==limit?a.GOLD:a.MINT;
-        int bar=tint==a.GOLD?a.GOLD_FILL:tint;
-        if(fillTint!=tint||top){
+        int bar=a.total==limit?a.GOLD_FILL:tint;
+        if(countTint!=tint||fillTint!=bar||top){
             if(tintChange!=null)tintChange.cancel();
             if(!top&&fillTint!=0&&rules.isShown()&&a.motion()){
                 int text=a.count.getCurrentTextColor();
@@ -595,7 +606,7 @@ final class BrowserPage {
                     (int)mix.evaluate(v.getAnimatedFraction(),from,bar)));
                 tintChange.start();
             }else meterTint(tint,bar);
-            fillTint=tint;
+            countTint=tint;fillTint=bar;
         }
         int capacity=Math.min(1000,a.total*1000/limit);
         if(top||lastCapacity!=capacity){
@@ -639,7 +650,7 @@ final class BrowserPage {
         if(editor&&split!=null&&!top)
             split.refreshDeck();
         if(full){
-            waiting=false;loadedDeck=a.inDeck;
+            waiting=false;failed=false;loadedDeck=a.inDeck;
             sideCards=sideCards(reply);
             boolean wasEmpty=visible.length()==0;
             update(top);
@@ -659,6 +670,7 @@ final class BrowserPage {
         if((before==0)!=(after==0)||(!typing&&after>0))showResults();
     }
     private void update(boolean top){
+        if(waiting||failed)return;
         boolean deck=deckPage();
         visible=a.cards;
         if(deck){
@@ -710,7 +722,7 @@ final class BrowserPage {
         if(show)a.load(cover,coverKey,false);
     }
     private void resultCount(){
-        if(waiting){
+        if(waiting||failed){
             a.label.setText("");typingCount.setText("");
             a.label.setContentDescription(null);typingCount.setContentDescription(null);
             return;

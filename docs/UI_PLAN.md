@@ -6,6 +6,10 @@ Use the [screen map](UX_MAP.md) and [UX rules](UX_RULES.md) when changing a work
 
 The [Slint components](../src/ui.rs) define the desktop layout. [Window integration](../src/window.rs) handles the Windows title bar, icon and native events. [Grid](../src/grid.rs) reuses card rows while [artwork](../src/art.rs) caches previews. [Background artwork loading](../src/view_art.rs) tracks the current page and card selection separately. The [assets](../assets) directory holds the app icons, outline icons, Quicksand font, sample cards and rulesets. Android uses [platform views](../android/src) backed by the [Rust core](../android/core/src).
 
+## Android card loading and deck count
+
+Open Cards from a populated deck. In an isolated test build, fail the next catalog request. Check that the prior deck, result count and empty message stay hidden. Tap **Try again** and verify the selected filters and matching cards. A late failure from an older search must leave the current results alone. In Sky with a custom accent of `#895403`, add the 50th card and remove it again. Only a full deck should show a bright gold bar.
+
 ## Shared icons
 
 Compare the [SVGs](../assets) at toolbar size on light and dark surfaces. Keep a visible gap between the four squares in Grid and inside both circles in Filters. Check that the arrow and label in each sort menu change tint together. In Sync, select and clear a folder. Its name and count must stay put with only one checkmark when selected.
