@@ -255,12 +255,10 @@ final class WelcomeTour {
         plate.setBackground(a.pill(a.PANEL,6));plate.setClipToOutline(true);
         plate.setRotation(angle);plate.setElevation(dp(4));
         center(parent,plate,w,w*88/63,dx,dy);
-        int id=a.getResources().getIdentifier("gundam_card_back","drawable",a.getPackageName());
         ImageView image=new ImageView(a);
         image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        if(id!=0)image.setBackgroundResource(id);
         plate.addView(image,F,F);
-        a.load(image,art[index],false);
+        a.load(image,art[index],dp(w),a.cardBack,null);
     }
     private void database(){
         int w=Math.min((artWidth-54)/3,(picture-42)*63/88);
@@ -317,7 +315,7 @@ final class WelcomeTour {
         remove.setEnabled(copies>0);remove.setAlpha(copies>0?1:.4f);
         add.setEnabled(copies<4);add.setAlpha(copies<4?1:.4f);
         int color=count==50?a.GOLD:a.MINT;
-        demoCount.setTextColor(color);gauge.setBackground(a.pill(color,3));gauge.setPivotX(0);
+        demoCount.setTextColor(color);gauge.setBackground(a.pill(count==50?a.GOLD_FILL:color,3));gauge.setPivotX(0);
         gauge.animate().cancel();
         if(a.motion()&&change!=0)gauge.animate().scaleX(count/50f).setDuration(140).setInterpolator(a.ease);
         else gauge.setScaleX(count/50f);

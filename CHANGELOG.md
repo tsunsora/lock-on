@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.12.78 (2026-12-31)
+
+- **Default colors.** Sky and Twilight now pair cooler grays with blue highlights. In Sky, the bar turns bright gold when your deck is full. Your custom or system accent stays the same.
+- **Card art and deck covers.** Images fade in over their placeholders in 190 milliseconds. With Reduced motion on, they appear immediately.
+- **Cards on Android.** Opening Cards no longer flashes "No matching cards" while the catalog loads.
+
 ## 26.12.77 (2026-12-28)
 
 - **Android notifications.** Deleting a deck or moving it from the library shows the deck name with **Undo** and a close button. The message disappears without shifting the list. You can still recover the last deletion from the library heading menu, even if you deleted your only deck.

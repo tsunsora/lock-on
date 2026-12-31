@@ -596,7 +596,7 @@ final class DeckLibrary {
             Cover cover=new Cover(true);
             cover.setBackground(a.pill(a.RAISED,20));cover.setClipToOutline(true);
             intro.addView(cover,F,dp(height<640?108:154));
-            a.load(cover,picks.optString(0),true);
+            a.load(cover,picks.optString(0),true,true);
         }
         TextView heading=a.heading("Build your first deck",22);heading.setGravity(Gravity.CENTER);
         intro.addView(heading,margin(F,W,0,intro.getChildCount()>0?20:0));
@@ -674,6 +674,11 @@ final class DeckLibrary {
         @Override protected void onDraw(Canvas canvas){
             Drawable drawable=getDrawable();
             Bitmap b=drawable instanceof BitmapDrawable?((BitmapDrawable)drawable).getBitmap():null;
+            paint.setAlpha(255);
+            if(drawable instanceof ArtFade){
+                b=((ArtFade)drawable).art;
+                paint.setAlpha(((ArtFade)drawable).advance());
+            }
             if(b!=null){
                 float scale=Math.max(getWidth()/(float)b.getWidth(),getHeight()/(float)b.getHeight())*1.22f;
                 float w=scale*b.getWidth(),h=scale*b.getHeight();
@@ -762,7 +767,7 @@ final class DeckLibrary {
             title.setMaxLines(list.getNumColumns()==1&&compact()?2:1);
             title.setText(name);more.setContentDescription("Actions for "+name);
             initial.setText(name.isEmpty()?"":name.substring(0,name.offsetByCodePoints(0,1)).toUpperCase(Locale.ROOT));
-            if(art!=null)a.load(art,value(item,"art"),type==COVER);
+            if(art!=null)a.load(art,value(item,"art"),type==COVER,true);
             boolean conflict=item.optBoolean("conflict"),legal=item.optBoolean("legal");
             int issues=item.optInt("issueCount");
             String state=conflict?"Review":issues>0?BrowserPage.issueLabel(issues):legal?"Legal":"Draft";

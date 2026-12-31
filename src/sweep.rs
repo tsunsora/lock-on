@@ -585,6 +585,8 @@ pub(super) fn motion_review(app: &App, timer: &Timer, dir: PathBuf) {
     let mut moving = false;
     let mut interrupted = 0.;
     let mut jump_started = Instant::now();
+    let mut faces: Vec<Vec<[u8; 3]>> = Vec::new();
+    let mut card = Tile::default();
     use slint::platform::{Key, PointerEventButton, WindowEvent};
     let mut waits = 0;
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(105), move || {
@@ -600,6 +602,28 @@ pub(super) fn motion_review(app: &App, timer: &Timer, dir: PathBuf) {
         let viewport = a.get_card_viewport();
         let thumb = slint::LogicalPosition::new(24. + a.get_card_width() - 7., size.height - viewport + 29.);
         let button = PointerEventButton::Left;
+        // Sample inside the first catalog tile, clear of its rounded edge.
+        let face = || {
+            let scale = a.window().scale_factor();
+            let pixels = a.window().take_snapshot().unwrap();
+            let (x, y) = (44. * scale, (size.height - viewport + 40.) * scale);
+            let mut sample = Vec::new();
+            for row in y as usize..(y + 80. * scale) as usize {
+                for col in x as usize..(x + 60. * scale) as usize {
+                    let p = pixels.as_slice()[row * pixels.width() as usize + col];
+                    sample.push([p.r, p.g, p.b]);
+                }
+            }
+            sample
+        };
+        let window = || -> Vec<[u8; 3]> {
+            let pixels = a.window().take_snapshot().unwrap();
+            pixels.as_slice().iter().map(|p| [p.r, p.g, p.b]).collect()
+        };
+        // A cached layer can round a channel differently from a direct draw.
+        let same = |a: &[[u8; 3]], b: &[[u8; 3]]| {
+            a.iter().flatten().zip(b.iter().flatten()).all(|(a, b)| a.abs_diff(*b) <= 2)
+        };
         if step == 18 && a.get_moving_card() {
             waits += 1;
             assert!(waits < 24, "Return spring did not settle");
@@ -763,7 +787,72 @@ pub(super) fn motion_review(app: &App, timer: &Timer, dir: PathBuf) {
                 }
                 assert_eq!(a.get_card_menu(), 0);
                 assert_eq!(a.get_card_sort(), 6, "Newest is second in the sort menu");
-                fs::write(dir.join("motion-checks.txt"),format!("Page drift sampled: {moving}. Editor and browser enlarged views, pointer tilt, return, reduced motion, hover replacement, dismissal, DPI change, bounded Back to top, wheel and thumb interruption, keyboard return, inspection and sorting passed.")).unwrap();
+                a.set_card_list(false);
+                a.invoke_move_grid(-1);
+                a.set_scroll_y(0.);
+                a.set_reduce_motion(false);
+            }
+            59 => {
+                assert!(!a.get_grid_loading());
+                card = a.get_cards().row_data(0).unwrap();
+                assert!(card.filled);
+                faces.push(face());
+                a.get_cards().set_row_data(0, Tile {filled: false, art: Image::default(), ..card.clone()});
+            }
+            60 => {
+                faces.push(face());
+                assert!(!same(&faces[0], &faces[1]), "Card back missing");
+                a.get_cards().set_row_data(0, card.clone());
+            }
+            61 => {
+                let middle = face();
+                assert!(!same(&middle, &faces[0]) && !same(&middle, &faces[1]), "Artwork did not fade");
+                // Anything outside both faces is the page showing through.
+                for ((art, back), now) in faces[0].iter().zip(&faces[1]).zip(&middle) {
+                    for c in 0..3 {
+                        let (low, high) = (art[c].min(back[c]), art[c].max(back[c]));
+                        assert!((low.saturating_sub(3)..=high.saturating_add(3)).contains(&now[c]), "Page showed through the fade");
+                    }
+                }
+                capture("art-fade");
+            }
+            64 => {
+                assert!(same(&face(), &faces[0]), "Artwork did not settle");
+                a.set_reduce_motion(true);
+                a.get_cards().set_row_data(0, Tile {filled: false, art: Image::default(), ..card.clone()});
+            }
+            65 => {
+                assert!(same(&face(), &faces[1]), "Card back did not return at once");
+                a.get_cards().set_row_data(0, card.clone());
+                assert!(same(&face(), &faces[0]), "Reduced motion must show artwork at once");
+                a.set_reduce_motion(false);
+                a.invoke_navigate(0);
+            }
+            // Repeat with a library cover, in the gallery and in compact rows.
+            70 | 80 => {
+                assert!(!a.get_page_loading());
+                card = a.get_library_cards().row_data(0).unwrap();
+                assert!(card.filled);
+                faces = vec![window()];
+                a.get_library_cards().set_row_data(0, Tile {filled: false, art: Image::default(), ..card.clone()});
+            }
+            71 | 81 => {
+                faces.push(window());
+                assert!(!same(&faces[0], &faces[1]), "Cover did not clear");
+                a.get_library_cards().set_row_data(0, card.clone());
+            }
+            72 | 82 => {
+                let middle = window();
+                assert!(!same(&middle, &faces[0]) && !same(&middle, &faces[1]), "Cover did not fade");
+                capture(if step == 72 {"cover-fade"} else {"cover-fade-row"});
+            }
+            75 => {
+                assert!(same(&window(), &faces[0]), "Cover did not settle");
+                a.invoke_act("library-view".into(), 1);
+            }
+            86 => {
+                assert!(same(&window(), &faces[0]), "Compact cover did not settle");
+                fs::write(dir.join("motion-checks.txt"),format!("Page drift sampled: {moving}. Editor and browser enlarged views, pointer tilt, return, reduced motion, hover replacement, dismissal, DPI change, bounded Back to top, wheel and thumb interruption, keyboard return, inspection, sorting, artwork and cover fades passed.")).unwrap();
                 slint::quit_event_loop().unwrap();
             }
             _ => {}
@@ -1250,10 +1339,10 @@ pub(super) fn settings_review(
                 26 => {
                     assert_eq!(
                         a.global::<Palette>().get_accent(),
-                        Color::from_argb_encoded(0xff1f4fb8)
+                        Color::from_argb_encoded(0xff2257cf)
                     );
                     let palette = a.global::<Palette>();
-                    assert_eq!(palette.get_fill(), Color::from_argb_encoded(0xff1f4fb8));
+                    assert_eq!(palette.get_fill(), Color::from_argb_encoded(0xff2257cf));
                     assert_eq!(palette.get_on_fill(), Color::from_argb_encoded(0xffffffff));
                     capture("sky");
                     segment(2, 150.);
@@ -1264,11 +1353,11 @@ pub(super) fn settings_review(
                     assert_eq!(palette.get_accent(), Color::from_argb_encoded(0xff99c8ff));
                     assert_eq!(palette.get_fill(), Color::from_argb_encoded(0xff65a4ff));
                     assert_eq!(palette.get_on_fill(), Color::from_argb_encoded(0xff081b36));
-                    assert_eq!(palette.get_selected(), Color::from_argb_encoded(0xff203b66));
+                    assert_eq!(palette.get_selected(), Color::from_argb_encoded(0xff233f6e));
                     assert_eq!(palette.get_thumb(), palette.get_selected());
                     assert_eq!(
                         a.global::<Palette>().get_surface(),
-                        Color::from_argb_encoded(0xff19191a)
+                        Color::from_argb_encoded(0xff14171d)
                     );
                     capture("twilight");
                     for i in 0..7 {

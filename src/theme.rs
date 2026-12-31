@@ -86,9 +86,9 @@ impl Colors {
                 .map(|rgb| Color::from_rgb_u8(rgb.red, rgb.green, rgb.blue))
         } else {
             let rgb = if light {
-                [0x1f4fb8, 0x56657f, 0xdce7fb]
+                [0x2257cf, 0x56657f, 0xd2e1ff]
             } else {
-                [0x99c8ff, 0xb7c6e2, 0x203b66]
+                [0x99c8ff, 0xb7c6e2, 0x233f6e]
             };
             rgb.map(|v| Color::from_argb_encoded(0xff000000 | v))
         }
@@ -131,14 +131,15 @@ impl Colors {
             let [accent, _, selected] = self.swatch(light);
             p.set_accent(accent);
             // Bright blue controls need dark labels in Twilight.
-            p.set_fill(pair(0x1f4fb8, 0x65a4ff));
+            p.set_fill(pair(0x2257cf, 0x65a4ff));
             p.set_on_fill(pair(0xffffff, 0x081b36));
-            p.set_surface(pair(0xf8f7f4, 0x19191a));
-            p.set_ink(pair(0x252422, 0xf6f4ef));
-            p.set_muted(pair(0x5b5853, 0xbebbb5));
-            p.set_bar(pair(0xf1f0ec, 0x262627));
-            p.set_panel(pair(0xffffff, 0x262627));
-            p.set_control(pair(0xeae8e4, 0x343435));
+            // Neutrals lean toward the blue accent so greys and highlights read as one set.
+            p.set_surface(pair(0xf5f7fb, 0x14171d));
+            p.set_ink(pair(0x1a2130, 0xf1f4fa));
+            p.set_muted(pair(0x515b6d, 0xb3bccb));
+            p.set_bar(pair(0xedf1f7, 0x1f242d));
+            p.set_panel(pair(0xffffff, 0x1f242d));
+            p.set_control(pair(0xe6ebf3, 0x2e3541));
             p.set_selected(selected);
             p.set_thumb(if light {
                 Color::from_rgb_u8(255, 255, 255)
@@ -146,9 +147,9 @@ impl Colors {
                 selected
             });
             p.set_thumb_ink(accent);
-            p.set_tile(pair(0xffffff, 0x262627));
-            p.set_sky_top(pair(0xfaf9f6, 0x1e1e1f));
-            p.set_sky_bottom(pair(0xefeeea, 0x161617));
+            p.set_tile(pair(0xffffff, 0x1f242d));
+            p.set_sky_top(pair(0xf8fafd, 0x191d24));
+            p.set_sky_bottom(pair(0xe9eef6, 0x10131a));
         }
         if p.get_black() {
             let black = pair(0, 0);

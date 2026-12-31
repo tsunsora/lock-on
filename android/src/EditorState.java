@@ -123,7 +123,9 @@ final class EditorState {
     }
     void restore(boolean deck){
         Position p=position(key,deck,a.phone.catalog());
-        a.apply("view",p.view(),deck?1:0,bind(p,deck));
+        Runnable scroll=bind(p,deck);
+        a.phone.browser.await();
+        a.apply("view",p.view(),deck?1:0,scroll);
     }
     void update(JSONObject page){
         String next=page.optString("deckId");

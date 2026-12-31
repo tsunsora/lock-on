@@ -2557,6 +2557,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
             .find_map(|arg| arg.strip_prefix("--review-card=").map(str::to_owned));
         let mut step = if flag("--desktop-review") { 31 } else { 0 };
         let mut preview_ticks = 0;
+        let mut rested = None;
         let mut original_print = None;
         let mut browse_ticks = 0;
         let mut navigation_ticks = 0;
@@ -2674,6 +2675,11 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
                 if (step == 1 && a.get_loading()) || (step == 3 && a.get_detail_loading()) {
                     browse_ticks += 1;
                     assert!(browse_ticks < 40, "Browser artwork timed out");
+                    return;
+                }
+                // One more tick outlasts the fade from card back to artwork.
+                if matches!(step, 0 | 1 | 3) && rested != Some(step) {
+                    rested = Some(step);
                     return;
                 }
                 // A software-rendered frame can outlast the review timer.

@@ -858,13 +858,17 @@ component Art inherits Rectangle {
     in property <bool> labeled-elsewhere;
     in property <bool> pending;
     in property <image> source: root.item.art;
+    // Dissolve decoded artwork over a solid back. Cached artwork starts filled
+    // and a recycled tile returns to its back at once, so neither one fades.
+    property <float> shown: root.item.filled ? 1 : 0;
+    animate shown { duration: root.item.filled ? Motion.long : 0ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
     // Reuse the device-sized, clipped thumbnail as its row scrolls. Artwork
     // and size changes invalidate this layer. Full-size views stay live.
-    cache-rendering-hint: root.thumbnail && root.item.filled;
+    cache-rendering-hint: root.thumbnail && root.shown == 1;
     border-radius: self.width < 60px ? 4px : 8px; clip: true;
-    if !root.item.filled: CardBack {
+    if root.shown < 1: CardBack {
         // Add identifying information only when the back would be ambiguous.
-        if !root.pending && !root.labeled-elsewhere && root.width >= 90px && root.height >= 115px: Rectangle {
+        if !root.item.filled && !root.pending && !root.labeled-elsewhere && root.width >= 90px && root.height >= 115px: Rectangle {
             property <color> panel: root.item.tint.mix(#0a1426, 38%);
             property <bool> numbered: root.item.cost != "" || root.item.level != "";
             Rectangle {
@@ -909,6 +913,7 @@ component Art inherits Rectangle {
         height: root.cover ? max(parent.height, self.width * 88 / 63) : parent.height;
         y: root.cover ? min(0px, (parent.height - self.height) * 0.29) : 0px;
         source: root.source; image-fit: ImageFit.cover;
+        opacity: root.shown;
     }
 }
 
@@ -1500,9 +1505,9 @@ component FullImage inherits Arrival {
 component TourLibrary inherits Rectangle {
     in property <[Tile]> cards;
     in property <bool> day;
-    property <color> paper: day ? #ffffff : #262627;
-    property <color> ink: day ? #1f4fb8 : #99c8ff;
-    background: day ? #f8f7f4 : #19191a;
+    property <color> paper: day ? #ffffff : #1f242d;
+    property <color> ink: day ? #2257cf : #99c8ff;
+    background: day ? #f5f7fb : #14171d;
     Rectangle {
         y: 0px; height: parent.height * 0.22; background: root.paper;
         for i in 3: Rectangle {
@@ -1571,7 +1576,7 @@ component TourDeck inherits Rectangle {
             y: 56px; height: 7px; border-radius: 4px; background: Palette.line;
             Rectangle {
                 x: 0px; width: parent.width * (46 + root.copies) / 50; border-radius: 4px;
-                background: gauge.progress; animate width, background { duration: Motion.medium; easing: ease-out; }
+                background: root.copies == 4 ? #ffc34d : gauge.progress; animate width, background { duration: Motion.medium; easing: ease-out; }
             }
         }
         Rectangle {
@@ -2694,7 +2699,7 @@ export component App inherits Window {
             for group[i] in root.library-groups: Rectangle {
                 x:12px; y: root.library-row(i); width:folders.row-width; height:40px;
                 property <bool> chosen: i==root.library-selection || (root.moving>=0 && root.drop-folder==i);
-                property <color> ink:chosen ? Palette.accent : Palette.ink;
+                property <color> ink:chosen && root.moving < 0 ? Palette.accent : Palette.ink;
                 background: root.moving >= 0 && root.drop-folder == i ? Palette.highlight :
                     rail-touch.has-hover && !self.chosen ? Palette.line : transparent;
                 animate background { duration: Motion.short; }
@@ -2775,22 +2780,26 @@ export component App inherits Window {
                 }
                 property <length> tx:root.grid ? 122px : 14px;
                 property <length> ty:root.grid ? 0px : 130px;
-                Rectangle {
+                frame := Rectangle {
                     property <float> zoom: parent.emphasis;
+                    // Dissolve a decoded cover over the deck's tint.
+                    property <float> shown: deck.filled ? 1 : 0;
+                    animate shown { duration: deck.filled ? Motion.long : 0ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
                     x:1px; y:1px; width:root.grid ? 108px : parent.width - 2px; height:root.grid ? parent.height - 2px : 129px; clip:true;
                     background:deck.tint.with-alpha(18%);
-                    if !deck.filled && !root.page-loading: Heading {
+                    // Read shown while empty. Slint is lazy and would otherwise skip the fade.
+                    if frame.shown < 1 && !deck.filled && !root.page-loading: Heading {
                         text: deck.caption; horizontal-alignment: center;
                         font-size: root.grid ? 22px : 32px;
                         y: root.grid ? 4px : (parent.height - self.height) / 2; height: 42px;
                     }
                     if root.grid: Rectangle {
-                        if deck.filled: Art {item:deck;cover:true;}
+                        if deck.filled: Art {item:deck;cover:true;opacity:frame.shown;}
                         Dots {dots:deck.marks; y:parent.height - 32px;}
                     }
                     if deck.filled && !root.grid: Image {
                         source: deck.art; width: parent.width; height: parent.height;
-                        image-fit: cover;
+                        image-fit: cover; opacity: frame.shown;
                         transform-scale-x: Motion.reduced ? 1 : 1 + parent.zoom * 0.035;
                         transform-scale-y: self.transform-scale-x;
                     }
@@ -3192,7 +3201,7 @@ export component App inherits Window {
             if root.screen == 2 && item.other-section != "" && !root.inline-section: Rectangle {
                 x: parent.width - (root.card-list ? 198px : 64px);
                 y: root.card-list ? (parent.height - self.height) / 2 : 7px - parent.lift;
-                width:58px; height:23px; border-radius:7px; background:root.card-list ? Palette.button : #19191ae8;
+                width:58px; height:23px; border-radius:7px; background:root.card-list ? Palette.button : #14171de8;
                 Label {text:item.other-section;font-size:12px;color:root.card-list ? Palette.ink : white;horizontal-alignment:center;font-weight:600;}
             }
             if root.card-list: Rectangle {
@@ -3507,7 +3516,7 @@ export component App inherits Window {
                 property <float> fraction: clamp(root.main-count / max(1, root.cap), 0, 1);
                 x:0px; width:parent.width * self.fraction; border-radius:3px;
                 background:root.main-count > root.cap ? (Palette.light ? #b32644 : #ff939e)
-                    : root.main-count == root.cap ? (Palette.light ? #9a6200 : #ffc34d) : Palette.accent;
+                    : root.main-count == root.cap ? #ffc34d : Palette.accent;
                 animate fraction, background {duration:Motion.medium;easing:ease-out;} }
         }
         Action {x:parent.width - 84px;y:12px;width:32px;height:32px;icon-only:true;label:"Export";glyph:@image-url("../assets/export.svg");fire=>{root.act("export",0);}}

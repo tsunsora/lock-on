@@ -40,14 +40,14 @@ public final class MainActivity extends Activity {
     private final LruCache<String,CachedArt> cache = new LruCache<String,CachedArt>(24*1024*1024) {
         protected int sizeOf(String k,CachedArt b){return b.image.getByteCount();}
     };
-    static final int DARK_BG=0xff19191a, DARK_PANEL=0xff262627, DARK_INK=0xfff6f4ef;
-    static final int LIGHT_BG=0xfff8f7f4, LIGHT_PANEL=0xffffffff, LIGHT_INK=0xff252422;
+    static final int DARK_BG=0xff14171d, DARK_PANEL=0xff1f242d, DARK_INK=0xfff1f4fa;
+    static final int LIGHT_BG=0xfff5f7fb, LIGHT_PANEL=0xffffffff, LIGHT_INK=0xff1a2130;
     // Twilight uses bright blue controls with dark labels and a lighter blue for text.
-    private static final int DARK_BLUE=0xff99c8ff, LIGHT_BLUE=0xff1f4fb8;
-    private static final int DARK_FILL=0xff65a4ff, DARK_ON_FILL=0xff081b36, DARK_SELECTED=0xff203b66;
-    static int BG=DARK_BG, PANEL=DARK_PANEL, INK=DARK_INK, SUB=0xffbebbb5,
+    private static final int DARK_BLUE=0xff99c8ff, LIGHT_BLUE=0xff2257cf;
+    private static final int DARK_FILL=0xff65a4ff, DARK_ON_FILL=0xff081b36, DARK_SELECTED=0xff233f6e;
+    static int BG=DARK_BG, PANEL=DARK_PANEL, INK=DARK_INK, SUB=0xffb3bccb,
         MINT=DARK_BLUE, FILL=DARK_FILL, ON_FILL=DARK_ON_FILL,
-        GOLD=0xffffcf70, RAISED=0xff343435, SELECTED=DARK_SELECTED, DANGER=0xffffaca5;
+        GOLD=0xffffcf70, GOLD_FILL=GOLD, RAISED=0xff2e3541, SELECTED=DARK_SELECTED, DANGER=0xffffaca5;
     static final int F=-1, W=-2;
     CardGrid list;
     EditorState editorState;
@@ -84,17 +84,26 @@ public final class MainActivity extends Activity {
         light=theme.equals("LIGHT")||theme.equals("SYSTEM")&&
             (getResources().getConfiguration().uiMode&48)==16;
         if(light)setTheme(android.R.style.Theme_Material_Light_NoActionBar);
-        BG=light?LIGHT_BG:getPreferences(0).getBoolean("black",false)?Color.BLACK:DARK_BG;
-        PANEL=light?LIGHT_PANEL:DARK_PANEL; INK=light?LIGHT_INK:DARK_INK;
-        SUB=light?0xff5b5853:0xffbebbb5; GOLD=light?0xff895403:0xffffcf70;
-        RAISED=light?0xffeae8e4:0xff343435;
-        DANGER=light?0xffa62524:0xffffaca5;
         String hex=getPreferences(0).getString("accentHex","");
         boolean system=getPreferences(0).getBoolean("systemColors",false);
+        boolean chosen=system||!hex.isEmpty();
+        PANEL=light?LIGHT_PANEL:DARK_PANEL;
+        if(chosen){
+            // Plain neutrals suit any accent. The default ones lean toward its blue.
+            BG=light?0xfff8f7f4:0xff19191a; INK=light?0xff252422:0xfff6f4ef;
+            SUB=light?0xff5b5853:0xffbebbb5; RAISED=light?0xffeae8e4:0xff343435;
+            if(!light)PANEL=0xff262627;
+        }else{
+            BG=light?LIGHT_BG:DARK_BG; INK=light?LIGHT_INK:DARK_INK;
+            SUB=light?0xff515b6d:0xffb3bccb; RAISED=light?0xffe6ebf3:0xff2e3541;
+        }
+        if(!light&&getPreferences(0).getBoolean("black",false))BG=Color.BLACK;
+        // Text needs a darker gold by day. Gauges keep the bright one.
+        GOLD=light?0xff895403:0xffffcf70; GOLD_FILL=light?0xffffc34d:GOLD;
+        DANGER=light?0xffa62524:0xffffaca5;
         MINT=accentColor(hex,system);
         // Keep the selection neutral when a different accent is in use.
-        boolean chosen=system||!hex.isEmpty();
-        SELECTED=chosen?RAISED:light?0xffdce7fb:DARK_SELECTED;
+        SELECTED=chosen?RAISED:light?0xffd2e1ff:DARK_SELECTED;
         FILL=chosen||light?MINT:DARK_FILL;
         ON_FILL=chosen?BG:light?Color.WHITE:DARK_ON_FILL;
     }
@@ -831,6 +840,8 @@ public final class MainActivity extends Activity {
                         runOnUiThread(()->{
                             if(isDestroyed()||isFinishing())return;
                             ready=true;search.setEnabled(true);
+                            // This change superseded any search still in flight.
+                            if(phone.browser.waiting())filter.run();
                             if(success!=null)success.run();
                         });
                         return;
@@ -927,6 +938,7 @@ public final class MainActivity extends Activity {
                     }else{
                         if(previous!=null){render(previous,true);editorState.restore(inDeck);}
                         else if(change)filter.run();
+                        else phone.browser.settle();
                         problem(ex.getMessage());
                     }
                     if(incomplete!=null)incomplete.run();
@@ -1019,15 +1031,19 @@ public final class MainActivity extends Activity {
         File local=new File(getFilesDir(),key);
         return local.isFile()?new FileInputStream(local):getAssets().open(key);
     }
-    void load(ImageView view,String key,boolean large){
+    void load(ImageView view,String key,boolean large){load(view,key,large,false);}
+    void load(ImageView view,String key,boolean large,boolean fade){
         // Choose a source at least as large as the physical pixels on screen.
         // Bundled cards are 600 px across. A fixed half-sized bitmap blurs dense displays.
         ViewGroup.LayoutParams lp=view.getLayoutParams();
         int target=lp!=null&&lp.width>0?lp.width:
             grid?Math.max(dp(104),list.getColumnWidth()):dp(86);
-        load(view,key,large?600:target,null,null);
+        load(view,key,large?600:target,null,fade,null);
     }
-    private void load(ImageView view,String key,int target,Bitmap placeholder,Runnable missing){
+    void load(ImageView view,String key,int target,Bitmap placeholder,Runnable missing){
+        load(view,key,target,placeholder,placeholder!=null,missing);
+    }
+    private void load(ImageView view,String key,int target,Bitmap placeholder,boolean fade,Runnable missing){
         // Quantize upward so nearby tablet widths share cache entries. Leave
         // full-size previews and the native 1/2 and 1/4 decodes unscaled.
         int width=target<=150?150:target>=600?600:Math.min(target<=300?300:600,(target+31)/32*32);
@@ -1045,7 +1061,7 @@ public final class MainActivity extends Activity {
         else view.setImageDrawable(null);
         if(hit!=null&&hit.target>=width){view.setTag(tag);return;}
         if(tag==null||isDestroyed())return;
-        ArtRequest request=new ArtRequest(view,tag,key,width,hit==null?missing:null);
+        ArtRequest request=new ArtRequest(view,tag,key,width,placeholder,fade&&hit==null,hit==null?missing:null);
         view.setTag(request);
         images.execute(request);
     }
@@ -1069,10 +1085,12 @@ public final class MainActivity extends Activity {
         final ImageView view;
         final String tag,key;
         final int width;
+        final Bitmap back;
+        final boolean fade;
         final Runnable missing;
-        ArtRequest(ImageView view,String tag,String key,int width,Runnable missing){
+        ArtRequest(ImageView view,String tag,String key,int width,Bitmap back,boolean fade,Runnable missing){
             this.view=view;this.tag=tag;this.key=key;this.width=width;
-            this.missing=missing;
+            this.back=back;this.fade=fade;this.missing=missing;
         }
         Bitmap decode(){
             CachedArt hit=cache.get(key);
@@ -1102,7 +1120,11 @@ public final class MainActivity extends Activity {
             Bitmap result=decode();
             runOnUiThread(()->{
                 if(view.getTag()!=this||isDestroyed())return;
-                if(result!=null){view.setTag(tag);view.setImageBitmap(result);}
+                if(result!=null){
+                    view.setTag(tag);
+                    if(fade&&motion())view.setImageDrawable(new ArtFade(back,result));
+                    else view.setImageBitmap(result);
+                }
                 else {
                     // Allow a rebind to retry after Download artwork completes.
                     view.setTag(null);

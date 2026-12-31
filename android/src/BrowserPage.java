@@ -1,6 +1,6 @@
 package app.lockon.rustlab;
 
-import android.animation.ValueAnimator;
+import android.animation.*;
 import android.graphics.*;
 import android.graphics.drawable.*;
 import android.text.*;
@@ -57,6 +57,17 @@ final class BrowserPage {
     boolean side;
     String category="";
     int size(){return visible.length();}
+    // A page can open before its results arrive. Leave the space quiet instead
+    // of calling it empty or showing the deck's cards under another heading.
+    private boolean waiting,loadedDeck;
+    boolean waiting(){return waiting;}
+    void await(){
+        if(visible.length()>0&&loadedDeck==a.inDeck)return;
+        waiting=true;resultCount();
+        for(View v:new View[]{a.list,emptyBox})
+            if(v.getVisibility()==View.VISIBLE)v.setVisibility(View.INVISIBLE);
+    }
+    void settle(){if(waiting){waiting=false;update(false);}}
     JSONObject item(int i){return visible.optJSONObject(i);}
     boolean browsing(){return !editor||section.equals("DECK")||section.equals("ADD");}
     private int dp(int n){return a.dp(n);}
@@ -562,8 +573,8 @@ final class BrowserPage {
         int[] at=new int[2];area.getLocationOnScreen(at);
         return y>=at[1]&&y<at[1]+area.getHeight();
     }
-    private void meterTint(int color){
-        a.count.setTextColor(color);
+    private void meterTint(int text,int color){
+        a.count.setTextColor(text);
         if(fill.getBackground()==null)fill.setBackground(a.pill(color,4));
         else ((GradientDrawable)fill.getBackground()).setColor(color);
     }
@@ -571,14 +582,19 @@ final class BrowserPage {
         colorLimit=reply.optInt("colorLimit",2);
         int limit=Math.max(1,reply.optInt("size",50));
         int tint=a.total>limit?a.DANGER:a.total==limit?a.GOLD:a.MINT;
+        int bar=tint==a.GOLD?a.GOLD_FILL:tint;
         if(fillTint!=tint||top){
             if(tintChange!=null)tintChange.cancel();
             if(!top&&fillTint!=0&&rules.isShown()&&a.motion()){
-                tintChange=ValueAnimator.ofArgb(a.count.getCurrentTextColor(),tint);
+                int text=a.count.getCurrentTextColor();
+                int from=((GradientDrawable)fill.getBackground()).getColor().getDefaultColor();
+                ArgbEvaluator mix=new ArgbEvaluator();
+                tintChange=ValueAnimator.ofFloat(0,1);
                 tintChange.setDuration(145);tintChange.setInterpolator(a.ease);
-                tintChange.addUpdateListener(v->meterTint((int)v.getAnimatedValue()));
+                tintChange.addUpdateListener(v->meterTint((int)mix.evaluate(v.getAnimatedFraction(),text,tint),
+                    (int)mix.evaluate(v.getAnimatedFraction(),from,bar)));
                 tintChange.start();
-            }else meterTint(tint);
+            }else meterTint(tint,bar);
             fillTint=tint;
         }
         int capacity=Math.min(1000,a.total*1000/limit);
@@ -623,6 +639,7 @@ final class BrowserPage {
         if(editor&&split!=null&&!top)
             split.refreshDeck();
         if(full){
+            waiting=false;loadedDeck=a.inDeck;
             sideCards=sideCards(reply);
             boolean wasEmpty=visible.length()==0;
             update(top);
@@ -693,6 +710,11 @@ final class BrowserPage {
         if(show)a.load(cover,coverKey,false);
     }
     private void resultCount(){
+        if(waiting){
+            a.label.setText("");typingCount.setText("");
+            a.label.setContentDescription(null);typingCount.setContentDescription(null);
+            return;
+        }
         String count=java.text.NumberFormat.getIntegerInstance().format(visible.length());
         String destination=side?"Side":"Main";
         typingCount.setText(editor?destination+"  "+count:count);
