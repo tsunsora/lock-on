@@ -58,7 +58,7 @@ final class PhoneShell {
             previous=state.getString("returnPage","DECKS");
         }
         rail=layoutFlag("side_navigation");
-        split=layoutFlag("wide_editor");
+        split=layoutFlag("wide_editor")&&a.getResources().getConfiguration().screenHeightDp>=480;
         dock=new Dock();
         decorBar=new ColorDrawable(a.PANEL);
         root=a.box(!rail);
@@ -257,7 +257,12 @@ final class PhoneShell {
             ||section.equals("VERSIONS")||section.equals("TEST"));
     }
     private void updateDock(){
-        dock.setVisibility(keyboard||editor()&&wide()?View.GONE:View.VISIBLE);
+        int next=keyboard||editor()&&wide()?View.GONE:View.VISIBLE;
+        if(dock.getVisibility()==next)return;
+        dock.setVisibility(next);
+        // The dock normally absorbs bottom system bars. Reassign that inset
+        // to the host as soon as the split editor replaces it, and vice versa.
+        root.requestApplyInsets();
     }
     // The same mapping drives the dock, overflow and horizontal swipes.
     private void editorLayout(){

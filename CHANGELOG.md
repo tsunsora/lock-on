@@ -1,5 +1,13 @@
 # Changelog
 
+## 26.12.79 (2026-12-31)
+
+- **Deck editing.** Windows keeps Add visible in compact windows and lets you change quantities from card details. Open Deck details from either More menu. On Android, Edit as text keeps unfinished changes when you switch decks or rotate the screen while the app is running. Apply changes to save them.
+- **Practice and matches.** Inspecting cards during Windows practice leaves the saved deck untouched. On Android, turn order stays blank until you choose it.
+- **Analysis and imports.** See which units need a pilot and look up matches. Import examples now use your installed card list, and text errors point to the line to fix.
+- **Small screens.** Android makes more room for the opening hand, export previews and deck selection in landscape. Tablet controls stay above the taskbar.
+- **Sync and settings.** Windows shows full device names in confirmations and hides pairing codes when offline. Choose Manual, Daily or Automatic for app updates.
+
 ## 26.12.78 (2026-12-31)
 
 - **Default colors.** Sky and Twilight now pair cooler grays with blue highlights. In Sky, the bar turns bright gold when your deck is full. Your custom or system accent stays the same.

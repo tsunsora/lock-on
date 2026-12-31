@@ -33,6 +33,25 @@ impl Default for Local {
         }
     }
 }
+impl Local {
+    fn save(&self, db: &Store) -> Result<()> {
+        db.set(
+            KEY,
+            &serde_json::to_string(self).map_err(crate::store::err)?,
+        )
+    }
+    fn change_mode(&mut self, cmd: &str, save: impl FnOnce(&Self) -> Result<()>) -> Result<()> {
+        let previous = (self.daily, self.automatic);
+        self.daily = cmd != "manual";
+        self.automatic = cmd == "auto";
+        if let Err(error) = save(self) {
+            (self.daily, self.automatic) = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+}
+
 enum Event {
     Checked(Result<Option<Asset>>),
     Progress(u8),
@@ -43,7 +62,7 @@ enum Event {
 pub struct Updates {
     local: Local,
     package: Option<Package>,
-    // In review profiles let the real switches persist, without enabling any
+    // In review profiles let the real mode persist, without enabling any
     // background check, download or installer.
     show_preferences: bool,
     dir: PathBuf,
@@ -97,12 +116,6 @@ impl Updates {
             problem: None,
             next,
         }
-    }
-    fn save(&self, db: &Store) -> Result<()> {
-        db.set(
-            KEY,
-            &serde_json::to_string(&self.local).map_err(crate::store::err)?,
-        )
     }
     fn failed_install(&self) -> bool {
         self.local.asset.as_ref().is_some_and(|a| {
@@ -227,19 +240,8 @@ impl Updates {
     }
     pub fn action(&mut self, db: &Store, app: &App, cmd: &str) -> Result<()> {
         match cmd {
-            "daily" => {
-                self.local.daily = !self.local.daily;
-                if !self.local.daily {
-                    self.local.automatic = false;
-                }
-                self.save(db)?;
-            }
-            "auto" if self.show_preferences => {
-                self.local.automatic = !self.local.automatic;
-                if self.local.automatic {
-                    self.local.daily = true;
-                }
-                self.save(db)?;
+            "manual" | "daily" | "auto" if self.show_preferences => {
+                self.local.change_mode(cmd, |local| local.save(db))?;
                 if self.package.is_some()
                     && self.worker.is_none()
                     && self.local.automatic
@@ -313,7 +315,7 @@ impl Updates {
                     self.fresh = true;
                     self.local.checked = now();
                     self.present(app);
-                    self.save(db)?;
+                    self.local.save(db)?;
                     // Never authorize installation from persisted metadata alone.
                     // Bind any cached file to a fresh, trusted release digest.
                     if let Some(asset) = self.local.asset.clone()
@@ -357,4 +359,16 @@ impl Updates {
         }
         Ok(())
     }
+}
+
+#[test]
+fn failed_mode_change_cannot_authorize_installation() {
+    let mut local = Local::default();
+    local.change_mode("manual", |_| Ok(())).unwrap();
+    assert!(
+        local
+            .change_mode("auto", |_| Err("Write failed".into()))
+            .is_err()
+    );
+    assert!(!local.daily && !local.automatic);
 }

@@ -8,6 +8,8 @@ import org.json.*;
 final class Practice {
     private static final int PER_ROW=5;
     final MainActivity a;
+    final boolean compact;
+    int visibleHeight;
     final LinearLayout hand, actions;
     final ScrollView scroll;
     boolean fan;
@@ -29,24 +31,45 @@ final class Practice {
     }
     private Practice(MainActivity owner){
         a=owner;
-        root=EditorPages.column(a);
-        int pad=a.dp(16);root.setPadding(pad,a.dp(8),pad,a.dp(24));
+        compact=a.shortLandscape();
+        root=a.box(!compact);
+        int pad=a.dp(compact?8:16);root.setPadding(pad,a.dp(8),pad,a.dp(compact?8:24));
         LinearLayout header=a.box(false);
-        title=a.heading("Opening hand",20);
+        title=a.heading("Opening hand",compact?16:20);
         counts=a.text("",13,a.SUB,false);
         counts.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        LinearLayout state=EditorPages.column(a);
-        state.addView(title,a.F,a.W);
-        EditorPages.add(state,counts,3);
-        header.addView(state,a.flex());
         TextView restart=a.button("Restart",v->run("deal"));
         restart.setCompoundDrawablesRelative(a.inlineIcon("undo",a.MINT),null,null,null);
         restart.setCompoundDrawablePadding(a.dp(6));
-        EditorPages.addSpaced(header,restart);
-        root.addView(header,a.F,a.W);
-        scroll=new MobileScroll.Panel(a);
+        actions=a.box(compact);
+        LinearLayout play=compact?EditorPages.column(a):root;
+        if(compact){
+            root.addView(play,new LinearLayout.LayoutParams(0,a.F,1));
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            header.addView(title,a.flex());
+            EditorPages.addSpaced(header,counts);
+            LinearLayout controls=EditorPages.column(a);
+            EditorPages.add(controls,actions,0);EditorPages.add(controls,restart,6);
+            ScrollView rail=new MobileScroll.Panel(a);
+            rail.addView(controls);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.dp(140),a.F);
+            lp.setMarginStart(a.dp(8));root.addView(rail,lp);
+        }else{
+            LinearLayout state=EditorPages.column(a);
+            state.addView(title,a.F,a.W);
+            EditorPages.add(state,counts,3);
+            header.addView(state,a.flex());
+            EditorPages.addSpaced(header,restart);
+        }
+        play.addView(header,a.F,a.W);
+        scroll=new MobileScroll.Panel(a){
+            @Override protected void onMeasure(int w,int h){
+                visibleHeight=MeasureSpec.getSize(h);
+                super.onMeasure(w,h);
+            }
+        };
         LinearLayout table=EditorPages.column(a);hand=EditorPages.column(a);
-        table.setPadding(0,a.dp(12),0,0);
+        table.setPadding(0,a.dp(compact?0:12),0,0);
         table.addView(hand,a.F,a.W);
         shieldsArea=EditorPages.column(a);
         shieldsArea.setPadding(0,a.dp(6),0,a.dp(12));
@@ -55,8 +78,8 @@ final class Practice {
         status.setLineSpacing(a.dp(2),1);status.setGravity(Gravity.CENTER);
         EditorPages.add(table,status,14);
         scroll.addView(table);
-        MobileScroll.addInGutter(root,scroll,0);
-        actions=a.box(false);EditorPages.add(root,actions,12);
+        MobileScroll.addInGutter(play,scroll,0);
+        if(!compact)EditorPages.add(root,actions,12);
         run("resume");
     }
     void run(String command){
@@ -75,7 +98,7 @@ final class Practice {
     void action(String title,String command){
         View.OnClickListener tap=v->run(command);
         TextView b=command.equals("mulligan")?a.button(title,tap):a.primary(title,tap);
-        EditorPages.split(actions,b,8);
+        if(compact)EditorPages.add(actions,b,6);else EditorPages.split(actions,b,8);
     }
     void render(JSONObject state,String command){
         JSONArray cards=state.optJSONArray("hand");
@@ -138,7 +161,7 @@ final class Practice {
         }else if(left>0)action("Draw card","draw");
         else {
             TextView empty=a.button("Deck empty",null);empty.setTextColor(a.SUB);empty.setEnabled(false);
-            EditorPages.split(actions,empty,0);
+            if(compact)EditorPages.add(actions,empty,0);else EditorPages.split(actions,empty,0);
         }
     }
     // Only newly placed shields and newly dealt text rows settle into their slots.
@@ -175,6 +198,8 @@ final class Practice {
         @Override protected void onMeasure(int w,int h){
             int width=MeasureSpec.getSize(w);
             int card=Math.min(a.dp(170),Math.round(width*.34f));
+            // Budget the full rotated fan, including the raised middle card and both ends.
+            if(visibleHeight>0)card=Math.min(card,Math.max(a.dp(64),(int)(visibleHeight/(88f/63+.41f))));
             int height=Math.round(card*88f/63);
             for(int i=0;i<getChildCount();i++)getChildAt(i).measure(
                 MeasureSpec.makeMeasureSpec(card,MeasureSpec.EXACTLY),

@@ -113,6 +113,7 @@ pub(super) fn request(cat: &Catalog, deck: &Deck, arg: &str, n: i32) -> Result<S
         return Err("Unknown list order".into());
     }
     match arg {
+        "example" => Ok(json!({"text":lists::example(cat)}).to_string()),
         "text" => Ok(
             json!({"text":lists::text(deck,cat,n,false), "source":snapshot_key(deck)?}).to_string(),
         ),
@@ -135,6 +136,21 @@ pub(super) fn request(cat: &Catalog, deck: &Deck, arg: &str, n: i32) -> Result<S
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn import_hint_uses_valid_numbers_and_active_copy_limits() {
+        let mut cat: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        cat.cards[0].card_number = "LOCAL_ALPHA".into();
+        cat.rules.max_copies = 1;
+        cat.prepare();
+        let deck = Deck::default();
+        let hint: Value =
+            serde_json::from_str(&request(&cat, &deck, "example", 0).unwrap()).unwrap();
+        let text = hint["text"].as_str().unwrap();
+        assert!(!text.contains("LOCAL_ALPHA"));
+        assert!(text.lines().all(|line| line.starts_with("1 ")));
+        assert!(request(&cat, &deck, text, 5).is_ok());
+    }
+
     #[test]
     fn phone_exchange_uses_the_desktop_formats() {
         let mut cat: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();

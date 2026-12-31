@@ -260,9 +260,21 @@ final class CatalogTools {
         settingsPanel=panel;
 
         panel.group(0,"General");
-        java.util.function.IntSupplier start=()->index(START,a.pref("settings.start","DECKS"));
-        panel.item("Open on","navigation",()->START_LABELS[start.getAsInt()],anchor->
-            chooseOption(anchor,"Open on",START_LABELS,start.getAsInt(),i->change("settings.start",START[i],false)));
+        java.util.function.IntSupplier start=()->{
+            int i=index(START,a.pref("settings.start","DECKS"));
+            return START[i].equals("SYNC")&&!a.phone.syncShown()?0:i;
+        };
+        panel.item("Open on","navigation",()->START_LABELS[start.getAsInt()],anchor->{
+            ChoiceMenu choices=new ChoiceMenu(a,anchor,"Open on");
+            for(int i=0;i<START.length;i++){
+                if("SYNC".equals(START[i])&&!a.phone.syncShown())continue;
+                int n=i;
+                choices.choice(START_LABELS[i],i==start.getAsInt(),0,()->{
+                    if(!START[n].equals(a.pref("settings.start","DECKS")))change("settings.start",START[n],false);
+                });
+            }
+            choices.show();
+        });
         panel.item("Sort cards by","sort",()->SORT[defaultSort()],anchor->sortMenu(anchor,defaultSort(),i->change("settings.cardSort",SORT_ID[i],false)));
         panel.action("Device name","phone",()->SyncTools.name(a),"Rename",()->SyncTools.rename(a));
         panel.action("Welcome tour","play",null,"Show again",a::showTour);
@@ -289,13 +301,13 @@ final class CatalogTools {
 
         panel.group(2,"Deck editor");
         if(!a.phone.wide())editorSettings(panel);
-        toggle(panel,"Open decks in grid view",null,"settings.deckAsCards",true,false);
-        toggle(panel,"Match deck colors","Filter cards when the deck reaches its color limit.","settings.autoDeckColors",true,false);
+        toggle(panel,"Open decks in grid view",null,"settings.deckAsCards",!a.shortLandscape(),false);
+        toggle(panel,"Match deck colors","Show cards that fit the deck’s color limit.","settings.autoDeckColors",true,false);
         panel.item("Ruleset","cards",this::ruleName,this::chooseRules);
 
         panel.group(3,"Updates");
         panel.action("Lock On","download",a.updates::summary,null,()->a.updates.show(a));
-        panel.action("Card list","database",()->a.syncCatalog()==null?"":a.syncCatalog().optJSONArray("cards").length()+" cards",null,this::database);
+        panel.action("Card list","database",()->a.syncCatalog()==null?"":cardCount(a.syncCatalog().optJSONArray("cards").length()),null,this::database);
         toggle(panel,"Check for card updates weekly",null,"settings.catalogChecks",false,false);
         panel.group(3,"Backups");
         panel.action("Backups & migration","folder",null,null,a::backups);
@@ -307,10 +319,8 @@ final class CatalogTools {
         return settingsPage;
     }
     private void confirmDeleteData(){
-        ScrollView scroll=new MobileScroll.Panel(a);
-        LinearLayout body=a.box(true);
-        body.setPadding(a.dp(22),a.dp(4),a.dp(22),a.dp(8));
-        scroll.addView(body,a.F,a.W);
+        MainActivity.InputDialog dialog=a.new InputDialog("Delete all data?","Delete all data",true);
+        LinearLayout body=dialog.body;
         String warning="This permanently deletes all Lock On data on this device, including decks, history, settings, sync pairings and cached downloads."
             +"\n\nBackups saved outside the app and data on other devices stay safe. Lock On will close. Reopen it to start fresh.";
         body.addView(a.text(warning,15,a.INK,false),a.F,a.W);
@@ -324,15 +334,11 @@ final class CatalogTools {
         field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         field.setSaveEnabled(false);
-        a.styleInput(field,a.DANGER);
+        dialog.styleField(field,a.DANGER);
         LinearLayout.LayoutParams input=new LinearLayout.LayoutParams(a.F,a.W);
         input.topMargin=a.dp(10);
         body.addView(field,input);
-        AlertDialog dialog=a.alert("Delete all data?",a.DANGER).setView(scroll)
-            .setNegativeButton("Cancel",null).setPositiveButton("Delete all data",null).create();
-        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        dialog.show();
-        Button delete=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        TextView delete=dialog.accept;
         delete.setFilterTouchesWhenObscured(true);
         delete.setEnabled(false);
         delete.setAlpha(.45f);
@@ -358,6 +364,7 @@ final class CatalogTools {
             dialog.dismiss();
             a.show("Couldn’t delete data","Android declined the request. Check Lock On’s storage in Android Settings.");
         });
+        dialog.show();
     }
     private int defaultSort(){return index(SORT_ID,a.pref("settings.cardSort","NUMBER"));}
     private void sortMenu(View anchor,int selected,Consumer<Integer> use){
@@ -498,7 +505,7 @@ final class CatalogTools {
             android.content.res.Configuration config=a.getResources().getConfiguration();
             float scale=config.fontScale*a.fontScale;
             boolean large=scale>1.25f&&config.screenWidthDp<400;
-            // Use the full width for the ten values on the Level and Cost rows.
+            // Let a short phone use its full width before wrapping the range.
             boolean stack=config.screenWidthDp<380||large;
             boolean compact=stack&&config.screenHeightDp<=680;
             TextView guide=a.text("Tap values or drag across a range",13,a.SUB,false);
@@ -723,7 +730,8 @@ final class CatalogTools {
             final List<Integer> values;
             final Paint highlight=new Paint(Paint.ANTI_ALIAS_FLAG);
             final int slop=ViewConfiguration.get(a).getScaledTouchSlop();
-            int anchor,end;
+            int anchor,end,columns;
+            final int rowHeight=a.dp(48);
             float downX,downY;
             final TextView readout;
             JSONArray beforeDrag;
@@ -747,7 +755,7 @@ final class CatalogTools {
                     chip.setMaxLines(1);
                     chip.setMinimumHeight(a.dp(48));
                     chip.setFontFeatureSettings("tnum");
-                    chip.setAutoSizeTextTypeUniformWithConfiguration(9,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+                    chip.setAutoSizeTextTypeUniformWithConfiguration(11,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
                     chip.setContentDescription(LABELS[field]+" "+number);
                     chip.setOnClickListener(v->{
                         JSONArray list=options.optJSONArray(key);
@@ -760,6 +768,32 @@ final class CatalogTools {
                     addView(chip,a.flex());
                 }
                 refresh.add(this::paint);
+            }
+            // Spread the range across balanced rows. A drag may continue onto
+            // the next row once it has started moving horizontally.
+            @Override protected void onMeasure(int widthSpec,int heightSpec){
+                int width=MeasureSpec.getSize(widthSpec);
+                int room=width-getPaddingLeft()-getPaddingRight();
+                int fit=Math.max(1,room/a.dp(48)),size=values.size();
+                int lines=(size+fit-1)/fit;
+                columns=(size+lines-1)/lines;
+                for(int i=0;i<size;i++){
+                    int col=i%columns;
+                    int w=(col+1)*room/columns-col*room/columns;
+                    getChildAt(i).measure(MeasureSpec.makeMeasureSpec(w,MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(rowHeight,MeasureSpec.EXACTLY));
+                }
+                setMeasuredDimension(width,lines*rowHeight);
+            }
+            @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
+                int room=getWidth()-getPaddingLeft()-getPaddingRight();
+                for(int i=0;i<getChildCount();i++){
+                    View cell=getChildAt(i);
+                    int x=getPaddingLeft()+(i%columns)*room/columns;
+                    if(getLayoutDirection()==LAYOUT_DIRECTION_RTL)x=getWidth()-x-cell.getMeasuredWidth();
+                    int y=i/columns*rowHeight;
+                    cell.layout(x,y,x+cell.getMeasuredWidth(),y+rowHeight);
+                }
             }
             int find(JSONArray list,int number){
                 if(list!=null)for(int i=0;i<list.length();i++)if(number==list.optInt(i))return i;
@@ -819,30 +853,31 @@ final class CatalogTools {
                     float alpha=amount[i];
                     if(alpha==0)continue;
                     int first=i;
-                    while(i+1<amount.length&&amount[i+1]==alpha)i++;
+                    while(i+1<amount.length&&(i+1)%columns!=0&&amount[i+1]==alpha)i++;
                     View start=getChildAt(first),end=getChildAt(i);
                     int left=Math.min(start.getLeft(),end.getLeft());
                     int right=Math.max(start.getRight(),end.getRight());
-                    boolean before=first>0&&amount[first-1]>0;
-                    boolean after=i+1<amount.length&&amount[i+1]>0;
+                    boolean before=first%columns!=0&&amount[first-1]>0;
+                    boolean after=i+1<amount.length&&(i+1)%columns!=0&&amount[i+1]>0;
                     boolean rtl=getLayoutDirection()==LAYOUT_DIRECTION_RTL;
                     float inset=a.dp(4)+a.dp(3)*(1-alpha);
                     int save=canvas.save();
-                    canvas.clipRect(left,0,right,getHeight());
+                    canvas.clipRect(left,start.getTop(),right,start.getBottom());
                     highlight.setAlpha(Math.round(255*alpha));
-                    canvas.drawRoundRect(left-((rtl?after:before)?radius:0),inset,
-                        right+((rtl?before:after)?radius:0),getHeight()-inset,radius,radius,highlight);
+                    canvas.drawRoundRect(left-((rtl?after:before)?radius:0),start.getTop()+inset,
+                        right+((rtl?before:after)?radius:0),start.getBottom()-inset,radius,radius,highlight);
                     canvas.restoreToCount(save);
                 }
             }
-            int at(float x){
+            int at(float x,float y){
                 int width=getWidth()-getPaddingLeft()-getPaddingRight();
-                int index=(int)((x-getPaddingLeft())*values.size()/Math.max(1,width));
-                index=Math.max(0,Math.min(values.size()-1,index));
-                return getLayoutDirection()==View.LAYOUT_DIRECTION_RTL?values.size()-1-index:index;
+                int col=(int)((x-getPaddingLeft())*columns/Math.max(1,width));
+                col=Math.max(0,Math.min(columns-1,col));
+                if(getLayoutDirection()==View.LAYOUT_DIRECTION_RTL)col=columns-1-col;
+                return Math.max(0,Math.min(values.size()-1,(int)(y/rowHeight)*columns+col));
             }
-            void range(float x){
-                int pos=at(x);
+            void range(MotionEvent event){
+                int pos=at(event.getX(),event.getY());
                 if(end==pos)return;
                 end=pos;
                 JSONArray run=new JSONArray();
@@ -851,13 +886,13 @@ final class CatalogTools {
             }
             @Override public boolean onInterceptTouchEvent(MotionEvent e){
                 if(e.getActionMasked()==MotionEvent.ACTION_DOWN){
-                    downX=e.getX();downY=e.getY();anchor=at(downX);end=-1;
+                    downX=e.getX();downY=e.getY();anchor=at(downX,downY);end=-1;
                     beforeDrag=options.optJSONArray(key);
                 }else if(e.getActionMasked()==MotionEvent.ACTION_MOVE){
                     float x=Math.abs(e.getX()-downX);
                     if(x>slop&&x>Math.abs(e.getY()-downY)){
                         requestDisallowInterceptTouchEvent(true);
-                        range(e.getX());
+                        range(e);
                         return true;
                     }
                 }
@@ -867,7 +902,7 @@ final class CatalogTools {
                 if(e.getActionMasked()==MotionEvent.ACTION_UP&&end<0&&Math.abs(e.getX()-downX)<slop)
                     getChildAt(anchor).performClick();
                 else if(e.getActionMasked()==MotionEvent.ACTION_UP||e.getActionMasked()==MotionEvent.ACTION_MOVE&&Math.abs(e.getX()-downX)>slop)
-                    range(e.getX());
+                    range(e);
                 if(e.getActionMasked()==MotionEvent.ACTION_CANCEL||e.getActionMasked()==MotionEvent.ACTION_UP){
                     requestDisallowInterceptTouchEvent(false);
                     if(end>=0){
@@ -920,10 +955,12 @@ final class CatalogTools {
                 put(f,KEYS[j],chosen);changed.run();
             }).show();
     }
+    private static String cardCount(int count){
+        return java.text.NumberFormat.getIntegerInstance().format(count)+(count==1?" card":" cards");
+    }
     void database(){
         JSONObject file=a.syncCatalog();
-        String count=java.text.NumberFormat.getIntegerInstance().format(file.optJSONArray("cards").length());
-        String installed=file.optString("name")+"\n"+count+" cards, version "+file.optString("version");
+        String installed=file.optString("name")+"\n"+cardCount(file.optJSONArray("cards").length())+", version "+file.optString("version");
         ChoiceMenu.actions(a,"Card list",installed,
             new ChoiceMenu.Action("Update card list","sync","Review the latest list from gcg-api.",()->download("",false)),
             caching
@@ -965,7 +1002,8 @@ final class CatalogTools {
     void preview(JSONObject file,String archive,JSONObject prefs,String url)throws Exception{
         JSONObject checked=a.call("catalogCheck",configured(file,prefs),0);
         JSONArray missing=checked.getJSONArray("missing");
-        StringBuilder summary=new StringBuilder(file.optString("name")+" · v"+file.optString("version")+"\n"+checked.optInt("count")+" cards · "+rules(file).length()+" rulesets");
+        int sets=rules(file).length();
+        StringBuilder summary=new StringBuilder(file.optString("name")+" · v"+file.optString("version")+"\n"+cardCount(checked.optInt("count"))+" · "+sets+(sets==1?" ruleset":" rulesets"));
         if(missing.length()>0){
             summary.append("\n\n").append(missing.length()).append(" cards in your current library are missing. Their entries stay saved.");
             for(int i=0;i<Math.min(6,missing.length());i++)summary.append("\n").append(missing.optString(i));

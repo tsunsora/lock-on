@@ -274,8 +274,9 @@ impl State {
                 a.set_color_index(0);
             }
             "colors" if i < COLORS.len() => {
-                let selected =
-                    a.get_color_index() | if self.only { a.get_deck_colors() } else { 0 };
+                // A manual swatch starts a new selection. The automatic deck
+                // palette is a separate filter, not a set of checked swatches.
+                let selected = a.get_color_index();
                 self.only = false;
                 a.set_color_index(if i == 0 { 0 } else { selected ^ (1 << i) });
             }

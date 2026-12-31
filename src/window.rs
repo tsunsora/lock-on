@@ -1,6 +1,14 @@
 //! Use the same surface and ink for the Windows caption as the Kotlin title bar.
 //! Keep the system frame so Snap, keyboard commands and resize handles stay native.
 
+// A busy renderer may deliver the first test timer callback several frames late.
+// Timestamp the same signal that starts the launch hold and dissolve.
+pub(super) static FIRST_PAINT: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+fn launch_painted(a: &super::App) {
+    FIRST_PAINT.get_or_init(std::time::Instant::now);
+    a.set_launch_painted(true);
+}
+
 // The caption can be forced light or dark by the user's app preference. In that
 // case winit stops sending theme events. Read the app preference directly on
 // the existing housekeeping tick, and only rebuild a palette if its seed changes.
@@ -236,7 +244,7 @@ pub(super) fn bind(
                         a.invoke_frame_presented();
                     }
                     if launch {
-                        a.set_launch_painted(true);
+                        launch_painted(&a);
                     }
                     if show_results {
                         a.set_defer_results(false);
@@ -291,7 +299,7 @@ pub(super) fn bind(
     let weak = app.as_weak();
     slint::Timer::single_shot(std::time::Duration::ZERO, move || {
         if let Some(a) = weak.upgrade() {
-            a.set_launch_painted(true);
+            launch_painted(&a);
         }
     });
     if trace_frames {

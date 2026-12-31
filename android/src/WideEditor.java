@@ -55,7 +55,7 @@ final class WideEditor {
         FrameLayout divider=new FrameLayout(a);
         View grip=new View(a);grip.setBackground(a.pill((SUB&0xffffff)|0x99000000,4));
         divider.addView(grip,new FrameLayout.LayoutParams(a.dp(4),a.dp(64),Gravity.CENTER));
-        root.addView(divider,0,new LinearLayout.LayoutParams(a.dp(20),F));
+        root.addView(divider,0,new LinearLayout.LayoutParams(a.dp(48),F));
         divider.setContentDescription("Adjust panel width. Tap to reset.");
         divider.setOnClickListener(v->{fraction=.58f;resize(true);});
         divider.setOnTouchListener(new View.OnTouchListener(){
@@ -66,7 +66,7 @@ final class WideEditor {
                     case MotionEvent.ACTION_MOVE:
                         if(!moved&&Math.abs(e.getRawX()-start)<a.dp(4))return true;
                         moved=true;int[] origin=new int[2];root.getLocationOnScreen(origin);
-                        fraction=(e.getRawX()-origin[0]-a.dp(10))/Math.max(1,root.getWidth());
+                        fraction=(e.getRawX()-origin[0]-v.getWidth()*.5f)/Math.max(1,root.getWidth());
                         fraction=leftWidth(root.getWidth())/(float)root.getWidth();resize(false);return true;
                     case MotionEvent.ACTION_UP:if(!moved)v.performClick();else resize(true);return true;
                     default:return true;
@@ -126,7 +126,7 @@ final class WideEditor {
         if(grid!=value)list.changeLayout(adapter,()->{grid=value;columns();});
     }
     int leftWidth(int total){
-        return Math.max(a.dp(360),Math.min(total-a.dp(380),Math.round(total*fraction)));
+        return Math.max(a.dp(360),Math.min(total-a.dp(360+48),Math.round(total*fraction)));
     }
     private void resize(boolean save){
         if(root.getChildCount()!=3||root.getWidth()==0)return;

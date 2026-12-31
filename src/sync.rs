@@ -259,9 +259,8 @@ impl Sync {
             live.nearby.values().cloned().collect(),
         )
     }
-    /// Private addresses of this computer, the one used for its network first.
-    /// Never empty. Wi-Fi can connect or change after the app has started.
-    pub fn addresses(&self) -> Vec<String> {
+    /// Refresh after network changes. Only the isolated test host pairs over loopback.
+    fn addresses(&self) -> Vec<String> {
         let Some(known) = &self.addresses else {
             return vec!["127.0.0.1".into()];
         };
@@ -270,6 +269,15 @@ impl Sync {
             *known = (std::time::Instant::now(), local_addresses());
         }
         known.1.clone()
+    }
+    pub fn pairing(&self, index: usize, code: &str) -> (usize, Option<(String, String)>) {
+        let addresses = self.addresses();
+        let count = addresses.len();
+        let selected = index.checked_rem(count).map(|i| {
+            let address = &addresses[i];
+            (format!("{address}:{}", self.port), self.uri(address, code))
+        });
+        (count, selected)
     }
     pub fn uri(&self, address: &str, code: &str) -> String {
         format!(
@@ -390,9 +398,6 @@ fn order_addresses(
 ) -> Vec<String> {
     found.sort_by_key(|ip| (Some(std::net::IpAddr::V4(*ip)) != routed, *ip));
     found.dedup();
-    if found.is_empty() {
-        found.push(std::net::Ipv4Addr::LOCALHOST)
-    }
     found.iter().map(ToString::to_string).collect()
 }
 fn announce(h: &Host, port: u16) -> Result<ServiceDaemon> {
@@ -568,12 +573,16 @@ impl Host {
                     }
                 }
                 let mut prompt = Prompt::new(
-                    format!(
-                        "{} {}",
-                        name("deviceName"),
-                        if invited { "accepted" } else { "wants to pair" }
+                    if invited {
+                        "Invitation accepted"
+                    } else {
+                        "Pairing request"
+                    }
+                    .into(),
+                    &format!(
+                        "{}\nPair only if both screens show this number.",
+                        name("deviceName")
                     ),
-                    "Pair only if both screens show this number.",
                     "Pair",
                 );
                 prompt.number = number(&self.fp, text("nonce"));
@@ -634,12 +643,14 @@ impl Host {
                 }
                 let mut prompt = Prompt::new(
                     format!(
-                        "{} wants to send you {} {}",
-                        name("senderName"),
+                        "Accept {} {}?",
                         decks.len(),
                         if decks.len() == 1 { "deck" } else { "decks" }
                     ),
-                    "Save as new decks. Your existing decks stay unchanged.",
+                    &format!(
+                        "From {}\nSave as new decks. Existing decks stay unchanged.",
+                        name("senderName")
+                    ),
                     "Accept",
                 );
                 prompt.decks = decks
@@ -894,7 +905,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pairing_prefers_the_routed_address_and_always_has_one() {
+    fn pairing_prefers_the_routed_address_and_stays_empty_offline() {
         let ip = |s: &str| s.parse::<std::net::Ipv4Addr>().unwrap();
         let found = vec![ip("192.168.1.20"), ip("172.24.0.1"), ip("192.168.1.20")];
         assert_eq!(
@@ -902,7 +913,7 @@ mod tests {
             ["192.168.1.20", "172.24.0.1"]
         );
         assert_eq!(order_addresses(found, None), ["172.24.0.1", "192.168.1.20"]);
-        assert_eq!(order_addresses(vec![], None), ["127.0.0.1"]);
+        assert!(order_addresses(vec![], None).is_empty());
     }
     #[test]
     fn cancelled_invite_cannot_pair_or_consume_its_replacement() {
@@ -1006,7 +1017,8 @@ mod tests {
             ),
             Err(ureq::Error::Status(401, _))
         ));
-        let incoming = json!({"senderId":"phone","senderName":"Phone","dataFormatVersion":3,
+        let long_name = format!("{} East", "N".repeat(55));
+        let incoming = json!({"senderId":"phone","senderName":long_name,"dataFormatVersion":3,
             "decks":[{"name":"Sample"},{"name":"Removed","deleted":true}]})
         .to_string();
         let send = || {
@@ -1026,6 +1038,7 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(15));
             }
             let prompt = host.status().2.unwrap();
+            assert!(prompt.detail.contains(&long_name));
             assert_eq!(prompt.decks.len(), 1);
             assert!(prompt.decks[0].starts_with("Sample"));
             host.answer(&prompt.id, false).unwrap();
@@ -1035,7 +1048,8 @@ mod tests {
         let token = std::thread::scope(|scope| {
             let request = scope.spawn(|| {
                 agent.post(&format!("{url}/pair")).send_string(
-                    &json!({"deviceId":"test","deviceName":"Test","nonce":"example"}).to_string(),
+                    &json!({"deviceId":"test","deviceName":long_name,"nonce":"example"})
+                        .to_string(),
                 )
             });
             for _ in 0..100 {
@@ -1045,6 +1059,7 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(15))
             }
             assert!(host.status().2.unwrap().number == number(&host.host.fp, "example"));
+            assert!(host.status().2.unwrap().detail.contains(&long_name));
             assert!(host.answer("expired", true).is_err());
             let uid = host.status().2.unwrap().id;
             host.answer(&uid, true).unwrap();

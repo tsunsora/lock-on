@@ -50,12 +50,14 @@ final class ExchangeTools {
     }
     static View page(MainActivity a,String section) {
         LinearLayout body=EditorPages.column(a);
-        body.setPadding(a.dp(16),a.dp(8),a.dp(16),a.dp(BOTTOM_PADDING));
+        int bottom=a.shortLandscape()?8:BOTTOM_PADDING;
+        body.setPadding(a.dp(16),a.dp(8),a.dp(16),a.dp(bottom));
         if("TEXT".equals(section))editor(a,body);
         else new Export(a,body);
         return body;
     }
     private static void editor(MainActivity a,LinearLayout body) {
+        String deck=a.editorState.key;
         EditText field=new EditText(a);
         field.setEnabled(false);
         field.setContentDescription("Deck list");
@@ -67,16 +69,44 @@ final class ExchangeTools {
         field.setPadding(a.dp(12),a.dp(12),a.dp(12),a.dp(12));
         field.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|
             android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        body.addView(field,new LinearLayout.LayoutParams(-1,0,1));
+        field.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         LinearLayout actions=a.box(false);
         actions.setTag(FOOTER);
         TextView undo=a.button("Undo edits",null),apply=a.primary("Apply to deck",null);
-        EditorPages.split(actions,undo,0);EditorPages.split(actions,apply,8);
-        EditorPages.add(body,actions,12);
+        if(a.shortLandscape()){
+            body.setOrientation(LinearLayout.HORIZONTAL);
+            body.addView(field,new LinearLayout.LayoutParams(0,-1,1));
+            actions.setOrientation(LinearLayout.VERTICAL);
+            EditorPages.add(actions,undo,0);EditorPages.add(actions,apply,6);
+            ScrollView rail=new MobileScroll.Panel(a);
+            rail.addView(actions);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.dp(152),-1);
+            lp.setMarginStart(a.dp(8));body.addView(rail,lp);
+            // A landscape keyboard can leave only 64 dp above it. Spend that
+            // height on two lines of text and put both actions in a single row.
+            body.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+                boolean tight=b-t<a.dp(118);
+                if(undo.getParent()!=actions||tight==(actions.getOrientation()==LinearLayout.HORIZONTAL))return;
+                int inset=a.dp(tight?0:8),inner=a.dp(tight?3:12);
+                body.setPadding(a.dp(16),inset,a.dp(16),inset);
+                field.setPadding(a.dp(12),inner,a.dp(12),inner);
+                actions.setOrientation(tight?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
+                undo.setLayoutParams(tight?a.flex():new LinearLayout.LayoutParams(-1,-2));
+                LinearLayout.LayoutParams second=tight?a.flex():new LinearLayout.LayoutParams(-1,-2);
+                if(tight)second.setMarginStart(a.dp(6));else second.topMargin=a.dp(6);
+                apply.setLayoutParams(second);
+                lp.width=a.dp(tight?310:152);
+                rail.setLayoutParams(lp);
+            });
+        }else{
+            body.addView(field,new LinearLayout.LayoutParams(-1,0,1));
+            EditorPages.split(actions,undo,0);EditorPages.split(actions,apply,8);
+            EditorPages.add(body,actions,12);
+        }
         enable(undo,false);enable(apply,false);
         a.query("exchange","text",0,reply->{
-            if(!body.isAttachedToWindow())return;
-            String original=reply.optString("text");
+            if(!body.isAttachedToWindow()||!deck.equals(a.editorState.key))return;
+            String original=reply.optString("text"),source=reply.optString("source");
             field.setText(original);
             field.setEnabled(a.editable);
             if(!a.editable){
@@ -84,28 +114,69 @@ final class ExchangeTools {
                 EditorPages.add(actions,a.text("This deck is read-only.",14,a.SUB,false),0);
                 return;
             }
+            DeckDrafts.Entry draft=a.drafts.open(deck,source,original);
+            if(draft.text!=null){
+                field.setText(draft.text);
+                field.setSelection(draft.start,draft.end);
+                field.post(()->{
+                    if(field.getLayout()==null)return;
+                    int limit=field.getLayout().getHeight()+field.getCompoundPaddingTop()+field.getCompoundPaddingBottom()-field.getHeight();
+                    field.scrollTo(0,Math.max(0,Math.min(draft.scroll,limit)));
+                });
+                enable(undo,true);enable(apply,true);
+            }
+            field.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+                public void onViewAttachedToWindow(View v){}
+                public void onViewDetachedFromWindow(View v){
+                    draft.position(field.getSelectionStart(),field.getSelectionEnd(),field.getScrollY());
+                }
+            });
             field.addTextChangedListener(new android.text.TextWatcher(){
                 public void beforeTextChanged(CharSequence s,int start,int count,int after){}
                 public void onTextChanged(CharSequence s,int start,int before,int count){}
                 public void afterTextChanged(android.text.Editable s){
                     boolean dirty=!TextUtils.equals(s,original);
+                    if(dirty)draft.edit(s.toString());else draft.clear();
                     enable(undo,dirty);enable(apply,dirty);
                 }
             });
-            undo.setOnClickListener(v->field.setText(original));
-            apply.setOnClickListener(v->{
-                if(!a.ready)return;
-                String edited=field.getText().toString();
-                String change="{\"source\":"+JSONObject.quote(reply.optString("source"))
-                    +",\"text\":"+JSONObject.quote(edited)+"}";
-                a.query("exchange",change,6,result->{
-                    if(!body.isAttachedToWindow()||!TextUtils.equals(edited,field.getText()))return;
-                    a.alert("Replace name, tags and card list?")
-                        .setMessage(result.optString("preview"))
-                        .setNegativeButton("Keep editing",null)
-                        .setPositiveButton("Save changes",(d,i)->a.apply("replaceList",change,0,
-                            ()->a.saved("Deck updated from the list"))).show();
-                });
+            undo.setOnClickListener(v->{
+                if(!a.ready||!deck.equals(a.editorState.key))return;
+                draft.clear();
+                a.phone.showEditor("TEXT",false);
+            });
+            apply.setOnClickListener(v->review(a,field,draft));
+        });
+    }
+    private static void review(MainActivity a,EditText field,DeckDrafts.Entry draft){
+        if(!a.ready||draft.text==null||!draft.deck.equals(a.editorState.key))return;
+        String edited=draft.text;
+        java.util.function.BooleanSupplier active=()->field.isAttachedToWindow()
+            &&draft.deck.equals(a.editorState.key)&&edited.equals(draft.text);
+        // Review against the current deck. Rust checks this exact revision
+        // again on Save, even if another update arrives during confirmation.
+        a.query("exchange","text",0,current->{
+            if(!active.getAsBoolean())return;
+            String now=current.optString("source");
+            String change=DeckTools.obj("source",now,"text",edited).toString();
+            a.query("exchange",change,6,result->{
+                if(!active.getAsBoolean())return;
+                boolean changed=!draft.source.equals(now);
+                String before=changed?"Saved deck\n"+current.optString("text")+"\n\nYour draft\n":"";
+                a.alert(changed?"Deck changed. Replace the saved list?":"Replace name, tags and card list?")
+                    .setMessage(before+result.optString("preview"))
+                    .setNegativeButton("Keep editing",null)
+                    .setPositiveButton("Save changes",(d,i)->{
+                        if(!a.ready||!active.getAsBoolean())return;
+                        a.apply("replaceList",change,0,()->{
+                            draft.applied(edited);
+                            if(a.phone.editor()&&a.phone.section().equals("TEXT")&&draft.deck.equals(a.editorState.key))
+                                a.phone.showEditor("TEXT",false);
+                            a.saved("Deck updated from the list");
+                        });
+                    }).show();
+            },error->{
+                if(active.getAsBoolean())a.show("Check the deck list",error);
             });
         });
     }
@@ -124,15 +195,30 @@ final class ExchangeTools {
             order=prefs(a).getInt("order",0);
             tools=a.box(false);actions=a.box(false);pane=new FrameLayout(a);
             actions.setTag(FOOTER);
-            EditorPages.add(body,EditorPages.tabs(a,new String[]{"List","Image","QR code"},null,0,i->{
+            LinearLayout bar=body;
+            boolean compact=a.shortLandscape();
+            if(compact){
+                // Keep the whole preview tappable on landscape phones, including at large text.
+                body.setOrientation(LinearLayout.HORIZONTAL);
+                body.addView(pane,new LinearLayout.LayoutParams(0,-1,1));
+                bar=EditorPages.column(a);
+                ScrollView rail=new MobileScroll.Panel(a);
+                rail.addView(bar);
+                LinearLayout.LayoutParams split=new LinearLayout.LayoutParams(a.dp(276),-1);
+                split.setMarginStart(a.dp(12));
+                body.addView(rail,split);
+            }
+            EditorPages.add(bar,EditorPages.tabs(a,new String[]{"List","Image","QR code"},null,0,i->{
                 if(tab!=i){tab=i;show();}
             }),0);
             pane.setBackground(a.pill(a.PANEL,12));pane.setClipToOutline(true);
-            EditorPages.add(body,tools,8);
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,0,1);
-            lp.topMargin=a.dp(8);
-            body.addView(pane,lp);
-            EditorPages.add(body,actions,12);
+            EditorPages.add(bar,tools,compact?4:8);
+            if(!compact){
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,0,1);
+                lp.topMargin=a.dp(8);
+                body.addView(pane,lp);
+            }
+            EditorPages.add(bar,actions,compact?4:12);
             body.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
                 public void onViewAttachedToWindow(View v){show();}
                 public void onViewDetachedFromWindow(View v){generation++;}
@@ -164,7 +250,9 @@ final class ExchangeTools {
                     .setNegativeButton("Cancel",null).show()));
             boolean qr=tab==2;
             if(tab!=0&&a.total==0&&(!qr||!hasResources())){
-                pane.addView(EditorPages.empty(a,"No cards to export",qr?"Add main or resource cards.":"Add cards to the main deck."),-1,-1);
+                ScrollView empty=new MobileScroll.Panel(a);empty.setFillViewport(true);
+                empty.addView(EditorPages.empty(a,"No cards to export",qr?"Add main or resource cards.":"Add cards to the main deck."));
+                pane.addView(empty,-1,-1);
                 return;
             }
             TextView status=a.text(tab==0?"Loading list…":qr?"Preparing QR code…":"Preparing image…",14,a.SUB,false);
@@ -260,7 +348,7 @@ final class ExchangeTools {
         EditText field = new EditText(a);
         field.setText(input);
         field.setSelection(field.length());
-        field.setHint("# Deck name\n4 GD01-001\n// Side deck\n2 GD01-002");
+        field.setHint("Paste a deck list");
         field.setMinLines(5);
         field.setMaxLines(12);
         field.setGravity(Gravity.TOP | Gravity.START);
@@ -269,6 +357,10 @@ final class ExchangeTools {
             .setNeutralButton("Open file",(d,i)->openFile(a))
             .setPositiveButton("Review",null)
             .setNegativeButton("Cancel",null).show();
+        a.query("exchange","example",0,reply->{
+            String sample=reply.optString("text");
+            if(dialog.isShowing()&&!sample.isEmpty())field.setHint("# Deck name\n"+sample);
+        });
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String text=field.getText().toString();
             if(text.trim().isEmpty()){field.setError("Paste a list or open a file.");return;}

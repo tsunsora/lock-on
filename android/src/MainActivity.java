@@ -61,6 +61,7 @@ public final class MainActivity extends Activity {
     FilterButton filterButton;
     boolean grid;
     final CatalogTools tools=new CatalogTools(this);
+    DeckDrafts drafts;
     AppUpdates updates;
     private volatile JSONObject preferences=new JSONObject();
     private volatile JSONObject cardFile;
@@ -271,7 +272,28 @@ public final class MainActivity extends Activity {
     // their hit areas untouched, including when a deck tab switches layouts.
     final class CardGrid extends MobileScroll.Grid {
         private int reveal=-1;
-        CardGrid(){super(MainActivity.this);}
+        private final TextPaint identifier=new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        CardGrid(){
+            super(MainActivity.this);
+            identifier.setColor(SUB);identifier.setTextAlign(Paint.Align.CENTER);
+            identifier.setTextSize(dp(11));
+        }
+        @Override protected void dispatchDraw(Canvas canvas){
+            super.dispatchDraw(canvas);
+            // A row can stop with just its quantity strip above a different
+            // card. Identify those controls without moving any tap targets.
+            if(!phone.editor()||getChildCount()==0)return;
+            for(int i=0;i<getChildCount();i++){
+                Row row=(Row)getChildAt(i);
+                if(!row.tile||row.getTop()>=getPaddingTop())break;
+                if(row.info==null||row.info.getVisibility()!=VISIBLE||row.card==null)continue;
+                int bottom=row.getBottom();
+                if(bottom-getPaddingTop()>dp(72)||bottom-getPaddingTop()<dp(14))continue;
+                CharSequence text=TextUtils.ellipsize(row.card.optString("id"),identifier,
+                    row.getWidth()-dp(6),TextUtils.TruncateAt.MIDDLE);
+                canvas.drawText(text,0,text.length(),(row.getLeft()+row.getRight())*.5f,bottom-dp(2),identifier);
+            }
+        }
         void revealCards(){reveal=motion()&&isShown()?generation:-1;}
         @Override protected void onDetachedFromWindow(){
             reveal=-1;
@@ -369,6 +391,98 @@ public final class MainActivity extends Activity {
     void preparePopup(Dialog dialog){
         trackPopup(dialog);
         dialog.getWindow().setWindowAnimations(motion()?getResources().getIdentifier("LockOnPopupMotion","style",getPackageName()):0);
+    }
+    // AlertDialog scrolls its own button row when actions stack at large text sizes.
+    // Keep these forms in one scroll area with a separately measured action bar.
+    final class InputDialog extends Dialog {
+        final LinearLayout body=box(true),footer=box(false);
+        final TextView accept;
+        View secondary;
+        void styleField(EditText field,int accent){
+            styleInput(field,accent);
+            field.setMinHeight(dp(48));
+            field.setPadding(dp(12),dp(6),dp(12),dp(6));
+            field.setImeOptions(field.getImeOptions()|android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        }
+        InputDialog(String title,String action,boolean danger){
+            super(MainActivity.this);
+            requestWindowFeature(Window.FEATURE_NO_TITLE);
+            setTitle(title);
+            TextView heading=heading(title,20);
+            heading.setPadding(dp(4),dp(4),dp(4),dp(12));
+            if(Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
+            body.addView(heading,F,W);
+            ScrollView scroll=new MobileScroll.Panel(MainActivity.this){
+                @Override protected int computeScrollDeltaToGetChildRectOnScreen(Rect rect){
+                    // The IME requests just the cursor rectangle. In a single
+                    // row keep the whole field visible, including its outline.
+                    View field=findFocus();
+                    if(getHeight()<dp(120)&&field instanceof EditText&&field.getHeight()<=getHeight()){
+                        Rect bounds=new Rect();
+                        field.getDrawingRect(bounds);
+                        offsetDescendantRectToMyCoords(field,bounds);
+                        return bounds.top-getScrollY();
+                    }
+                    return super.computeScrollDeltaToGetChildRectOnScreen(rect);
+                }
+            };
+            scroll.setFadingEdgeLength(0);
+            scroll.setSmoothScrollingEnabled(false);
+            scroll.addView(body,F,W);
+            // On a landscape phone the keyboard can leave just one row.
+            // Keep the focused input beside Cancel without reparenting it
+            // (which would break the keyboard connection and Next action).
+            LinearLayout panel=new LinearLayout(MainActivity.this){
+                @Override protected void onMeasure(int width,int height){
+                    int room=MeasureSpec.getSize(height);
+                    boolean inline=room<dp(120)&&MeasureSpec.getSize(width)>=dp(400);
+                    setOrientation(inline?HORIZONTAL:VERTICAL);
+                    int inset=inline?0:dp(8);
+                    setPadding(dp(12),inset,dp(12),inset);
+                    heading.setVisibility(room<dp(220)?GONE:VISIBLE);
+                    if(secondary!=null)secondary.setVisibility(inline?GONE:VISIBLE);
+                    LayoutParams content=(LayoutParams)scroll.getLayoutParams();
+                    content.width=inline?0:F;
+                    content.height=inline?F:W;
+                    content.setMarginEnd(inline?0:-dp(12));
+                    footer.setPaddingRelative(inline?dp(12):0,0,0,0);
+                    footer.getLayoutParams().width=inline?W:F;
+                    super.onMeasure(width,height);
+                }
+            };
+            panel.setPadding(dp(12),dp(8),dp(12),dp(8));
+            panel.setGravity(Gravity.CENTER_VERTICAL);
+            // ScrollView restores the field's old position as the keyboard
+            // resizes it. Recalculate after the heading and fields have moved.
+            scroll.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+                if(b-t==ob-ot)return;
+                scroll.post(()->{
+                    View focus=scroll.findFocus();
+                    if(!(focus instanceof EditText))return;
+                    Rect bounds=new Rect();
+                    focus.getDrawingRect(bounds);
+                    scroll.offsetDescendantRectToMyCoords(focus,bounds);
+                    if(bounds.top<scroll.getScrollY()||bounds.bottom>scroll.getScrollY()+scroll.getHeight())
+                        scroll.scrollTo(0,bounds.top);
+                });
+            });
+            MobileScroll.addInGutter(panel,scroll,W);
+            footer.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+            TextView cancel=button("Cancel",v->dismiss());
+            accept=button(action,null);
+            accept.setBackground(pill(danger?(DANGER&0xffffff)|0x22000000:SELECTED,16));
+            if(danger)accept.setTextColor(DANGER);
+            footer.addView(cancel,W,W);
+            footer.addView(accept,W,W);
+            panel.addView(footer,F,W);
+            setContentView(panel);
+            Window w=getWindow();
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+            w.setBackgroundDrawable(new android.graphics.drawable.InsetDrawable(pill(PANEL,24),dp(8)));
+            w.setLayout(Math.min(dp(600),getResources().getDisplayMetrics().widthPixels),W);
+            preparePopup(this);
+        }
     }
     void styleInput(EditText field,int accent){
         field.setSingleLine();field.setTextSize(16*fontScale);
@@ -504,7 +618,7 @@ public final class MainActivity extends Activity {
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));
         systemBars();
         updates=AppUpdates.get(this);
-        grid=getPreferences(0).getBoolean("grid",true);
+        grid=getPreferences(0).getBoolean("grid",!shortLandscape());
         fontScale=getPreferences(0).getFloat("scale",1f);
         if(state!=null){
             selectedArchive=state.getString("selectedArchive");
@@ -512,7 +626,9 @@ public final class MainActivity extends Activity {
             savedTour=state.getBundle("tour");
         }
         phone=new PhoneShell(this,state);
-        editorState.retain((EditorState.Saved)getLastNonConfigurationInstance());
+        EditorState.Saved prior=(EditorState.Saved)getLastNonConfigurationInstance();
+        drafts=prior==null?new DeckDrafts():prior.drafts;
+        editorState.retain(prior);
         setContentView(phone.root);
         if(state==null)launch=new LaunchScreen(this);
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,this::onBackPressed);
@@ -533,6 +649,10 @@ public final class MainActivity extends Activity {
             return true;
         }
         return super.dispatchTouchEvent(event);
+    }
+    boolean shortLandscape(){
+        android.content.res.Configuration c=getResources().getConfiguration();
+        return c.screenHeightDp<480&&c.screenWidthDp>=520;
     }
     String currentPage(){return phone==null?"":phone.page();}
     void showPage(String page){phone.show(page,true);}
@@ -632,11 +752,16 @@ public final class MainActivity extends Activity {
         if(tags.length()>0)body.append("\nTags · ").append(lines(tags).replace("\n\n",", "));
         body.append("\nMatches · ").append(snapshot.optJSONArray("matches").length());
         JSONArray entries=snapshot.optJSONArray("entries");
-        for(int i=0;i<entries.length();i++){
-            JSONObject e=entries.optJSONObject(i);
-            body.append("\n").append(e.optString("section")).append(" · ").append(e.optInt("quantity"))
-                .append(" × ").append(e.optString("cardNumber"));
-            if(!e.isNull("printingId"))body.append(" (").append(e.optString("printingId")).append(")");
+        for(String group:new String[]{"MAIN","RESOURCE","CONSIDERING"}){
+            boolean first=true;
+            for(int i=0;i<entries.length();i++){
+                JSONObject e=entries.optJSONObject(i);
+                if(!group.equals(e.optString("section")))continue;
+                if(first)body.append("\n\n").append(group.equals("MAIN")?"Main":group.equals("RESOURCE")?"Resources":"Side deck");
+                first=false;
+                body.append("\n").append(e.optInt("quantity")).append(" × ").append(e.optString("cardNumber"));
+                if(!e.isNull("printingId"))body.append(" (").append(e.optString("printingId")).append(")");
+            }
         }
         show(snapshot.optString("name"),body.toString().trim());
     }
@@ -941,10 +1066,10 @@ public final class MainActivity extends Activity {
                         if(previous!=null){render(previous,true);editorState.restore(inDeck);}
                         else if(change)filter.run();
                         else if(searchOnly){
-                            phone.browser.loadFailed();
+                            phone.browser.loadFailed(ex.getMessage());
                             tools.resultsChanged();
                         }
-                        problem(ex.getMessage());
+                        if(!searchOnly)problem(ex.getMessage());
                     }
                     if(incomplete!=null)incomplete.run();
                 });
@@ -1296,7 +1421,7 @@ public final class MainActivity extends Activity {
             qty.setMaxWidth(dp(32));
             step.addView(qty,W,F);
             step.addView(plus,new LinearLayout.LayoutParams(0,F,1));
-            add.setBackground(pill(RAISED,10));
+            add.setBackground(pill(BG,10));
             add.setAutoSizeTextTypeUniformWithConfiguration(10,15,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             add.setPadding(dp(4),0,dp(4),0);
             add.setMinHeight(0);add.setMaxLines(1);
@@ -1318,13 +1443,13 @@ public final class MainActivity extends Activity {
             // The first and last copy exchange Add and the stepper. Blend
             // their surfaces without translating or fading either button.
             if(!copies||(delta>0&&"1".contentEquals(qty.getText()))){
-                int start=copies?RAISED:PANEL;
+                int start=copies?BG:PANEL;
                 if(controlChange!=null&&controlChange.isRunning()){
                     start=(int)controlChange.getAnimatedValue();
                     controlChange.end();
                 }
                 GradientDrawable surface=(GradientDrawable)(copies?step:add).getBackground();
-                controlChange=ValueAnimator.ofArgb(start,copies?PANEL:RAISED);
+                controlChange=ValueAnimator.ofArgb(start,copies?PANEL:BG);
                 controlChange.setDuration(140);controlChange.setInterpolator(ease);
                 controlChange.addUpdateListener(v->surface.setColor((int)v.getAnimatedValue()));
                 controlChange.start();
@@ -1393,7 +1518,7 @@ public final class MainActivity extends Activity {
             copyAvailable(plus,canAdd);
             add.setEnabled(canAdd);add.setAlpha(canAdd?1f:.38f);
             boolean outside=!side&&q==0&&phone.browser.offColor(card.optJSONArray("colors"));
-            String action=!canAdd?"Limit":outside?"Off-color":"Add";
+            String action=!canAdd?"Limit":outside?"Add off-color":"Add";
             if(!action.contentEquals(add.getText()))add.setText(action);
             add.setTextColor(outside?GOLD:MINT);
             String deck=side?"side deck":"main deck",name=card.optString("name");

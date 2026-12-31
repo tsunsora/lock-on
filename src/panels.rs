@@ -290,11 +290,10 @@ impl State {
             {
                 return self.after_pairing(a, &peer);
             }
-            if a.get_screen() == 4 && matches!(dialog, 0 | 40) {
-                let addresses = sync.addresses();
-                let address = &addresses[self.panels.address % addresses.len()];
-                if a.get_address_count() != addresses.len() as i32
-                    || self.panels.link != sync.uri(address, &code)
+            if a.get_screen() == 4 && matches!(dialog, 0 | 40 | 41) {
+                let (count, target) = sync.pairing(self.panels.address, &code);
+                if a.get_address_count() != count as i32
+                    || self.panels.link != target.map(|(_, uri)| uri).unwrap_or_default()
                     || self.panels.notice != notice
                     || self.panels.devices != self.available_devices(nearby)?
                     || self.panels.devices.iter().enumerate().any(|(i, p)| {
@@ -720,26 +719,38 @@ impl State {
             return Ok(());
         };
         let (code, notice, _, nearby) = s.status();
-        let addresses = s.addresses();
-        let address = &addresses[self.panels.address % addresses.len()];
-        let uri = s.uri(address, &code);
-        a.set_address_count(addresses.len() as i32);
-        if self.panels.link != uri {
-            let qr = exchange::qr(&uri, 600)?;
-            a.set_pair_image(Image::from_rgb8(
-                SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(
-                    qr.as_raw(),
-                    qr.width(),
-                    qr.height(),
-                ),
-            ));
-            self.panels.link = uri;
-            a.set_pair_address(format!("{address}:{}", s.port).into());
-            a.set_pair_code(code.into());
+        let (count, target) = s.pairing(self.panels.address, &code);
+        a.set_address_count(count as i32);
+        if let Some((address, uri)) = target {
+            if self.panels.link != uri {
+                let qr = exchange::qr(&uri, 600)?;
+                a.set_pair_image(Image::from_rgb8(
+                    SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(
+                        qr.as_raw(),
+                        qr.width(),
+                        qr.height(),
+                    ),
+                ));
+                self.panels.link = uri;
+                a.set_pair_address(address.into());
+                a.set_pair_code(code.into());
+            }
+        } else {
+            self.panels.link.clear();
+            a.set_pair_image(Default::default());
+            a.set_pair_address(Default::default());
+            a.set_pair_code(Default::default());
+            if a.get_dialog() == 40 {
+                a.set_dialog(0);
+            }
         }
         self.panels.notice = notice.clone();
-        a.set_sync_notice(notice.into());
         let peers = self.available_devices(nearby)?;
+        a.set_sync_notice(if count == 0 && !peers.is_empty() && notice.is_empty() {
+            "Connect both devices to the same local network to pair.".into()
+        } else {
+            notice.into()
+        });
         let mut waiting = vec![];
         a.set_sync_peers(items(
             peers
@@ -881,11 +892,12 @@ impl State {
                     s.new_code();
                 }
                 if cmd == "address" {
-                    self.panels.address = (self.panels.address + 1) % s.addresses().len();
+                    self.panels.address =
+                        (self.panels.address + 1) % a.get_address_count().max(1) as usize;
                 }
                 self.sync_panel(a)?;
                 // The code is already on the page when no device has been found.
-                if cmd == "sync-address" {
+                if cmd == "sync-address" && a.get_address_count() > 0 {
                     show(a, "Pair a phone", 40);
                 }
             }
@@ -936,7 +948,7 @@ impl State {
                         return self.confirm_offer(a, "share");
                     }
                 } else {
-                    show(a, &format!("Sync with {name}"), 22);
+                    show(a, "Sync libraries", 22);
                 }
             }
             "choose" if dialog == 22 => {
@@ -1154,6 +1166,7 @@ impl State {
                     Default::default()
                 });
                 a.set_pasting_list(pasting);
+                a.set_import_example(exchange::example(&self.catalog).into());
                 a.set_import_summary("".into());
                 a.set_import_backup(false);
                 show(a, if pasting { "New deck" } else { "Import decks" }, 18);
@@ -1457,27 +1470,22 @@ impl State {
         let n = a.get_send_count();
         let (title, question, confirm) = match kind {
             "invite" => (
-                format!("Pair with {name}?"),
-                "Confirm the same number on both devices to allow syncing over Wi-Fi.".into(),
+                "Pair a device?".to_owned(),
+                format!(
+                    "Pair with {name}?\nConfirm the same number on both devices to allow syncing over Wi-Fi."
+                ),
                 "Pair",
             ),
             "forget" => (
-                format!("Forget {name}?"),
-                "This device will need to pair again. Saved decks will stay on both devices."
-                    .into(),
+                "Forget this device?".into(),
+                format!("{name} will need to pair again. Saved decks will stay on both devices."),
                 "Forget",
             ),
             "share" => (
+                format!("Send {}?", plural(n as usize, "deck")),
                 format!(
-                    "Send {} to {name}?",
-                    if n == 1 {
-                        "1 deck".into()
-                    } else {
-                        format!("{n} decks")
-                    }
+                    "To {name}\nCopies include notes, tags and covers. Folders and match history stay here."
                 ),
-                "Copies include notes, tags and covers. Folders and match history stay here."
-                    .into(),
                 "Send",
             ),
             "TAKE" => (
@@ -1488,9 +1496,9 @@ impl State {
                 "Replace",
             ),
             "GIVE" => (
-                format!("Replace everything on {name}?"),
+                "Replace the other library?".into(),
                 format!(
-                    "The library, settings and card list on {name} will match this computer. Decks only on {name} will be removed."
+                    "{name} will use this computer’s library, settings and card list. Decks only on the other device will be removed."
                 ),
                 "Replace",
             ),
@@ -1577,7 +1585,8 @@ impl State {
             assert_eq!(self.panels.pending, mode);
             if mode != "MERGE" {
                 assert_eq!(a.get_dialog(), 23);
-                assert_eq!(a.get_heading().contains(name), mode == "GIVE");
+                assert!(a.get_sync_detail().contains(name));
+                assert_eq!(a.get_heading().contains("this computer"), mode == "TAKE");
                 assert!(!self.sync.as_ref().unwrap().feedback(&peer).1);
                 self.act(a, "choose", 1)?;
             }
@@ -1604,6 +1613,7 @@ impl State {
         self.act(a, "send-picked", 0)?;
         assert_eq!(a.get_dialog(), 23);
         assert_eq!(a.get_sync_confirm(), "Send");
+        assert!(a.get_sync_detail().contains(name));
         self.act(a, "choose", 1)?;
         assert!(self.sync.as_ref().unwrap().feedback(&peer).1);
         self.act(a, "stop-sync", i)?;

@@ -17,7 +17,8 @@ final class BrowserPage {
     private static final String[] TYPES={"Unit","Pilot","Command","Base","Resource"};
     private final MainActivity a;
     final LinearLayout root,content;
-    private final LinearLayout hero,identity,deckColors,toolbar,actions,quick,searchRow,gridPage,sideTarget,emptyBox;
+    private final LinearLayout hero,identity,deckColors,toolbar,actions,quick,searchRow,gridPage,sideTarget;
+    private final ScrollView emptyBox;
     final LinearLayout rules;
     private final TextView targetLabel,legal,clear,catalogSort,heading,types,categoryMenu,emptyAction,typingCount,emptyHint;
     private final TextView[] targets=new TextView[2],swatches=new TextView[CardColor.NAMES.size()];
@@ -68,12 +69,14 @@ final class BrowserPage {
         for(View v:new View[]{a.list,emptyBox})
             if(v.getVisibility()==View.VISIBLE)v.setVisibility(View.INVISIBLE);
     }
-    void loadFailed(){
+    void loadFailed(String reason){
         // The last successful rows may belong to a different page or search.
         waiting=false;failed=true;resultCount();
         a.list.setVisibility(View.GONE);
         categoryMenu.setVisibility(View.GONE);
-        emptyHint.setVisibility(View.GONE);
+        emptyHint.setText(reason);
+        emptyHint.setVisibility(TextUtils.isEmpty(reason)?View.GONE:View.VISIBLE);
+        emptyBox.scrollTo(0,0);
         a.empty.setText("Could not load cards");
         emptyAction.setText("Try again");
         emptyAction.setVisibility(View.VISIBLE);
@@ -91,7 +94,8 @@ final class BrowserPage {
         tools=a.box(true);
         toolPane=landscape?new MobileScroll.Panel(a):null;
         root=a.box(true);root.setGravity(Gravity.TOP);
-        hero=a.box(false);hero.setPadding(dp(2),dp(8),dp(4),dp(8));
+        int padding=a.shortLandscape()?0:dp(8);
+        hero=a.box(false);hero.setPadding(dp(2),padding,dp(4),padding);
         hero.addView(a.iconButton("back","Back to decks",v->a.showPage("DECKS")),dp(48),dp(48));
         cover=new ImageView(a);cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
         cover.setBackground(a.pill(a.PANEL,11));cover.setClipToOutline(true);
@@ -104,10 +108,13 @@ final class BrowserPage {
         a.title=a.heading("",19);a.title.setMaxLines(2);a.title.setEllipsize(TextUtils.TruncateAt.END);
         Drawable pencil=a.icon("edit",a.SUB);pencil.setBounds(0,0,dp(16),dp(16));
         a.title.setCompoundDrawablesRelative(null,null,pencil,null);a.title.setCompoundDrawablePadding(dp(8));
-        LinearLayout nameplate=a.box(true);
+        LinearLayout nameplate=a.box(!a.shortLandscape());
         nameplate.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-        nameplate.addView(a.title,a.W,a.W);
-        deckColors=a.box(false);deckColors.setPadding(0,dp(4),0,0);
+        if(a.shortLandscape()){
+            a.title.setMaxLines(1);
+            nameplate.addView(a.title,a.flex());
+        }else nameplate.addView(a.title,a.W,a.W);
+        deckColors=a.box(false);deckColors.setPadding(0,a.shortLandscape()?0:dp(4),0,0);
         nameplate.addView(deckColors,a.W,a.W);
         identity.addView(nameplate,a.flex());
         identity.setOnClickListener(v->DeckTools.metadata(a));a.interactive(identity,12);
@@ -291,13 +298,16 @@ final class BrowserPage {
         a.list.setSelector(new ColorDrawable(Color.TRANSPARENT));
         a.list.setSaveEnabled(false);a.list.setAdapter(a.adapter);
         gridPage.addView(a.list,stretch());
-        emptyBox=a.box(true);emptyBox.setGravity(Gravity.CENTER);
-        emptyBox.setPadding(dp(18),dp(8),dp(18),dp(8));
+        emptyBox=new MobileScroll.Panel(a);emptyBox.setFillViewport(true);
+        LinearLayout message=a.box(true);message.setGravity(Gravity.CENTER);
+        message.setPadding(dp(18),dp(8),dp(18),dp(8));
+        emptyBox.addView(message,a.F,a.W);
         a.empty=a.heading("",18);a.empty.setGravity(Gravity.CENTER);
-        emptyBox.addView(a.empty,a.F,a.W);
+        a.empty.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        message.addView(a.empty,a.F,a.W);
         emptyHint=a.text("",14,a.SUB,false);emptyHint.setGravity(Gravity.CENTER);
         emptyHint.setLineSpacing(dp(3),1);emptyHint.setMaxWidth(dp(282));
-        emptyHint.setPadding(0,dp(8),0,0);emptyBox.addView(emptyHint,a.W,a.W);
+        emptyHint.setPadding(0,dp(8),0,0);message.addView(emptyHint,a.W,a.W);
         emptyAction=a.primary("",v->{
             if(failed){await();a.refreshResults();}
             else if(a.inDeck)a.deckDetails();
@@ -311,7 +321,7 @@ final class BrowserPage {
         });
         emptyAction.setPadding(dp(20),0,dp(20),0);
         LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(a.W,a.W);ep.topMargin=dp(16);
-        emptyBox.addView(emptyAction,ep);gridPage.addView(emptyBox,stretch());
+        message.addView(emptyAction,ep);gridPage.addView(emptyBox,stretch());
         tools.setGravity(Gravity.TOP);tools.addView(quick,wide());tools.addView(searchRow,wide());
         if(landscape){
             toolPane.addView(tools,wide());gridPage.addView(toolPane,0,new LinearLayout.LayoutParams(dp(320),a.F));
@@ -334,7 +344,9 @@ final class BrowserPage {
         });
     }
     private void updateTargetLabel(){
-        if(targetLabel!=null)targetLabel.setVisibility(editor&&gridPage.getWidth()>=dp(432)?View.VISIBLE:View.GONE);
+        if(targetLabel==null)return;
+        targetLabel.setText(gridPage.getWidth()>=dp(432)?"Add to":"To");
+        targetLabel.setVisibility(editor&&gridPage.getWidth()>=dp(350)?View.VISIBLE:View.GONE);
     }
     private void fitTypeButton(){
         // Leave room for a complete card number when the keyboard closes and
@@ -408,10 +420,7 @@ final class BrowserPage {
         }else{
             JSONArray items=filters.optJSONArray("colors");
             if(items==null)items=new JSONArray();
-            if(filters.optBoolean("deck_colors")){
-                CatalogTools.put(filters,"deck_colors",false);
-                for(int i=0;i<colors.length();i++)items.put(colors.optString(i));
-            }
+            if(filters.optBoolean("deck_colors"))CatalogTools.put(filters,"deck_colors",false);
             if(contains(items,key)){
                 for(int i=items.length()-1;i>=0;i--)if(key.equals(items.optString(i)))items.remove(i);
             }else items.put(key);
@@ -433,12 +442,15 @@ final class BrowserPage {
         for(int i=0;i<2;i++)paintChip(targets[i],side==(i==1));
         if(match.getTag()==null||match.isSelected()!=auto){
             match.symbol(a.icon("palette",auto?a.MINT:a.SUB));
-            match.setContentDescription(auto?"Stop matching deck colors":"Match deck colors");
-            match.setTooltipText(match.getContentDescription());
             paintChip(match,auto);
         }
+        int room=Math.max(0,colorLimit-colors.length());
+        String description=auto?"Matching compatible cards. "+(room==0?"No more colors allowed":room==1?"One more color allowed":room+" more colors allowed")+". Tap to stop matching":"Match deck colors";
+        if(!TextUtils.equals(match.getContentDescription(),description)){
+            match.setContentDescription(description);match.setTooltipText(description);
+        }
         for(int i=0;i<CardColor.NAMES.size();i++){
-            boolean selected=contains(auto?colors:f.optJSONArray("colors"),CardColor.NAMES.get(i));
+            boolean selected=!auto&&contains(f.optJSONArray("colors"),CardColor.NAMES.get(i));
             swatches[i].setSelected(selected);
         }
         JSONArray selected=f.optJSONArray("types");
@@ -496,9 +508,10 @@ final class BrowserPage {
     }
     void keyboard(boolean open){
         boolean compact=open&&a.search.hasFocus()&&browsing()&&(!editor||split==null);
+        boolean writing=open&&(section.equals("TEXT")||section.equals("MATCHES"));
+        hero.setVisibility(editor&&!compact&&!writing?View.VISIBLE:View.GONE);
         if(typing==compact)return;
         typing=compact;searchInsets();
-        hero.setVisibility(editor&&!typing?View.VISIBLE:View.GONE);
         toolbar.setVisibility(typing?View.GONE:View.VISIBLE);
         quick.setVisibility(typing||deckPage()?View.GONE:View.VISIBLE);
         types.setVisibility(typing?View.GONE:View.VISIBLE);
@@ -573,7 +586,7 @@ final class BrowserPage {
         content.removeAllViews();
         View current=section.equals("TEXT")||section.equals("EXPORT")
             ?ExchangeTools.page(a,section):EditorPages.page(a,section);
-        if(section.equals("MATCHES")||section.equals("VERSIONS")||section.equals("ANALYSIS")){
+        if(!a.shortLandscape()&&(section.equals("MATCHES")||section.equals("VERSIONS")||section.equals("ANALYSIS"))){
             TextView title=a.heading(section.substring(0,1)+section.substring(1).toLowerCase(Locale.ROOT),21);
             title.setPadding(dp(16),dp(6),dp(16),dp(4));content.addView(title,a.F,a.W);
         }
@@ -591,7 +604,9 @@ final class BrowserPage {
         else ((GradientDrawable)fill.getBackground()).setColor(color);
     }
     void render(JSONObject reply,boolean full,boolean top){
+        int previousLimit=colorLimit;
         colorLimit=reply.optInt("colorLimit",2);
+        if(previousLimit!=colorLimit)filtersChanged();
         int limit=Math.max(1,reply.optInt("size",50));
         int tint=a.total>limit?a.DANGER:a.total==limit?a.GOLD:a.MINT;
         int bar=a.total==limit?a.GOLD_FILL:tint;
@@ -670,7 +685,7 @@ final class BrowserPage {
         int after=visible.length();
         if(!gridPage.isShown()||!a.tools.filterSheetClosed())return;
         if(before!=after&&!deckPage())a.roll(typing?typingCount:a.label,after-before);
-        if((before==0)!=(after==0)||(!typing&&after>0))showResults();
+        if((before==0)!=(after==0))showResults();
     }
     private void update(boolean top){
         if(resultsUnavailable())return;

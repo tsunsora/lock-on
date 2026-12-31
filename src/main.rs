@@ -289,19 +289,29 @@ impl State {
         art: Image,
         colors: &BTreeSet<&str>,
     ) -> Tile {
-        let count = self.deck().copies(&c.card_number, c.section(self.side));
-        let limit = self.catalog.rules.limit(c, self.side);
+        self.editor_tile_in(c, variant, art, colors, self.side)
+    }
+    fn editor_tile_in(
+        &self,
+        c: &Card,
+        variant: Option<usize>,
+        art: Image,
+        colors: &BTreeSet<&str>,
+        side: bool,
+    ) -> Tile {
+        let count = self.deck().copies(&c.card_number, c.section(side));
+        let limit = self.catalog.rules.limit(c, side);
         let tag = if count >= limit {
             "Max"
-        } else if !self.side && rules::outside(colors, &self.catalog, c) {
+        } else if !side && rules::outside(colors, &self.catalog, c) {
             "Off-color"
         } else {
             ""
         };
-        let other = self.deck().copies(&c.card_number, c.section(!self.side));
+        let other = self.deck().copies(&c.card_number, c.section(!side));
         Tile {
             other_section: if other > 0 {
-                format!("{} {other}", if self.side { "Main" } else { "Side" }).into()
+                format!("{} {other}", if side { "Main" } else { "Side" }).into()
             } else {
                 Default::default()
             },
@@ -320,7 +330,7 @@ impl State {
                 .unwrap_or_default(),
             row: 0,
             tag: tag.into(),
-            in_side: self.side,
+            in_side: side,
             ..c.browser_tile(art)
         }
     }
@@ -539,6 +549,19 @@ impl State {
             }),
         }
         a.set_matches(list.len() as i32);
+        // Keep the selected printing while it is still in the result set.
+        if screen == 1
+            && a.get_show_detail()
+            && let Some(first) = list.first()
+        {
+            let selected = a.get_detail().id;
+            if !list
+                .iter()
+                .any(|card| card.card_number == selected.as_str())
+            {
+                self.show_browser_card(a, first, 0);
+            }
+        }
         self.grid.borrow_mut().results = list
             .iter()
             .map(|c| self.catalog.by_id[&c.card_number])
@@ -955,7 +978,11 @@ impl State {
         if let Some(cmd) = practice {
             self.game(a, cmd);
         }
-        a.invoke_show_toast("Saved".into(), ToastKind::Success);
+        // A new revision invalidates an older Undo. Quantities, match results and
+        // the deck gauge already reflect a successful edit in place.
+        if a.get_undoable() {
+            a.invoke_dismiss_toast();
+        }
         Ok(())
     }
     // Existing copies keep their section, printing, sort order and filter
@@ -1019,9 +1046,19 @@ impl State {
             let variant = index.unwrap_or_else(|| self.preferred_in(c, self.deck(), side))
                 % c.variants.len().max(1);
             self.show_browser_card(a, c, variant);
-            let mut tile = self.tile_with_art(c, Some(variant), a.get_detail().art);
-            tile.in_side = side;
-            tile.count = self.deck().copies(id, editor_zone(c, self.deck(), side));
+            let mut tile = self.editor_tile_in(
+                c,
+                Some(variant),
+                a.get_detail().art,
+                &rules::colors(self.deck(), &self.catalog),
+                side,
+            );
+            let zone = editor_zone(c, self.deck(), side);
+            tile.count = self.deck().copies(id, zone);
+            if zone != c.section(side) || !c.playable() {
+                tile.limit = 0;
+            }
+            a.set_practice_inspect(false);
             a.set_detail(tile);
             a.set_dialog(3);
         }
@@ -1171,7 +1208,7 @@ impl State {
         };
         let input = || a.get_first().trim().to_string();
         match cmd {
-            "app-auto" | "app-daily" | "app-check" | "app-apply" => {
+            "app-manual" | "app-auto" | "app-daily" | "app-check" | "app-apply" => {
                 return self.updates.action(&self.db, a, &cmd[4..]);
             }
             "section" => {
@@ -1247,6 +1284,7 @@ impl State {
                 };
                 if let Some(id) = cards.get(i).cloned() {
                     self.inspect_in(a, &id, None, false);
+                    a.set_practice_inspect(true);
                 }
             }
             "section-game" => {
@@ -1309,6 +1347,7 @@ impl State {
                 d.notes = a.get_body().to_string();
                 self.save(a, d)?;
                 a.set_dialog(0);
+                a.invoke_show_toast("Deck details saved".into(), ToastKind::Success);
             }
             "duplicate" => {
                 let mut d = self.deck().clone();
@@ -1528,6 +1567,30 @@ impl State {
                 self.offer_undo(a, before, "Cards restored");
             }
             "choose" => return self.native(a, cmd, i),
+            "detail-inc" | "detail-dec" if a.get_dialog() == 3 && !a.get_practice_inspect() => {
+                let tile = a.get_detail();
+                let delta = if cmd == "detail-inc" { 1 } else { -1 };
+                if (delta > 0 && tile.count >= tile.limit) || (delta < 0 && tile.count == 0) {
+                    return Ok(());
+                }
+                let printing = a.get_print_index() as usize;
+                self.adjust_in(a, &tile.id, delta, tile.in_side)?;
+                // Re-adding the last copy should restore its chosen artwork.
+                if delta < 0 && tile.count == 1 && printing > 0 {
+                    self.pending_prints.insert(
+                        (self.record().id.clone(), tile.id.to_string(), tile.in_side),
+                        tile.info.to_string(),
+                    );
+                }
+                self.inspect_in(a, &tile.id, Some(printing), tile.in_side);
+            }
+            "detail-inc" | "detail-dec" => {}
+            "cover" | "printing" | "move" if a.get_dialog() == 3 && a.get_practice_inspect() => {
+                if cmd == "printing" {
+                    self.inspect_in(a, &a.get_detail().id, Some(i), false);
+                    a.set_practice_inspect(true);
+                }
+            }
             "cover" | "printing" | "move" => {
                 if cmd == "printing" && a.get_print_index() == index {
                     return Ok(());
@@ -1584,6 +1647,9 @@ impl State {
                     }
                 }
                 self.save(a, d)?;
+                if cmd == "cover" {
+                    a.invoke_show_toast("Deck cover updated".into(), ToastKind::Success);
+                }
                 if cmd == "move" {
                     self.pending_prints
                         .remove(&(self.record().id.clone(), cid.to_owned(), !side));
@@ -1606,6 +1672,7 @@ fn worker_finished(a: &App) -> impl FnOnce() + Send + 'static {
 
 fn wire(a: &App, state: State) -> Rc<RefCell<State>> {
     a.on_active(active);
+    a.on_same_folder(|left, right| left.trim().eq_ignore_ascii_case(right.trim()));
     a.on_deck_positions(|groups, columns, step| {
         let mut offsets = vec![0.0];
         let mut pos = 0.0;
@@ -1830,6 +1897,19 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
         s.act(a, "card-print", 1)?;
         assert_eq!(a.get_print_index(), 1);
     }
+    let next = s
+        .catalog
+        .cards
+        .iter()
+        .find(|c| c.card_number != id.as_str() && c.playable())
+        .unwrap()
+        .card_number
+        .clone();
+    a.set_query(next.clone().into());
+    s.render_results(a, 0.);
+    assert_eq!(a.get_detail().id, next);
+    a.set_query(Default::default());
+    s.render_results(a, 0.);
     s.act(a, "types", 1)?;
     assert!(a.get_filtered());
     let units = a.get_matches();
@@ -1944,6 +2024,15 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
     s.navigate(a, 0);
     assert_eq!(a.get_screen(), 0);
     assert_eq!(a.get_matches(), cases as i32);
+    s.act(a, "deck-actions", 0)?;
+    let details = a
+        .get_options()
+        .iter()
+        .position(|row| row.action == "organize")
+        .expect("Deck details missing from library menu");
+    s.act(a, "menu-pick", details as i32)?;
+    assert_eq!(a.get_dialog(), 6);
+    a.set_dialog(0);
     s.act(a, "library-select", 1)?;
     let legal = a.get_matches();
     s.act(a, "library-select", 2)?;
@@ -2010,6 +2099,10 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
         s.act(a, "deck-colors", 0)?;
     }
     assert!(a.get_only() && !a.get_filtered());
+    s.act(a, "colors", 1)?;
+    assert!(!a.get_only() && a.get_color_index() == 1 << 1);
+    s.act(a, "deck-colors", 0)?;
+    assert!(a.get_only() && a.get_color_index() == 0);
     s.act(a, "types", 1)?;
     assert!(a.get_only() && a.get_filtered());
     s.open(a, "prototype-1");
@@ -2097,7 +2190,14 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
     assert_eq!(s.deck().count("MAIN"), d.count("MAIN"));
     s.adjust(a, &card, -1)?;
     s.adjust_in(a, &card, 1, true)?;
-    s.act(a, "organize", 0)?;
+    s.act(a, "tools", 0)?;
+    let details = a
+        .get_options()
+        .iter()
+        .position(|row| row.action == "organize")
+        .expect("Deck details missing from editor menu");
+    s.act(a, "menu-pick", details as i32)?;
+    assert_eq!(a.get_dialog(), 6);
     a.set_second("Test folder".into());
     a.set_body("after".into());
     s.act(a, "apply", 0)?;
@@ -2179,9 +2279,15 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
     assert_eq!((a.get_dialog(), a.get_print_index()), (3, 1));
     assert!(a.get_detail().in_side && a.get_detail().count == 0);
     assert_eq!(s.record().head, saved);
-    a.set_dialog(0);
-    s.adjust_in(a, &number, 1, true)?;
-    s.inspect_in(a, &number, None, true);
+    a.invoke_dismiss_toast();
+    s.act(a, "detail-inc", 0)?;
+    assert!(a.get_detail().in_side && a.get_detail().count == 1);
+    assert!(!a.get_toast_active());
+    s.act(a, "detail-dec", 0)?;
+    s.act(a, "detail-inc", 0)?;
+    assert!(s.deck().entries.iter().any(
+        |entry| entry.section == "CONSIDERING" && entry.printing_id.as_ref() == Some(&printing)
+    ));
     assert_eq!(a.get_print_index(), 1);
     s.act(a, "printing", 0)?;
     assert_eq!((a.get_dialog(), a.get_print_index()), (3, 0));
@@ -2233,12 +2339,22 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
     );
     s.adjust_in(a, &number, -1, true)?;
     s.act(a, "inspect-shield", 0)?;
-    s.act(a, "move", 0)?;
+    assert!(a.get_practice_inspect());
+    let before = s.record().head.clone();
+    for command in ["printing", "detail-inc", "detail-dec", "cover", "move"] {
+        s.act(a, command, 0)?;
+        assert_eq!(s.record().head, before);
+        assert_eq!(
+            (a.get_hand().row_count(), a.get_shields().row_count()),
+            (6, 6)
+        );
+    }
+    a.set_dialog(0);
+    s.adjust_in(a, &number, -1, false)?;
     assert_eq!(
         (a.get_hand().row_count(), a.get_shields().row_count()),
         (5, 0)
     );
-    s.adjust_in(a, &number, -1, true)?;
     s.side = false;
     let mut unknown = s.deck().clone();
     unknown.entries[0].card_number = "QA-999".into();
@@ -2536,7 +2652,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
     if scroll {
         sweep::install(&a, state, &tick, base.join("native-benchmark"));
     } else if launch_review {
-        sweep::launch_review(&a, &tick, base.to_owned());
+        sweep::launch_review(&a, &tick, base.to_owned(), start);
     } else if editor_timing {
         sweep::editor_timing(&a, &tick, base.to_owned());
     } else if frame_review {

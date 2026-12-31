@@ -375,6 +375,20 @@ impl Session {
                     "errors":a.errors, "warnings":a.warnings, "links":a.links, "unlinked":a.unlinked,
                     "burst":a.burst, "blocker":a.blocker}).to_string());
             }
+            // Keep Analysis lookups independent of the player's catalog and add-card filters.
+            "matchingPilots" => {
+                let choices: Vec<_> = rules::matching_pilots(cat, arg)
+                    .map(|card| {
+                        json!({
+                            "id":card.card_number,"name":card.name,
+                            "art":displayed_art(card,deck).0.unwrap_or(""),
+                            "limit":cat.rules.limit(card,false),
+                            "side_limit":cat.rules.limit(card,true)
+                        })
+                    })
+                    .collect();
+                return Ok(json!({"pilots":choices}).to_string());
+            }
             "cardInfo" => return editor::card_info(cat, deck, arg),
             "practice" => return practice::request(&mut self.practice, cat, deck, arg),
             "exchange" => return exchange::request(cat, deck, arg, n),

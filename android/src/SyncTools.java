@@ -6,6 +6,7 @@ import android.net.Uri;
 import android.net.nsd.*;
 import android.os.Build;
 import android.view.*;
+import android.view.inputmethod.EditorInfo;
 import android.widget.*;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -385,9 +386,17 @@ final class SyncTools {
                 String folder=deck.isNull("folder")?"":deck.optString("folder");
                 terms[i]=DeckLibrary.fold(folder+" "+deck.optString("name"));
             }
-            LinearLayout form=EditorPages.column(a),list=EditorPages.column(a);
-            form.setPadding(a.dp(16),0,a.dp(16),a.dp(8));
+            MainActivity.InputDialog dialog=a.new InputDialog(peer==null?"Choose decks":"Send to "+peer.optString("name"),
+                peer==null?"Apply":"Review",false);
+            LinearLayout form=dialog.body,list=EditorPages.column(a);
             EditText field=new EditText(a);field.setSingleLine();field.setMinHeight(a.dp(48));
+            field.setImeOptions(EditorInfo.IME_ACTION_DONE|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+            field.setOnEditorActionListener((v,action,event)->{
+                if(action!=EditorInfo.IME_ACTION_DONE)return false;
+                a.getSystemService(android.view.inputmethod.InputMethodManager.class)
+                    .hideSoftInputFromWindow(v.getWindowToken(),0);
+                return true;
+            });
             field.setTextSize(15*a.fontScale);field.setBackground(null);
             field.setTextColor(a.INK);field.setHintTextColor(a.SUB);
             field.setPadding(a.dp(12),0,a.dp(8),0);
@@ -397,29 +406,30 @@ final class SyncTools {
             search.addView(field,a.flex());
             TextView reset=a.iconButton("x","Clear search",v->field.setText(""));
             search.addView(reset,a.dp(48),a.dp(48));
-            form.addView(search,a.F,a.W);
+            // On short screens one row for search and bulk actions leaves
+            // space for the first complete result. Scroll the whole form
+            // together so a short keyboard viewport never collapses the list.
+            boolean inline=a.getResources().getConfiguration().screenWidthDp>=540;
+            LinearLayout filters=a.box(!inline);
+            if(inline)filters.addView(search,a.flex());else filters.addView(search,a.F,a.W);
+            form.addView(filters,a.F,a.W);
             LinearLayout controls=a.box(false);
             TextView count=a.text("",13,a.SUB,true);
             count.setFontFeatureSettings("tnum");
             count.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-            controls.addView(count,a.flex());
-            TextView all=a.button("All",null),clear=a.button("Clear",null);
+            dialog.footer.addView(count,0,a.flex());
+            TextView all=a.button("All matches",null),clear=a.button("Clear all",null);
             all.setContentDescription("Select all matching decks");
             clear.setContentDescription("Clear all selections");
-            EditorPages.addSpaced(controls,all);EditorPages.addSpaced(controls,clear);
-            EditorPages.add(form,controls,8);
-            ScrollView choices=new MobileScroll.Panel(a);choices.addView(list,-1,-2);
-            LinearLayout.LayoutParams results=new LinearLayout.LayoutParams(a.F,a.W,1);
-            results.topMargin=a.dp(8);
-            form.addView(choices,results);
-            AlertDialog dialog=a.alert(peer==null?"Choose decks":"Send to "+peer.optString("name"))
-                .setView(form).setPositiveButton(peer==null?"Apply":"Review",null)
-                .setNegativeButton("Cancel",null).create();
+            controls.addView(all);controls.addView(clear);
+            dialog.secondary=controls;
+            filters.addView(controls,a.W,a.W);
+            EditorPages.add(form,list,4);
             Runnable selection=()->{
                 count.setText(draft.size()+" of 50");
                 count.setTextColor(draft.size()>50?a.DANGER:a.SUB);
                 clear.setEnabled(!draft.isEmpty());clear.setAlpha(clear.isEnabled()?1:.45f);
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(draft.size()<=50&&(peer==null||!draft.isEmpty()));
+                dialog.accept.setEnabled(draft.size()<=50&&(peer==null||!draft.isEmpty()));
             };
             Runnable refresh=()->{
                 list.removeAllViews();
@@ -435,10 +445,12 @@ final class SyncTools {
                 }
                 for(Map.Entry<String,List<JSONObject>> group:groups.entrySet()){
                     List<JSONObject> decks=group.getValue();
+                    boolean grouped=groups.size()>1||!group.getKey().isEmpty();
                     CheckBox folder=check(group.getKey().isEmpty()?"No folder":group.getKey(),true);
                     boolean checked=true;
                     for(JSONObject deck:decks)checked&=draft.contains(deck.optString("id"));
-                    folder.setChecked(checked);EditorPages.add(list,folder,8);
+                    folder.setChecked(checked);
+                    if(grouped)EditorPages.add(list,folder,8);
                     visible.add(folder);
                     List<CheckBox> boxes=new ArrayList<>();
                     for(JSONObject deck:decks){
@@ -457,7 +469,7 @@ final class SyncTools {
                             selection.run();
                         });
                         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
-                        lp.setMarginStart(a.dp(16));lp.topMargin=a.dp(8);
+                        lp.setMarginStart(grouped?a.dp(16):0);lp.topMargin=a.dp(8);
                         LinearLayout row=a.box(false);
                         row.addView(tick,a.flex());
                         TextView size=a.text(cards+"/"+deck.optInt("limit",50),13,a.SUB,false);
@@ -493,9 +505,7 @@ final class SyncTools {
             });
             clear.setOnClickListener(v->{draft.clear();refresh.run();});
             dialog.show();
-            dialog.getWindow().setLayout(a.F,a.W);
-            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            dialog.accept.setOnClickListener(v->{
                 if(rows!=choicesAtOpen){
                     dialog.dismiss();
                     a.notice("Your decks changed. Choose decks again.");
@@ -568,33 +578,33 @@ final class SyncTools {
     }
 
     private void manual(String value) {
-        ScrollView scroll=new MobileScroll.Panel(a);
-        LinearLayout form = EditorPages.column(a);
-        form.setPadding(a.dp(20),0,a.dp(20),a.dp(8));
-        scroll.addView(form,a.F,a.W);
+        MainActivity.InputDialog dialog=a.new InputDialog(value.isEmpty()?"Pair manually":"Connect to Windows","Connect",false);
+        LinearLayout form=dialog.body;
         EditorPages.add(form,a.text("Paste a pairing link or enter the address and code shown on your computer.",14,a.SUB,false),0);
         EditText addr = new EditText(a), code = new EditText(a);
-        a.styleInput(addr,a.MINT);a.styleInput(code,a.MINT);
+        dialog.styleField(addr,a.MINT);dialog.styleField(code,a.MINT);
         addr.setHint("Address or link");addr.setText(value);
-        addr.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_NEXT);
+        addr.setImeOptions(EditorInfo.IME_ACTION_NEXT|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         code.setHint("Pairing code");
         EditorPages.add(form,addr,12);EditorPages.add(form,code,8);
-        a.alert(value.isEmpty()?"Pair manually":"Connect to Windows").setView(scroll)
-                .setPositiveButton("Connect",(d,i)-> {
-                    try {
-                        String raw = addr.getText().toString().trim();
-                        boolean link = raw.startsWith("lockon://pair?");
-                        Uri uri = Uri.parse(link ? raw : "https://" + raw);
-                        String host = link ? uri.getQueryParameter("host") : uri.getHost();
-                        int port = link ? Integer.parseInt(uri.getQueryParameter("port")) : uri.getPort();
-                        String pin = link ? uri.getQueryParameter("fp") : "";
-                        String pairing = link ? uri.getQueryParameter("code") : code.getText().toString().trim();
-                        if (host == null || pin == null || (link && pin.length()!=64)
-                                || pairing == null || !pairing.matches("[a-zA-Z0-9]{6,8}"))
-                            throw new IOException("Enter the address and code shown on the computer.");
-                        connect(new SyncTransport(host,port<0?53340:port,pin),pairing,"");
-                    } catch (Exception ex) { error(ex); }
-                }).setNegativeButton("Cancel",null).show();
+        dialog.accept.setOnClickListener(v->{
+            try {
+                String raw = addr.getText().toString().trim();
+                boolean link = raw.startsWith("lockon://pair?");
+                Uri uri = Uri.parse(link ? raw : "https://" + raw);
+                String host = link ? uri.getQueryParameter("host") : uri.getHost();
+                int port = link ? Integer.parseInt(uri.getQueryParameter("port")) : uri.getPort();
+                String pin = link ? uri.getQueryParameter("fp") : "";
+                String pairing = link ? uri.getQueryParameter("code") : code.getText().toString().trim();
+                if (host == null || pin == null || (link && pin.length()!=64)
+                        || pairing == null || !pairing.matches("[a-zA-Z0-9]{6,8}"))
+                    throw new IOException("Enter the address and code shown on the computer.");
+                SyncTransport client=new SyncTransport(host,port<0?53340:port,pin);
+                dialog.dismiss();
+                connect(client,pairing,"");
+            } catch (Exception ex) { error(ex); }
+        });
+        dialog.show();
     }
     private void connect(SyncTransport client,String code,String expected) {
         // A connection started from Send decks should continue with that

@@ -20,11 +20,13 @@ impl State {
             choices.extend([
                 row("Rename", "rename"),
                 row("Move to folder", "move-folder"),
+                row("Deck details", "organize"),
                 row("Duplicate", "duplicate"),
                 row("Export", "export"),
                 row("Delete", "delete"),
             ]);
         } else {
+            choices.push(row("Deck details", "organize"));
             choices.push(row("Edit as text", "text"));
         }
         lines(a, choices);
@@ -129,6 +131,7 @@ impl State {
             }
             "move-folder" => {
                 a.set_first(self.deck().folder.clone().unwrap_or_default().into());
+                a.set_move_origin(a.get_first());
                 a.set_heading(self.deck().name.as_str().into());
                 a.set_dialog(34);
             }

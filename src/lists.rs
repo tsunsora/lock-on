@@ -258,11 +258,36 @@ pub fn edit_list(input: &str, c: &Catalog, name: &str) -> Result<Vec<Deck>> {
 pub fn import_with_origin(input: &str, c: &Catalog, name: &str) -> Result<(Vec<Deck>, bool)> {
     parse(input, c, name, true)
 }
+pub fn example(c: &Catalog) -> String {
+    c.cards
+        .iter()
+        .filter(|card| {
+            card.playable()
+                && card.kind != "RESOURCE"
+                && c.rules.limit(card, false) > 0
+                && CARD
+                    .find(&card.card_number)
+                    .is_some_and(|m| m.as_str() == card.card_number)
+        })
+        .take(2)
+        .map(|card| format!("{} {}", c.rules.limit(card, false).min(4), card.card_number))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn parse(input: &str, c: &Catalog, name: &str, allow_backup: bool) -> Result<(Vec<Deck>, bool)> {
     if input.len() > transfer::MAX_BYTES {
         return Err("Import too large".into());
     }
-    let input = input.trim().trim_start_matches('\u{feff}').trim_start();
+    let original = input;
+    let input = input
+        .trim_start()
+        .trim_start_matches('\u{feff}')
+        .trim_start();
+    let skipped = original[..original.len() - input.len()]
+        .matches('\n')
+        .count();
+    let input = input.trim_end();
     let code = input
         .split_once('?')
         .map_or(input, |(_, t)| t.split(['&', '#']).next().unwrap_or(""));
@@ -344,7 +369,8 @@ fn parse(input: &str, c: &Catalog, name: &str, allow_backup: bool) -> Result<(Ve
     }
     let mut zone = "MAIN";
     let mut positions = HashMap::<(String, &str), usize>::new();
-    for raw in raw.lines() {
+    for (index, raw) in raw.lines().enumerate() {
+        let number = skipped + index + 1;
         let line = raw.trim();
         if line.is_empty() {
             continue;
@@ -429,10 +455,14 @@ fn parse(input: &str, c: &Catalog, name: &str, allow_backup: bool) -> Result<(Ve
         }
         let n = count
             .map_or(Ok(1), str::parse::<i32>)
-            .map_err(|_| "Invalid copy count")?;
-        if !(1..=transfer::MAX_COPIES).contains(&n) {
-            return Err("Invalid copy count".into());
-        }
+            .ok()
+            .filter(|n| (1..=transfer::MAX_COPIES).contains(n))
+            .ok_or_else(|| {
+                format!(
+                    "Line {number} needs a whole number from 1 to {}.",
+                    transfer::MAX_COPIES
+                )
+            })?;
         let mut ids = find_ids(label);
         // Names such as "Gundam NT-1" contain text shaped like a card number.
         // Prefer a known number, then a name, then keep a number this catalog lacks.
@@ -446,15 +476,17 @@ fn parse(input: &str, c: &Catalog, name: &str, allow_backup: bool) -> Result<(Ve
                 (Some(card), None) => ids = vec![&card.card_number],
                 (Some(card), Some(other)) => {
                     return Err(format!(
-                        "{} matches {} and {}. Use a card number.",
-                        card.name, card.card_number, other.card_number
+                        "Line {number} matches {} and {} for {}. Use a card number.",
+                        card.card_number, other.card_number, card.name
                     ));
                 }
                 _ if ids.is_empty() => {
-                    return Err(format!(
-                        "Unrecognized line: {}",
-                        line.chars().take(55).collect::<String>()
-                    ));
+                    let hint = example(c);
+                    let mut error = format!("Line {number} needs a card name or number.");
+                    if let Some(first) = hint.lines().next() {
+                        error.push_str(&format!(" Try {first}."));
+                    }
+                    return Err(error);
                 }
                 _ => (),
             }
@@ -476,11 +508,11 @@ fn parse(input: &str, c: &Catalog, name: &str, allow_backup: bool) -> Result<(Ve
                 } else {
                     zone
                 };
-            let (number, printing) = match found {
+            let (card_number, printing) = match found {
                 Some((card, printing)) => (card.card_number.clone(), printing.map(str::to_owned)),
                 None => (list_id(id).into_owned(), None),
             };
-            let key = (number, section);
+            let key = (card_number, section);
             if let Some(&index) = positions.get(&key) {
                 let e = &mut d.entries[index];
                 if e.printing_id.is_none() {
@@ -488,7 +520,11 @@ fn parse(input: &str, c: &Catalog, name: &str, allow_backup: bool) -> Result<(Ve
                 }
                 e.quantity += n;
                 if e.quantity > transfer::MAX_COPIES {
-                    return Err("Too many copies".into());
+                    return Err(format!(
+                        "Line {number} exceeds {} copies of {}.",
+                        transfer::MAX_COPIES,
+                        e.card_number
+                    ));
                 }
             } else {
                 if d.entries.len() >= transfer::MAX_ENTRIES {
@@ -543,6 +579,36 @@ pub fn sheet(d: &Deck, c: &Catalog, order: i32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hints_use_the_installed_catalog_and_count_blank_lines() {
+        let mut cat: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        cat.cards[0].card_number = "LOCAL-012".into();
+        cat.prepare();
+        let hint = example(&cat);
+        assert!(hint.contains("LOCAL-012"));
+        let decks = import(&hint, &cat, "").unwrap();
+        assert_eq!(decks[0].entries.len(), 2);
+        assert!(
+            decks[0]
+                .entries
+                .iter()
+                .all(|e| cat.card(&e.card_number).is_some())
+        );
+        let problem = import("\u{feff}\r\n\r\n# Trial\r\nmystery", &cat, "")
+            .err()
+            .unwrap();
+        assert!(
+            problem.contains("Line 4") && problem.contains("LOCAL-012"),
+            "{problem}"
+        );
+        assert!(
+            import("1 LOCAL-012\n0 LOCAL-012", &cat, "")
+                .err()
+                .unwrap()
+                .contains("Line 2")
+        );
+    }
 
     #[test]
     fn suffix_counts_are_checked_before_loose_card_matching() {

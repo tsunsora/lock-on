@@ -465,10 +465,10 @@ pub(super) fn resize_review(app: &App, timer: &Timer, dir: PathBuf) {
 }
 
 // Exercise startup with the same first-paint signal used in a normal window.
-pub(super) fn launch_review(app: &App, timer: &Timer, dir: PathBuf) {
+pub(super) fn launch_review(app: &App, timer: &Timer, dir: PathBuf, app_start: Instant) {
     let weak = app.as_weak();
     let started = Instant::now();
-    let mut first = None;
+    let mut captured_start = false;
     let mut middle = false;
     timer.start(
         slint::TimerMode::Repeated,
@@ -497,17 +497,25 @@ pub(super) fn launch_review(app: &App, timer: &Timer, dir: PathBuf) {
                 if !a.get_launch_painted() {
                     return;
                 }
-                let initial = first.is_none();
-                let elapsed = first.get_or_insert_with(Instant::now).elapsed();
+                let elapsed = window::FIRST_PAINT
+                    .get()
+                    .expect("Missing launch timestamp")
+                    .elapsed();
                 if a.get_show_launch() {
-                    if initial {
+                    if !captured_start {
                         capture("start");
+                        captured_start = true;
                     } else if !middle && elapsed >= Duration::from_millis(410) {
                         capture("reveal");
                         middle = true;
                     }
                     return;
                 }
+                eprintln!(
+                    "Launch settled in {:?}, including {:?} since first paint",
+                    app_start.elapsed(),
+                    elapsed
+                );
                 assert!(middle, "Launch ended before a transition frame");
                 assert!(
                     elapsed >= Duration::from_millis(620),
@@ -1225,6 +1233,7 @@ pub(super) fn settings_review(
     let mut step = 0;
     let mut scale = 1.;
     let mut backup_scroll_started = false;
+    let mut arriving = None;
     state.borrow_mut().panels.review_exports = Some(dir.clone());
     timer.start(
         slint::TimerMode::Repeated,
@@ -1234,6 +1243,11 @@ pub(super) fn settings_review(
             let window = a.window();
             let size = window.size().to_logical(window.scale_factor());
             let rail = if size.width >= 840. { 218. } else { 0. };
+            // Each of these steps opens a fresh modal. A slow frame can put
+            // the first timer tick before the arrival animation even starts.
+            if (58..=61).contains(&step) && arriving.replace(step) != Some(step) {
+                return;
+            }
             let center = (size.width + rail) / 2.;
             let right = center + 364_f32.min((size.width - rail) / 2. - 32.) - 18.;
             let click = |x, y| pointer(&a, x, y, true);
@@ -1481,13 +1495,14 @@ pub(super) fn settings_review(
                 38 => {
                     assert_eq!(a.get_settings_section(), 3);
                     capture("updates");
-                    row(212.);
-                    assert!(!a.get_daily_updates());
-                    row(272.);
-                    assert!(a.get_automatic_updates() && a.get_daily_updates());
-                    row(212.);
+                    click(right - 325., 212.);
                     assert!(!a.get_daily_updates() && !a.get_automatic_updates());
-                    row(212.);
+                    click(right - 65., 212.);
+                    assert!(a.get_automatic_updates() && a.get_daily_updates());
+                    click(right - 325., 212.);
+                    assert!(!a.get_daily_updates() && !a.get_automatic_updates());
+                    click(right - 195., 212.);
+                    assert!(a.get_daily_updates() && !a.get_automatic_updates());
                     row(468.);
                     assert!(!a.get_weekly_checks());
                     row(468.);
@@ -1518,19 +1533,20 @@ pub(super) fn settings_review(
                 }
                 42 => {
                     capture("backups");
-                    row(size.height - 58.);
+                    row(a.get_reset_center());
                     assert_eq!(a.get_dialog(), 52);
                     a.invoke_dismiss();
                 }
                 43 => {
-                    click(center - 120., size.height - 218.);
+                    let reset = a.get_reset_center();
+                    click(center - 120., reset - 160.);
                     assert!(dir.join("private-archive.json").is_file());
-                    click(center - 120., size.height - 338.);
+                    click(center - 120., reset - 280.);
                     assert!(dir.join("backup.json").is_file());
-                    row(size.height - 278.);
+                    row(reset - 220.);
                     assert_eq!(a.get_dialog(), 18);
                     a.invoke_dismiss();
-                    row(size.height - 158.);
+                    row(reset - 100.);
                     assert_eq!(a.get_dialog(), 29);
                     assert!(a.get_import_archive());
                 }
@@ -1621,6 +1637,10 @@ pub(super) fn settings_review(
                         return;
                     }
                     capture("large-editor");
+                    assert!(
+                        a.get_pitch() - 12. <= a.get_card_viewport(),
+                        "First row Add clipped"
+                    );
                     click(a.get_filter_pos() + 24., a.get_search_top() + 20.);
                 }
                 56 => {

@@ -13,6 +13,42 @@ fn start() -> Session {
     s
 }
 #[test]
+fn pilot_lookup_does_not_replace_the_catalog_query_or_deck() {
+    let mut s = start();
+    request(&mut s, "step", "SMP-004", 1);
+    s.query = "Prototype".into();
+    let before = json!(s.library);
+    let pilots = request(&mut s, "matchingPilots", "Captain Mira Sol", 0);
+    assert_eq!(pilots["pilots"][0]["id"], "SMP-005");
+    assert_eq!(
+        request(&mut s, "matchingPilots", "Absent pilot", 0)["pilots"],
+        json!([])
+    );
+    assert_eq!(s.query, "Prototype");
+    assert_eq!(before, json!(s.library));
+}
+
+#[test]
+fn unknown_and_explicit_turn_order_survive_reload_and_sync() {
+    let mut s = start();
+    for order in [None, Some(true), Some(false), None] {
+        let game = json!({"result":"WIN","wentFirst":order});
+        request(&mut s, "match", &game.to_string(), 0);
+    }
+    let mut other = start();
+    merge(&mut other, &state(&mut s));
+    for session in [restart(&mut s), other] {
+        let orders: Vec<_> = session.library[0]
+            .1
+            .matches
+            .iter()
+            .map(|g| g.went_first)
+            .collect();
+        assert_eq!(orders, [None, Some(true), Some(false), None]);
+    }
+}
+
+#[test]
 fn only_unpublished_taps_are_grouped() {
     let mut s = start();
     request(&mut s, "step", "SMP-001", 1);

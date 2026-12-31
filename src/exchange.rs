@@ -12,7 +12,7 @@ use serde_json::Value;
 use std::{fs, io::Write, path::Path};
 #[path = "lists.rs"]
 mod lists;
-pub use lists::{edit_list, import, import_with_origin, sheet, sorted, text};
+pub use lists::{edit_list, example, import, import_with_origin, sheet, sorted, text};
 pub fn backup(lib: &Library) -> Result<String> {
     if lib.decks.iter().any(|r| r.conflict) {
         return Err("Resolve deck conflicts before exporting a backup.".into());

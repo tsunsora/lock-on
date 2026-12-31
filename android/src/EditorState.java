@@ -19,8 +19,10 @@ final class EditorState {
     static final class Saved {
         final Map<String,Position> views;
         final Map<String,String> printings;
+        final DeckDrafts drafts;
         final String key;
         Saved(EditorState state){
+            drafts=state.a.drafts;
             printings=new HashMap<>(state.printings);
             views=new HashMap<>(state.views);
             key=state.key;
@@ -69,7 +71,7 @@ final class EditorState {
             return current;
         }
         p=new Position(id,a.tools.defaults(!deck&&!catalog));
-        p.grid=deck?a.enabled("settings.deckAsCards",true):a.getPreferences(0).getBoolean("grid",true);
+        p.grid=deck?a.enabled("settings.deckAsCards",!a.shortLandscape()):a.getPreferences(0).getBoolean("grid",!a.shortLandscape());
         return p;
     }
     Position initial(String selected,boolean deck,boolean catalog){
@@ -79,7 +81,7 @@ final class EditorState {
         // Changing the deck layout must not reset either catalog's filters,
         // custom sort or saved scroll position.
         if(setting.equals("settings.deckAsCards")){
-            boolean grid=a.enabled(setting,true);
+            boolean grid=a.enabled(setting,!a.shortLandscape());
             Position deck=views.get(DECK);
             if(deck!=null&&deck.grid!=grid){deck.grid=grid;deck.scroll=null;}
             a.phone.browser.deckLayout(grid);

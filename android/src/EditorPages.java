@@ -147,7 +147,26 @@ final class EditorPages {
         }
         TransitionManager.beginDelayedTransition(body,change);
     }
-    private void pilotGroup(LinearLayout list,String title,String detail,JSONArray rows,boolean stack){
+    private void pilots(String condition){
+        String deck=a.editorState.key;
+        a.query("matchingPilots",condition,0,data->{
+            if(!body.isAttachedToWindow()||!deck.equals(a.editorState.key))return;
+            JSONArray choices=data.optJSONArray("pilots");
+            if(choices.length()==0){
+                a.show("No matching pilots","The current card list has no pilot for "+condition+".");
+                return;
+            }
+            String[] labels=new String[choices.length()];
+            for(int i=0;i<labels.length;i++){
+                JSONObject p=choices.optJSONObject(i);
+                labels[i]=p.optString("name")+"  ·  "+p.optString("id");
+            }
+            a.alert("Matching pilots").setItems(labels,(d,i)->{
+                if(deck.equals(a.editorState.key))DeckTools.detail(a,choices.optJSONObject(i),false);
+            }).setNegativeButton("Close",null).show();
+        });
+    }
+    private void pilotGroup(LinearLayout list,String title,String detail,JSONArray rows,boolean stack,boolean lookup){
         if(rows.length()==0)return;
         add(list,a.heading(title,16),20);
         if(!stack){
@@ -163,6 +182,15 @@ final class EditorPages {
             pair.setGravity(Gravity.TOP);
             pair.setContentDescription("Unit "+unit+". "+detail+" "+pilot);
             TextView name=a.text(unit,14,INK,stack),match=a.text(pilot,14,stack?SUB:INK,false);
+            if(lookup){
+                pair.setMinimumHeight(a.dp(48));pair.setGravity(Gravity.CENTER_VERTICAL);
+                pair.setContentDescription("Find pilots for "+unit+". "+pilot);
+                match.setTextColor(MINT);
+                match.setCompoundDrawablesRelative(null,null,a.inlineIcon("chev",MINT),null);
+                match.setCompoundDrawablePadding(a.dp(6));
+                a.interactive(pair,10);
+                pair.setOnClickListener(v->pilots(pilot));
+            }
             if(stack){
                 add(pair,name,0);
                 add(pair,match,3);
@@ -240,8 +268,8 @@ final class EditorPages {
                     +(unlinked.length()==1?" unit":" units")+" without a matching pilot. ";
                 cell.setContentDescription(description+"Show details");
                 LinearLayout list=column(a);
-                pilotGroup(list,"Missing pilots","Requirement",unlinked,textWidth<280);
-                pilotGroup(list,"Matched pilots","Pilot",links,textWidth<280);
+                pilotGroup(list,"Missing pilots","Requirement",unlinked,textWidth<280,true);
+                pilotGroup(list,"Matched pilots","Pilot",links,textWidth<280,false);
                 list.setVisibility(View.GONE);
                 add(overview,list,12);
                 a.interactive(cell,12);
@@ -261,6 +289,11 @@ final class EditorPages {
                 label.setMinHeight(a.dp(20));
                 add(cell,value,0);add(cell,label,2);
                 split(stats,cell,6);
+            }
+            if(i==2&&unlinked.length()>0){
+                TextView missing=a.text(unlinked.length()+" missing",13,MINT,true);
+                missing.setGravity(Gravity.CENTER);
+                if(large)addSpaced(cell,missing);else add(cell,missing,2);
             }
         }
         add(body,overview,12);
@@ -363,6 +396,15 @@ final class EditorPages {
             if(!key.isEmpty()&&!"RESOURCE".equals(key)&&data.optInt(key)>0)items.put(key,data.optInt(key));
         }
         if(items.isEmpty())return;
+        if(items.size()==1){
+            Map.Entry<String,Integer> item=items.entrySet().iterator().next();
+            String name=item.getKey().substring(0,1)+item.getKey().substring(1).toLowerCase(Locale.ROOT);
+            LinearLayout summary=a.box(false);
+            summary.addView(a.text(caption,15,INK,true),a.flex());
+            addSpaced(summary,a.text(name+"  "+item.getValue(),14,INK,false));
+            add(legend,summary,16);
+            return;
+        }
         add(legend,a.heading(caption,16),24);
         LinearLayout bar=a.box(false);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(F,a.dp(10));lp.topMargin=a.dp(8);
@@ -486,8 +528,9 @@ final class EditorPages {
         EditText note=new EditText(a);styleField(note,"Note");note.setVisibility(View.GONE);
         // Budget for three 48 dp actions, their gaps and the opponent hint.
         // Include Android's text scale as well as the in-app setting.
-        boolean stack=a.getResources().getDisplayMetrics().widthPixels<a.dp(350)
-            ||a.getResources().getConfiguration().fontScale*a.fontScale>1.1f;
+        boolean compact=a.shortLandscape();
+        boolean stack=!compact&&(a.getResources().getDisplayMetrics().widthPixels<a.dp(350)
+            ||a.getResources().getConfiguration().fontScale*a.fontScale>1.1f);
         if(stack){
             add(form,opponent,0);row.addView(a.text("Went",14,SUB,true),a.flex());
         }else row.addView(opponent,a.flex());
@@ -501,7 +544,9 @@ final class EditorPages {
             });
             addSpaced(row,choice);
         }
-        turn(first,true);turn(second,false);
+        first.setContentDescription("Went first");
+        second.setContentDescription("Went second");
+        turn(first,false);turn(second,false);
         TextView edit=a.iconButton("note","Add note",v->{
             boolean show=note.getVisibility()==View.GONE;
             if(a.motion()&&form.isLaidOut()){
@@ -526,9 +571,25 @@ final class EditorPages {
                 }catch(JSONException invalid){a.problem("Could not log game");return;}
                 a.apply("match",request.toString(),0,()->a.saved(name+" logged"));
             });
+            log.setContentDescription("Record "+name.toLowerCase(Locale.ROOT));
             log.setTextColor("Win".equals(name)?MINT:INK);
             log.setBackground(a.pill(RAISED,10));
             split(buttons,log,8);
+        }
+        if(compact){
+            // Keep the result buttons visible while an expanded note scrolls with the inputs.
+            LinearLayout columns=a.box(false),entry=column(a);
+            columns.setPadding(a.dp(8),a.dp(4),a.dp(8),a.dp(4));
+            int formWidth=Math.min(a.dp(340),Math.max(a.dp(284),a.phone.pageWidth()*3/5));
+            columns.addView(entry,new LinearLayout.LayoutParams(formWidth,F));
+            form.setPadding(a.dp(8),a.dp(4),a.dp(8),a.dp(4));
+            ScrollView fields=new MobileScroll.Panel(a);
+            fields.addView(form,F,W);
+            entry.addView(fields,new LinearLayout.LayoutParams(F,0,1));
+            add(entry,buttons,6);
+            columns.addView(scroll,new LinearLayout.LayoutParams(0,F,1));
+            body.setPadding(a.dp(12),0,0,0);
+            return columns;
         }
         add(form,buttons,12);
         // Keep results within thumb reach. A short viewport scrolls the form with
@@ -740,7 +801,7 @@ final class EditorPages {
         void comparison(LinearLayout details,String id,String request,JSONArray changes){
             add(details,a.text("Current → selected",13,SUB,true),0);
             for(int k=0;k<changes.length();k++)add(details,a.text(changes.optString(k),14,INK,false),5);
-            add(details,a.primary(conflict?"Review this version":"Restore these cards",button->{
+            TextView review=a.primary(conflict?"Review this version":"Restore these cards",button->{
                 button.setEnabled(false);
                 a.query("versionReview",request,0,reply->{
                     button.setEnabled(true);
@@ -750,7 +811,18 @@ final class EditorPages {
                     button.setEnabled(true);
                     if(button.isShown()&&active())a.problem(error);
                 });
-            }),12);
+            });
+            add(details,review,12);
+            // Bring short comparisons and their action into view together. For a
+            // long diff start at its first change rather than skipping to Restore.
+            details.addOnLayoutChangeListener(new View.OnLayoutChangeListener(){
+                public void onLayoutChange(View v,int l,int t,int r,int b,int ol,int ot,int or,int ob){
+                    if(b<=t)return;
+                    v.removeOnLayoutChangeListener(this);
+                    int shown=Math.min(b-t,scroll.getHeight());
+                    v.requestRectangleOnScreen(new android.graphics.Rect(0,0,r-l,shown),!a.motion());
+                }
+            });
         }
     }
 

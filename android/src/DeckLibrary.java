@@ -48,7 +48,7 @@ final class DeckLibrary {
 
     DeckLibrary(MainActivity owner){
         a=owner;
-        gallery=a.getPreferences(0).getBoolean("libraryGallery",a.enabled("showArtwork",true));
+        gallery=a.getPreferences(0).getBoolean("libraryGallery",!a.shortLandscape()&&a.enabled("showArtwork",true));
         order=a.getPreferences(0).getInt("librarySort",0);
         if(order<0||order>=SORTS.length)order=0;
         root=a.box(true);
@@ -680,7 +680,7 @@ final class DeckLibrary {
                 paint.setAlpha(((ArtFade)drawable).advance());
             }
             if(b!=null){
-                float scale=Math.max(getWidth()/(float)b.getWidth(),getHeight()/(float)b.getHeight())*1.22f;
+                float scale=Math.max(getWidth()/(float)b.getWidth(),getHeight()/(float)b.getHeight())*(wide?1.12f:1.22f);
                 float w=scale*b.getWidth(),h=scale*b.getHeight();
                 float x=(getWidth()-w)*.56f;
                 float y=Math.max(getHeight()-h,Math.min(0,getHeight()*.47f-h*.30f));
@@ -705,7 +705,7 @@ final class DeckLibrary {
             setOnClickListener(v->open(item));
             setOnLongClickListener(v->drag(this));a.interactive(this,16);
             int coverWidth=banner?F:dp(type==INITIAL?48:compact()?64:72);
-            int coverHeight=banner?dp(compact()?96:112):type==INITIAL?dp(48):F;
+            int coverHeight=banner?dp(a.shortLandscape()?48:compact()?96:112):type==INITIAL?dp(48):F;
             initial=a.heading("",type==INITIAL?22:26);initial.setGravity(Gravity.CENTER);
             initial.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             initial.setTextColor(a.MINT);
@@ -756,7 +756,7 @@ final class DeckLibrary {
         }
         private String record="",rate="";
         private void fitRecord(int room){
-            String value=score.getPaint().measureText(record)<=room?record:
+            String value=rate==null||score.getPaint().measureText(record)<=room?record:
                 score.getPaint().measureText(rate)<=room?rate:"";
             if(!value.contentEquals(score.getText()))score.setText(value);
         }
@@ -783,9 +783,15 @@ final class DeckLibrary {
             // Avoid squeezing the count or a conflict warning in a narrow list row.
             time.setVisibility(order==0&&(type==COVER||!compact())?VISIBLE:GONE);
             CardColor.bind(a,colors,item.optJSONArray("colors"));
-            String raw=item.optInt("games")>0?item.optString("score"):"";
-            rate=raw.substring(raw.lastIndexOf('·')+1).trim();
-            record=raw.replace("  0L","").replace("  0D","").replace("  "," ").replace("  ·  ","   ");
+            String raw;
+            if(item.optInt("games")>0){
+                raw=item.optString("score");
+                rate=raw.substring(raw.lastIndexOf('·')+1).trim();
+                record=raw.replace("  0L","").replace("  0D","").replace("  "," ").replace("  ·  ","   ");
+            }else{
+                raw=record=folder==null?value(item,"folder"):"";
+                rate=null; // Folder names ellipsize normally, without match score formatting.
+            }
             fitRecord(score.getWidth());
             score.setContentDescription(raw);
         }
