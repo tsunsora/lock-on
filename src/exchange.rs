@@ -68,6 +68,31 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn list_order_for_token_and_extra_card_types() {
+        let mut cat: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        cat.cards[0].kind = "EX_BASE".into();
+        cat.cards[1].kind = "UNIT_TOKEN".into();
+        cat.prepare();
+        let d: Deck = serde_json::from_value(serde_json::json!({
+            "name":"Trial","entries":[
+                {"cardNumber":"SMP-001","quantity":1},
+                {"cardNumber":"SMP-002","quantity":1}
+            ]
+        }))
+        .unwrap();
+        assert_eq!(lists::sorted(&d, &cat, 2)[0].card_number, "SMP-002");
+    }
+
+    #[test]
+    fn list_import_checks_the_existing_size_boundary() {
+        let cat: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        // Each NUL expands to six bytes in a JSON backup.
+        let title = "\0".repeat(transfer::MAX_BYTES / 6);
+        let result = lists::import("1 SMP-001", &cat, &title);
+        assert!(result.is_ok());
+    }
+
+    #[test]
     fn lists_accept_counts_after_the_card_and_names_that_look_like_numbers() {
         let mut c: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
         c.cards[0].name = "Gundam NT-1".into();

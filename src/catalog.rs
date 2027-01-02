@@ -93,6 +93,37 @@ pub fn check(file: &Value) -> Result<String> {
 }
 
 #[test]
+fn catalog_keeps_preference_field_type_checks() {
+    for (key, value) in [
+        ("theme", json!(0)),
+        ("start", json!(true)),
+        ("art", json!(1)),
+        ("black", json!("no")),
+    ] {
+        let mut sample: Value = serde_json::from_str(SAMPLE).unwrap();
+        sample[key] = value;
+        assert!(check(&sample).is_err(), "{key}");
+    }
+}
+
+#[test]
+fn preference_changes_keep_card_data_and_replace_the_palette() {
+    let mut c: Catalog = serde_json::from_str(SAMPLE).unwrap();
+    c.prepare();
+    let cards = c.cards.as_ptr();
+    for (color, seed) in [("123456", 0x123456), ("abcdef", 0xabcdef)] {
+        let prefs = json!({"settings.themeColor":color,"settings.theme":"LIGHT",
+            "settings.pureBlack":"true","settings.size":"LARGE","showArtwork":"false"});
+        apply_preferences(&mut c, &prefs).unwrap();
+        assert_eq!(c.colors.seed(), Some(seed));
+        assert_eq!(c.theme, "LIGHT");
+        assert!(c.black && !c.art);
+        assert_eq!(c.scale, 1.12);
+        assert_eq!(cards, c.cards.as_ptr());
+    }
+}
+
+#[test]
 fn check_catalog_header_and_limits_before_install() {
     let sample: Value = serde_json::from_str(SAMPLE).unwrap();
     assert_eq!(
