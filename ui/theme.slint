@@ -1,0 +1,50 @@
+import { Palette as Widgets } from "std-widgets.slint";
+
+export global Palette {
+    // Solid controls. Text and icons use accent, which may need a lighter tone.
+    in-out property <color> fill;
+    in-out property <color> on-fill;
+    in-out property <color> ink;
+    in-out property <color> muted;
+    in-out property <color> surface;
+    in-out property <color> sky-top;
+    in-out property <color> sky-bottom;
+    in-out property <color> panel;
+    in-out property <color> bar;
+    in-out property <color> tile;
+    in-out property <color> control;
+    in-out property <color> selected;
+    in-out property <color> thumb;
+    in-out property <color> thumb-ink;
+    out property <color> line: ink.with-alpha(light ? 16% : 10%);
+    out property <color> button: control.mix(ink, 97%);
+    out property <color> positive: light ? #126449 : #86dfbe;
+    out property <color> highlight: selected.mix(accent, 84%);
+    out property <color> danger: light ? #a42937 : #ffb4ab;
+    in-out property <color> accent: #99c8ff;
+    in-out property <bool> light;
+    changed light => { Widgets.color-scheme = self.light ? ColorScheme.light : ColorScheme.dark; }
+    in-out property <bool> black;
+}
+
+export global Layout {
+    out property <length> scroll-target: 14px;
+    out property <length> scroll-gutter: scroll-target + 10px;
+    // Use only for rows whose height is independent of their width.
+    public pure function row-width(available: length, content: length, viewport: length) -> length {
+        return available - (content > viewport ? Layout.scroll-gutter : 0px);
+    }
+}
+
+export global Motion {
+    // Keep edges aligned to the physical display, including fractional DPI.
+    in-out property <length> pixel: 1px;
+    public pure function snap(v: length) -> length { return round(v / pixel) * pixel; }
+    in-out property <bool> reduced;
+    in-out property <bool> modal;
+    in-out property <bool> card-closing;
+    out property <duration> short: reduced ? 0ms : 90ms;
+    out property <duration> medium: reduced ? 0ms : 140ms;
+    out property <duration> long: reduced ? 0ms : 190ms;
+    out property <duration> expand: reduced ? 0ms : 230ms;
+}

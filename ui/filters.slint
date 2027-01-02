@@ -1,0 +1,113 @@
+import { Palette, Motion } from "theme.slint";
+import { CardStrip } from "models.slint";
+import { Label, Action } from "controls.slint";
+
+export component FilterButton inherits Action {
+    in property <bool> expanded;
+    label: "Filters";
+    glyph: @image-url("../assets/sliders.svg");
+    icon-only: true; icon-size: 20px;
+    width: 48px; height: 40px;
+    accessible-expanded: root.expanded;
+    accessible-description: root.selected ? "Additional filters applied" : "No additional filters";
+}
+
+// A mouse drag owns the entire row, including the gaps between the painted cells.
+export component CardRange inherits Rectangle {
+    in property <CardStrip> strip;
+    callback pick(int, int, bool);
+    property <int> count: root.strip.cells.length;
+    property <int> cursor: 0;
+    height: 32px;
+    Label {
+        x: 0px; y: -1px; height: parent.height; width: 44px;
+        text: root.strip.title; font-size: 13px; font-weight: 600;
+    }
+    slots := Rectangle {
+        x: 46px; width: parent.width - self.x + 2px;
+        property <length> pitch: self.width / max(1, root.count);
+        property <length> gap: self.pitch < 24px ? 2px : 4px;
+        for cell[i] in root.strip.cells: Rectangle {
+            property <bool> chosen: cell.action != "";
+            property <bool> hover: track.has-hover && track.current == i;
+            property <bool> focused: keys.has-focus && root.cursor == i;
+            x: Motion.snap(i * slots.pitch + slots.gap / 2);
+            width: max(1px, Motion.snap((i + 1) * slots.pitch - slots.gap / 2) - self.x);
+            accessible-role: checkbox; accessible-label: root.strip.title + " " + cell.label;
+            accessible-checked: self.chosen;
+            accessible-action-default => { root.pick(i, i, false); }
+            border-radius: min(7px, self.width / 3);
+            border-width: 2px;
+            border-color: self.focused ? Palette.ink : self.chosen ? Palette.accent : transparent;
+            animate border-color { duration: self.focused ? 0ms : Motion.short; }
+            animate background { duration: Motion.short; }
+            background: self.chosen ? Palette.selected : self.hover || self.focused ? Palette.button : Palette.control;
+            Label {
+                y: -1px; height: parent.height; horizontal-alignment: center;
+                text: cell.label; color: parent.chosen ? Palette.accent : Palette.ink;
+                animate color { duration: Motion.short; }
+                font-size: parent.width < 23px ? 12px : 14px; font-weight: parent.chosen ? 700 : 500;
+            }
+        }
+        // One Tab stop per stat. Arrows move between its values without changing the results.
+        keys := FocusScope {
+            x: 0px; width: 0px; enabled: root.count > 0 && !Motion.modal;
+            key-pressed(e) => {
+                if e.text == Key.LeftArrow || e.text == Key.RightArrow {
+                    root.cursor = clamp(root.cursor + (e.text == Key.LeftArrow ? -1 : 1), 0, root.count - 1);
+                    return accept;
+                }
+                if e.text == Key.Space || e.text == Key.Return {
+                    root.pick(root.cursor, root.cursor, false);
+                    return accept;
+                }
+                return reject;
+            }
+        }
+        track := TouchArea {
+            enabled: root.count > 0; mouse-cursor: pointer;
+            property <int> current: clamp(floor(self.mouse-x / slots.pitch), 0, max(0,root.count - 1));
+            property <int> anchor: -1;
+            property <int> last: -1;
+            pointer-event(e) => {
+                if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                    self.anchor = self.current;
+                    self.last = -1;
+                }
+                if e.kind == PointerEventKind.up && self.anchor >= 0 {
+                    if self.last != self.current {
+                        root.pick(self.anchor, self.current, self.last >= 0 || self.current != self.anchor);
+                    }
+                    self.anchor = -1;
+                }
+                if e.kind == PointerEventKind.cancel { self.anchor = -1; }
+            }
+            moved => {
+                if self.pressed && self.anchor >= 0 && self.current != self.last && (self.anchor != self.current || self.last >= 0) {
+                    self.last = self.current;
+                    root.pick(self.anchor, self.current, true);
+                }
+            }
+        }
+    }
+}
+
+export component FilterChoice inherits Action {
+    in property <string> category;
+    in property <string> value;
+    in property <bool> expanded;
+    height: 40px; leading: true; dropdown: true; quiet: true; type-size: 13px;
+    selected: root.value != "" || root.expanded;
+    border-width: root.selected ? 2px : 0px; border-color: Palette.accent;
+    label: self.width < 120px && self.value != "" ? self.value : self.category;
+    accessible-label: root.category + ", " + caption.text;
+    accessible-expanded: root.expanded;
+    caption := Label {
+        visible: root.width >= 120px;
+        x: 20px + root.label-width; y: -1px; height: parent.height;
+        width: max(0px, parent.width - self.x - 32px);
+        horizontal-alignment: right; font-size: 13px; font-weight: 600;
+        text: root.value == "" ? "Any" : root.value;
+        color: root.selected ? Palette.accent : Palette.ink;
+    }
+}

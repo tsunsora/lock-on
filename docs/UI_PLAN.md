@@ -4,7 +4,7 @@ Use the [screen map](UX_MAP.md) and [UX rules](UX_RULES.md) when changing a work
 
 ## Interface sources
 
-The [Slint components](../src/ui.rs) define the desktop layout. [Window integration](../src/window.rs) handles the Windows title bar, icon and native events. [Grid](../src/grid.rs) reuses card rows while [artwork](../src/art.rs) caches previews. [Background artwork loading](../src/view_art.rs) tracks the current page and card selection separately. The [assets](../assets) directory holds the app icons, outline icons, Quicksand font, sample cards and rulesets. Android uses [platform views](../android/src) backed by the [Rust core](../android/core/src).
+The [main window](../ui/app.slint) composes the [Slint components](../ui/). The [walkthrough](../src/review.rs), [focused reviews](../src/sweep.rs) and [native checks](../src/verify.rs) exercise the desktop interface. [Window integration](../src/window.rs) handles the Windows title bar, icon and native events. [Grid](../src/grid.rs) reuses card rows while [artwork](../src/art.rs) caches previews. [Background artwork loading](../src/view_art.rs) tracks the current page and card selection separately. The [assets](../assets) directory holds the app icons, outline icons, Quicksand font, sample cards and rulesets. Android uses [platform views](../android/src) backed by the [Rust core](../android/core/src).
 
 ## Android card loading and deck count
 

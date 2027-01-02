@@ -1,0 +1,19 @@
+export struct PilotLink { unit:string, condition:string, pilots:string }
+export struct Bar {label:string, count:int, fraction:float, offset:float, tint:color}
+export struct HistoryRow {title:string,sub:string,local:bool}
+export struct Delta {title:string,sub:string,change:string,added:bool}
+export struct DeckGroup {label:string, count:int, start:int, size:int}
+export struct Ability { title: string, limit: string, cost: string, payment: string, body: string }
+export struct OptionRow { label: string, action: string }
+export struct SendChoice { label: string, count: int, selected: bool }
+export struct ColorDot { letter: string, tint: color }
+export struct Tile {
+    marks: [ColorDot], other-section:string,
+    id: string, title: string, subtitle: string, art: image, tint: color,
+    row:int, count: int, limit: int, info: string, tag: string, filled: bool, in-side:bool,
+    kind: string, colors: string, cost: string, level: string, ap: string, hp: string,
+    caption: string,
+}
+
+export enum ToastKind { success, info, working, undo, error }
+export struct CardStrip { title: string, cells: [OptionRow] }

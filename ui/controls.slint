@@ -1,0 +1,295 @@
+import { Palette, Motion } from "theme.slint";
+import { ColorDot } from "models.slint";
+
+export component Label inherits Text {
+    color: Palette.ink;
+    font-size: 14px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+export component Heading inherits Label {
+    font-family: "Lock On UI"; font-size: 18px; font-weight: 700;
+}
+
+// A zero-width focus scope participates in Tab traversal without taking pointer
+// input from a surrounding Flickable. Modal overlays suspend page shortcuts.
+export component ButtonKeys inherits FocusScope {
+    x: 0px; width: 0px;
+    in property <bool> available: true;
+    in property <bool> in-modal;
+    in property <bool> has-menu;
+    callback open-menu();
+    enabled: root.available && !Motion.card-closing && (!Motion.modal || root.in-modal);
+    callback activate();
+    key-pressed(e) => {
+        if (self.enabled && self.has-menu && e.modifiers.shift && e.text == Key.F10) {
+            root.open-menu();
+            return accept;
+        }
+        if (self.enabled && (e.text == Key.Space || e.text == Key.Return)) {
+            root.activate();
+            return accept;
+        }
+        return reject;
+    }
+}
+
+export component FocusLine inherits Rectangle {
+    border-width: 2px;
+    border-color: Palette.accent;
+    border-radius: 8px;
+}
+
+// One-shot transitions keep scrolling and pointer geometry independent of animation.
+export component Arrival inherits Rectangle {
+    property <bool> ready;
+    in property <float> exit-progress;
+    property <float> entry-scale: ready || Motion.reduced ? 1 : 0.97;
+    transform-scale: entry-scale * (1 - 0.03 * exit-progress);
+    animate entry-scale { duration: Motion.long; easing: cubic-bezier(0.2, 0, 0, 1); }
+    Timer { interval: 1ms; running: !root.ready; triggered => { root.ready = true; } }
+    opacity: ready || Motion.reduced ? 1 : 0;
+    animate opacity { duration: Motion.medium; easing: cubic-bezier(0.2, 0, 0, 1); }
+    out property <length> rise: ready || Motion.reduced ? 0px : 12px;
+    animate rise { duration: Motion.expand; easing: cubic-bezier(0.45, 0, 0, 1); }
+}
+
+// Align the stroke canvas to physical pixels, including at fractional DPI.
+export component Glyph inherits Rectangle {
+    in property <image> source;
+    in property <color> colorize: Palette.ink;
+    in property <length> size: 18px;
+    width: Motion.snap(size);
+    Image {
+        width: root.width; height: self.width;
+        y: Motion.snap((parent.height - self.height) / 2);
+        source: root.source; colorize: root.colorize;
+    }
+}
+
+export component DownArrow inherits Glyph {
+    size: 16px;
+    source: @image-url("../assets/chevd.svg");
+}
+
+export component IconHint inherits Rectangle {
+    in property <string> label;
+    width: message.preferred-width + 20px; height: 30px;
+    background: Palette.control; border-color: Palette.line; border-width: 1px; border-radius: 7px;
+    message := Label { x: 10px; text: root.label; font-size: 13px; font-weight: 500; }
+}
+
+export component Action inherits Rectangle {
+    in property <bool> in-modal;
+    in property <image> glyph;
+    in property <bool> plain;
+    in property <bool> icon-only;
+    in property <bool> quiet;
+    in property <length> icon-size: 18px;
+    in property <length> type-size: 14px;
+    in property <bool> leading;
+    in property <color> ink: root.prominent ? Palette.on-fill : root.selected ? Palette.accent : root.quiet ? Palette.muted : Palette.ink;
+    in property <bool> has-icon: glyph.width > 0;
+    in property <bool> dropdown;
+    property <length> trailing: dropdown && !icon-only ? 26px : 0px;
+    property <length> gap: has-icon && !icon-only ? 8px : 0px;
+    property <length> symbol: has-icon ? Motion.snap(icon-size) : 0px;
+    out property <length> label-width: text-label.preferred-width;
+    out property <bool> keyboard-focus: key.has-focus;
+    out property <bool> pointer-over: touch.has-hover;
+    forward-focus: key;
+    property <length> group: symbol + gap + (icon-only ? 0px : label-width);
+    property <length> start: Motion.snap(icon-only ? (self.width - symbol) / 2 :
+        leading ? 14px : max(3px, (self.width - trailing - group) / 2));
+    in property <string> label;
+    in property <bool> prominent;
+    in property <bool> selected;
+    in property <bool> available: true;
+    callback fire();
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { if (root.available) { root.fire(); } }
+    height: 38px;
+    width: 100px;
+    border-radius: 8px;
+    property <color> base: prominent ? Palette.fill : selected ? Palette.selected : plain ? transparent : Palette.button;
+    background: base;
+    opacity: available ? 1 : 0.44;
+    out property <color> shown-ink: root.ink;
+    animate base, shown-ink { duration: Motion.short; easing: cubic-bezier(0.2, 0, 0, 1); }
+    Rectangle {
+        border-radius: root.border-radius;
+        background: root.shown-ink;
+        opacity: !root.available ? 0 : touch.pressed ? 0.16 : touch.has-hover ? 0.085 : 0;
+        animate opacity { duration: touch.pressed ? 0ms : Motion.short; easing: cubic-bezier(0.2, 0, 0, 1); }
+    }
+    // Give the surface immediate feedback without resampling glyphs or text.
+    Rectangle {
+        if root.has-icon: Glyph {
+            x: root.start; size: root.icon-size;
+            source: root.glyph; colorize: root.shown-ink;
+        }
+        if root.dropdown && !root.icon-only: DownArrow {
+            x: Motion.snap(parent.width - 26px); colorize: root.shown-ink;
+        }
+        text-label := Label {
+            property <bool> centered: !root.leading && !root.has-icon;
+            x: centered ? 2px : root.start + root.symbol + root.gap;
+            width: max(0px, parent.width - self.x - root.trailing - 2px);
+            y: -1px; height: parent.height;
+            horizontal-alignment: centered ? center : left;
+            visible: !root.icon-only; text: root.label; font-weight: root.prominent ? 600 : 500;
+            font-size: root.type-size; color: root.shown-ink;
+        }
+    }
+    if root.icon-only: Tooltip { IconHint { label: root.label; } }
+    touch := TouchArea { enabled: root.available; mouse-cursor: pointer; clicked => {root.fire();} }
+    key := ButtonKeys { in-modal: root.in-modal; available: root.available && root.visible; activate => {root.fire();} }
+    if key.has-focus: FocusLine {
+        border-radius: root.border-radius;
+        border-color: root.prominent ? Palette.on-fill : Palette.accent;
+    }
+}
+
+// Give a popup one keyboard cursor. The checked option stays visible when
+// the user explores other choices, and the pointer can take over at any time.
+export component MenuSurface inherits Arrival {
+    in property <int> count;
+    in property <int> initial: -1;
+    in-out property <int> cursor: -1;
+    in property <bool> above;
+    in property <length> anchor: 16px;
+    callback choose(int);
+    callback dismiss();
+    background: Palette.panel; border-radius: 12px;
+    border-color: Palette.line; border-width: 1px;
+    drop-shadow-color: #0004; drop-shadow-blur: 16px; drop-shadow-offset-y: 4px;
+    transform-origin: {x: clamp(root.anchor, 0px, root.width), y: root.above ? root.height : 0px};
+    TouchArea {}
+    FocusScope {
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if e.text == Key.Escape { root.dismiss(); return accept; }
+            if root.count < 1 { return reject; }
+            let current = root.cursor >= 0 ? root.cursor : root.initial;
+            if e.text == Key.Return || e.text == Key.Space {
+                if current >= 0 && current < root.count { root.choose(current); }
+                return accept;
+            }
+            if e.text == Key.Home { root.cursor = 0; return accept; }
+            if e.text == Key.End { root.cursor = root.count - 1; return accept; }
+            if e.text == Key.UpArrow || e.text == Key.DownArrow || e.text == Key.Tab {
+                let back = e.text == Key.UpArrow || (e.text == Key.Tab && e.modifiers.shift);
+                root.cursor = mod((current < 0 && back ? 0 : current) + root.count + (back ? -1 : 1), root.count);
+                return accept;
+            }
+            return reject;
+        }
+    }
+    @children
+}
+
+export component MenuRow inherits Action {
+    in property <int> index;
+    in-out property <int> cursor;
+    leading: true; plain: true;
+    border-radius: 6px;
+    changed pointer-over => { if self.pointer-over { root.cursor = -1; } }
+    if root.index == root.cursor && !root.pointer-over: FocusLine { border-radius: 6px; }
+}
+
+// Render the initials with the platform font's hinting at the current DPI.
+// The filter checkbox supplies the full color name to accessibility tools.
+export component ColorInitial inherits Text {
+    width: 100%; height: 100%;
+    color: black; font-size: 13px; font-weight: 700;
+    horizontal-alignment: center; vertical-alignment: center;
+}
+
+export component Dots inherits Rectangle {
+    in property <[ColorDot]> dots;
+    width: max(0px, dots.length*25px - 3px); height:22px;
+    for dot[i] in dots: Rectangle {
+        x:i*25px; width:22px; height:22px; border-radius:11px; background:dot.tint;
+        border-color:Palette.line; border-width:1px;
+        ColorInitial { text:dot.letter; }
+    }
+}
+
+export component ViewChoice inherits Rectangle {
+    in property <bool> list;
+    callback pick(int);
+    width:76px; height:40px; background:Palette.control; border-radius:10px;
+    property <length> cell: (self.width - 8px) / 2;
+    Rectangle {
+        x: root.list ? 4px + root.cell : 4px; width:root.cell; height:parent.height - 8px;
+        border-radius:6px; background:Palette.selected;
+        animate x { duration: Motion.medium; easing: cubic-bezier(0.2, 0, 0, 1); }
+    }
+    for name[i] in ["Grid","List"]: Action {
+        x:4px+i*root.cell; width:root.cell; height:parent.height - 8px; border-radius:6px;
+        label:name;icon-only:true;plain:true;selected:root.list == (i==1);background:transparent;
+        accessible-checked: self.selected;
+        glyph:i==0 ? @image-url("../assets/grid.svg") : @image-url("../assets/list.svg");
+        fire=>{root.pick(i);}
+    }
+}
+
+// A one-shot clock for the few sequences that have multiple timed stages.
+// Stopping the timer also drops the animation-tick dependency while idle.
+export component DeckCue inherits Rectangle {
+    width: 0px; height: 0px;
+    in property <duration> length;
+    in property <bool> on-entry;
+    property <duration> start;
+    out property <duration> elapsed: stop-clock.running && !Motion.reduced
+        ? clamp(animation-tick() - start, 0ms, length) : length;
+    public function play() {
+        if !Motion.reduced {
+            root.start = animation-tick();
+            if stop-clock.running {stop-clock.restart();} else {stop-clock.start();}
+        }
+    }
+    public function finish() { stop-clock.stop(); }
+    init => { if root.on-entry { root.play(); } }
+    stop-clock := Timer { interval: root.length; running: false; triggered => { self.stop(); } }
+}
+
+export component Field inherits Rectangle {
+    in property <image> glyph;
+    in property <bool> shortcut;
+    in property <bool> in-modal;
+    in property <length> type-size: 16px;
+    in property <bool> show-glyph: glyph.width > 0;
+    property <length> inset: show-glyph ? 43px : 14px;
+    in-out property <string> value;
+    in property <string> hint;
+    callback change();
+    callback submit();
+    forward-focus: entry;
+    public function clear() { root.value = ""; root.change(); entry.focus(); }
+    height: 40px; border-radius: 8px; background: Palette.button;
+    border-width: 2px; border-color: entry.has-focus ? Palette.accent : transparent;
+    animate border-color { duration: Motion.short; }
+    // Give the glyph and padding the same focus behavior as the text.
+    // Keep this behind the input and Clear so selection and deletion still work.
+    TouchArea { mouse-cursor: text; clicked => {entry.focus();} }
+    if root.show-glyph: Glyph { x: Motion.snap(12px); size: 20px; source: root.glyph; colorize: Palette.muted; }
+    if root.value == "": Label {x:root.inset; height:parent.height; y:-1px; width: max(0px,root.width - self.x - (root.show-shortcut ? 60px : 8px)); text:root.hint; color:Palette.muted; font-size:root.type-size;}
+    property <bool> show-shortcut: root.shortcut && root.value == "" && !entry.has-focus && root.width > 280px;
+    if root.show-shortcut: Rectangle {
+        x: parent.width - 52px; width: 40px; height:20px; border-radius:5px; border-color:Palette.line; border-width:1px;
+        Label {font-size:11px; color:Palette.muted; text:"Ctrl F"; horizontal-alignment:center;}
+    }
+    entry := TextInput {
+        x:root.inset; y:-1px; width: max(1px,parent.width - self.x - 36px); height:parent.height; color:Palette.ink;
+        selection-background-color: Palette.fill; selection-foreground-color: Palette.on-fill;
+        accessible-label: root.hint; single-line:true; font-size:root.type-size; text <=> root.value; vertical-alignment:center;
+        edited => {root.change();} accepted => {root.submit();}
+    }
+    if root.value != "": Action {
+        in-modal: root.in-modal; x:parent.width - 36px; width:32px; height:32px; label:"Clear"; glyph:@image-url("../assets/x.svg"); icon-only:true; plain:true;
+        fire => {root.clear();}
+    }
+}

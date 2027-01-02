@@ -1,0 +1,104 @@
+import { Palette, Motion } from "theme.slint";
+import { Bar } from "models.slint";
+import { Label, ButtonKeys, FocusLine, Glyph, DeckCue } from "controls.slint";
+
+export component Distribution inherits Rectangle {
+    in property <[Bar]> bars;
+    in property <string> title;
+    height: bars.length == 0 ? 0px : bars.length == 1 ? 32px : 60px + ceil(bars.length/2)*20px;
+    visible: bars.length > 0;
+    Label {x:0px;y:0px;height:24px;text:root.title;font-weight:600;}
+    reveal := DeckCue { length: 190ms; on-entry: true; }
+    if root.bars.length > 1: Rectangle {
+        x:0px; y:32px; height:10px; clip:true;
+        width:root.width * (1 - pow(1 - reveal.elapsed/reveal.length, 3));
+        for b[i] in root.bars: Rectangle {
+            x: b.offset * root.width; width: max(1px,b.fraction * root.width - (i+1 < root.bars.length ? 2px : 0px));
+            border-radius:2px; background:b.tint;
+            animate x, width {duration:Motion.medium; easing:ease-out;}
+        }
+    }
+    for b[i] in root.bars: Rectangle {
+        x:root.bars.length == 1 ? self.width : mod(i,2)*self.width;
+        width:root.width/2; y:root.bars.length == 1 ? 2px : 52px + floor(i/2)*20px; height:20px;
+        Rectangle {x:0px;width:12px;height:12px;border-radius:2px;background:b.tint;}
+        Label {x:18px;width:parent.width - 20px;text:b.label;font-size:13px;}
+    }
+}
+
+export component RecordBars inherits Rectangle {
+    in property <[Bar]> entries;
+    in property <bool> selectable;
+    callback select(string);
+    callback reveal(length,length);
+    property <length> row-height: selectable ? 40px : 28px;
+    height:entries.length * row-height;
+    reveal := DeckCue { length: 190ms; on-entry: true; }
+    property <float> progress: 1 - pow(1 - reveal.elapsed/reveal.length, 3);
+    for b[i] in root.entries: Rectangle {
+        y:i*root.row-height;height:root.row-height;
+        property <int> wins: round(b.count*b.offset);
+        property <int> losses: round(b.count*b.fraction);
+        property <int> draws: b.count - self.wins - self.losses;
+        property <length> edge: self.width - (root.selectable ? 32px : 0px);
+        Label {x:root.selectable ? 8px : 0px;width:116px;text:b.label;font-size:13px;}
+        Rectangle {
+            x:128px;width:parent.edge - 232px;height:8px;background:Palette.control;border-radius:2px;clip:true;
+            Rectangle { x:0px; width:parent.width * root.progress * b.offset;
+                background:Palette.light ? #42517b : #a4aed2; }
+            Rectangle { x:parent.width * root.progress * b.offset; width:parent.width * root.progress * b.fraction;
+                background:Palette.light ? #b32644 : #fb879e; }
+        }
+        Label {
+            x:parent.edge - 100px;width:100px;horizontal-alignment:right;font-size:13px;
+            text:parent.wins + "W  " + parent.losses + "L" + (parent.draws > 0 ? "  " + parent.draws + "D" : "");
+        }
+        if root.selectable: Rectangle {
+            border-radius:8px;
+            background:Palette.ink.with-alpha(hit.pressed ? 0.10 : hit.has-hover ? 0.055 : 0);
+            animate background {duration:hit.pressed ? 0ms : Motion.short;}
+            Glyph {x:parent.width - 24px;size:16px;source:@image-url("../assets/plus.svg");colorize:Palette.accent;}
+            hit := TouchArea {
+                accessible-role:button;accessible-label:"Use opponent " + b.label;
+                accessible-action-default=>{root.select(b.label);}
+                mouse-cursor:pointer;clicked=>{root.select(b.label);}
+            }
+            key := ButtonKeys {
+                activate=>{root.select(b.label);}
+                changed has-focus=>{if self.has-focus {root.reveal(self.absolute-position.y,root.row-height);}}
+            }
+            if key.has-focus: FocusLine {}
+        }
+    }
+}
+
+export component HistoryEntry inherits Rectangle {
+    forward-focus: key;
+    out property <bool> keyboard-focus: key.has-focus;
+    in property <image> icon;
+    in property <string> title;
+    in property <string> detail;
+    callback open();
+    callback reveal(length,length);
+    height:60px; border-radius:8px;
+    background:hit.pressed ? Palette.selected : hit.has-hover ? Palette.control : transparent;
+    animate background {duration:hit.pressed ? 0ms : Motion.short;}
+    if root.icon.width > 0: Glyph {x:8px;size:20px;source:root.icon;colorize:Palette.muted;}
+    VerticalLayout {
+        x:root.icon.width > 0 ? 40px : 8px; width:parent.width - self.x - 36px;
+        alignment:center; spacing:2px;
+        Label {height:22px;font-weight:600;text:root.title;}
+        if root.detail != "": Label {height:20px;font-size:13px;color:Palette.muted;text:root.detail;}
+    }
+    Glyph {x:parent.width - 24px;size:16px;source:@image-url("../assets/chev.svg");colorize:hit.has-hover ? Palette.accent : Palette.muted;}
+    hit := TouchArea {
+        accessible-role:button; accessible-label:root.title + (root.detail == "" ? "" : ", " + root.detail);
+        accessible-action-default=>{root.open();}
+        mouse-cursor:pointer;clicked=>{root.open();}
+    }
+    key := ButtonKeys {
+        activate=>{root.open();}
+        changed has-focus=>{if self.has-focus {root.reveal(root.absolute-position.y,root.height);}}
+    }
+    if key.has-focus: FocusLine {}
+}

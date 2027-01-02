@@ -68,5 +68,8 @@ windows-registry = "0.101.0"
 windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_UI_Controls", "Win32_UI_WindowsAndMessaging"] }
 slint = { version = "=1.19.0", default-features = false, features = ["unstable-winit-030", "renderer-skia-opengl"] }
 
+[build-dependencies]
+slint-build = { version = "=1.19.0", default-features = false, features = ["compat-1-18"] }
+
 [target."cfg(windows)".build-dependencies]
 winresource = { version = "0.1.34", default-features = false }

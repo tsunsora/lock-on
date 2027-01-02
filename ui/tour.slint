@@ -1,0 +1,279 @@
+import { Palette, Motion } from "theme.slint";
+import { Tile } from "models.slint";
+import { Label, Heading, ButtonKeys, Arrival, Action, DeckCue } from "controls.slint";
+import { Art } from "art.slint";
+
+// A miniature library shared by the device and theme illustrations.
+component TourLibrary inherits Rectangle {
+    in property <[Tile]> cards;
+    in property <bool> day;
+    property <color> paper: day ? #ffffff : #1f242d;
+    property <color> ink: day ? #2257cf : #99c8ff;
+    background: day ? #f5f7fb : #14171d;
+    Rectangle {
+        y: 0px; height: parent.height * 0.22; background: root.paper;
+        for i in 3: Rectangle {
+            x: 8px + i * parent.width * 0.22; width: parent.width * 0.16;
+            height: 4px; border-radius: 2px; background: root.ink.with-alpha(i == 0 ? 95% : 26%);
+        }
+    }
+    for i in 2: Rectangle {
+        x: 7px + i * (parent.width - 7px) / 2; y: parent.height * 0.22 + 7px;
+        width: (parent.width - 21px) / 2; height: parent.height - self.y - 7px;
+        border-radius: 4px; clip: true; background: root.paper;
+        Art { y: 0px; height: parent.height * 0.70; item: root.cards[i]; cover: true; labeled-elsewhere: true; border-radius: 0px; }
+        Rectangle { x: 5px; y: parent.height * 0.82; width: parent.width * 0.56; height: 3px; border-radius: 2px; background: root.ink.with-alpha(70%); }
+    }
+}
+
+component TourThemes inherits Rectangle {
+    in property <[Tile]> cards;
+    in property <int> choice;
+    callback pick(int);
+    width: 468px; height: 142px;
+    for name[i] in ["System", "Sky", "Twilight"]: Rectangle {
+        x: i * 160px; width: 148px;
+        property <bool> active: root.choice == i;
+        accessible-role: button; accessible-label: name; accessible-checked: self.active;
+        accessible-action-default => {root.pick(i);}
+        border-radius: 12px; border-width: 2px;
+        border-color: self.active || key.has-focus ? Palette.accent : touch.has-hover ? Palette.muted : transparent;
+        background: self.active ? Palette.selected : Palette.panel;
+        animate background { duration: Motion.medium; }
+        animate border-color { duration: key.has-focus ? 0ms : Motion.short; }
+        Rectangle {
+            y: 8px; width: parent.width - 16px; height: 92px; clip: true; border-radius: 6px;
+            TourLibrary { cards: root.cards; day: i != 2; }
+            if i == 0: Rectangle {
+                x: parent.width / 2; width: parent.width / 2; clip: true;
+                TourLibrary { x: -parent.width; width: 2 * parent.width; cards: root.cards; day: false; }
+            }
+        }
+        Label {
+            y: 100px; height: 40px; text: name; font-weight: 600;
+            horizontal-alignment: center; color: parent.active ? Palette.accent : Palette.ink;
+            animate color { duration: Motion.short; }
+        }
+        if self.active: Image {
+            x: 14px; y: 112px; width: 16px; height: 16px; colorize: Palette.accent; source: @image-url("../assets/check.svg");
+        }
+        touch := TouchArea { mouse-cursor: pointer; clicked => {root.pick(i);} }
+        key := ButtonKeys { in-modal: true; activate => {root.pick(i);} }
+    }
+}
+
+// The counter belongs to this example only. No changes reach the library.
+component TourDeck inherits Rectangle {
+    in property <Tile> card;
+    in-out property <int> copies: 3;
+    width: 366px; height: 160px;
+    border-radius: 14px; background: Palette.panel;
+    Art { x: 12px; width: 98px; height: 136px; item: root.card; labeled-elsewhere: true; }
+    gauge := Rectangle {
+        x: 130px; width: parent.width - self.x - 20px;
+        property <color> progress: root.copies == 4 ? (Palette.light ? #996300 : #ffc34f) : Palette.accent;
+        Label { x: 0px; y: 20px; width: parent.width - 88px; height: 28px; text: "Main deck"; font-weight: 600; }
+        Heading { x: parent.width - 80px; width: 80px; y: 20px; height: 28px; horizontal-alignment: right; text: (46 + root.copies) + "/50"; color: parent.progress; }
+        Rectangle {
+            y: 56px; height: 7px; border-radius: 4px; background: Palette.line;
+            Rectangle {
+                x: 0px; width: parent.width * (46 + root.copies) / 50; border-radius: 4px;
+                background: root.copies == 4 ? #ffc34d : gauge.progress; animate width, background { duration: Motion.medium; easing: ease-out; }
+            }
+        }
+        Rectangle {
+            y: 88px; height: 48px; background: Palette.control; border-radius: 8px;
+            Heading { horizontal-alignment: center; text: root.copies + (root.copies == 1 ? " copy" : " copies"); font-size: 16px; }
+            Action {
+                x: 0px; width: 48px; height: 48px; plain: true; glyph: @image-url("../assets/minus.svg"); icon-only: true;
+                in-modal: true; label: "Remove a practice copy"; available: root.copies > 0; fire => {root.copies -= 1;}
+            }
+            Action {
+                x: parent.width - self.width; width: 48px; height: 48px; selected: true; glyph: @image-url("../assets/plus.svg"); icon-only: true;
+                in-modal: true; label: "Add a practice copy"; available: root.copies < 4; fire => {root.copies += 1;}
+            }
+        }
+    }
+}
+
+component TourDevices inherits Rectangle {
+    in property <[Tile]> cards;
+    width: 380px; height: 156px;
+    property <color> edge: Palette.muted;
+    Rectangle { x: 84px; y: 124px; width: 34px; height: 22px; background: root.edge; }
+    Rectangle { x: 55px; y: 145px; width: 92px; height: 6px; border-radius: 3px; background: root.edge; }
+    Rectangle {
+        x: 0px; y: 0px; width: 202px; height: 134px; border-radius: 10px; background: root.edge;
+        Rectangle {
+            width: parent.width - 12px; height: parent.height - 12px; border-radius: 5px; clip: true;
+            TourLibrary { cards: root.cards; day: Palette.light; }
+        }
+    }
+    Image { x: 233px; width: 34px; height: 34px; source: @image-url("../assets/sync.svg"); colorize: Palette.accent; }
+    Rectangle {
+        x: 298px; width: 82px; border-radius: 14px; background: root.edge;
+        Rectangle {
+            width: parent.width - 10px; height: parent.height - 10px; border-radius: 10px; background: Palette.panel;
+            Rectangle { y: 7px; width: 24px; height: 4px; border-radius: 2px; background: root.edge; }
+            Art { width: 58px; height: 81px; item: root.cards[0]; labeled-elsewhere: true; }
+            Rectangle { y: 135px; width: 30px; height: 3px; border-radius: 2px; background: root.edge; }
+        }
+    }
+}
+
+component TourSearch inherits Rectangle {
+    in property <Tile> card;
+    width: 230px; height: 184px;
+    Art { x: 18px; width: 132px; height: 184px; item: root.card; labeled-elsewhere: true; }
+    Rectangle {
+        x: 167px; y: 115px; width: 16px; height: 72px; border-radius: 8px; background: Palette.accent;
+        transform-rotation: -45deg;
+    }
+    Rectangle {
+        x: 70px; y: 38px; width: 130px; height: 130px; clip: true; border-radius: 65px; background: Palette.accent;
+        Rectangle {
+            width: 116px; height: 116px; clip: true; border-radius: 58px;
+            Art { x: -80px; y: -64px; width: 222px; height: 310px; item: root.card; labeled-elsewhere: true; }
+        }
+    }
+}
+
+export component WelcomeTour inherits Arrival {
+    in property <int> step;
+    in property <[Tile]> cards;
+    in property <int> count;
+    in property <int> theme;
+    in-out property <int> copies;
+    callback go(int);
+    callback database();
+    callback pick(int);
+    width: 664px; height: 492px;
+    border-radius: 20px; clip: true; background: Palette.panel;
+    property <[string]> titles: ["Lock On", "Your card library", "Build a deck", "Find a card", "Sync your devices", "Choose a theme"];
+    property <[string]> descriptions: [
+        "A deck builder for the Gundam Card Game.\nBrowse cards, build decks and test your opening hand.",
+        root.count + (root.count == 1 ? " card is" : " cards are") + " available offline. Open Card list to check for updates.",
+        root.copies == 4 ? "The gold bar marks 50 cards in your main deck.\nUse − to remove a copy and try again." :
+            "Try + to fill this practice deck to 50 cards.\nYour saved decks stay unchanged.",
+        "Search by card name, number or rules text.\nNarrow the results by color, type, level or cost.",
+        "Connect your phone and PC to the same Wi-Fi, then pair them in Sync.\nShare decks directly between devices without an account.",
+        "System follows your Windows theme.\nAdjust the theme, interface size and animations in Settings → Appearance."
+    ];
+    property <int> previous;
+    property <int> direction: 1;
+    changed step => {
+        root.direction = root.step < root.previous ? -1 : 1;
+        root.previous = root.step;
+        cue.play();
+        keyboard.focus();
+    }
+    cue := DeckCue { length: Motion.long; }
+    property <float> rest: Motion.reduced ? 0 : 1 - cue.elapsed / 190ms;
+    property <float> slide: rest * rest * rest;
+    init => { keyboard.focus(); }
+    keyboard := FocusScope {
+        key-pressed(e) => {
+            if (e.modifiers.control || e.modifiers.alt) { return reject; }
+            if (e.text == Key.Escape) { root.go(6); return accept; }
+            if (e.text == Key.LeftArrow) { if (root.step > 0) {root.go(root.step - 1);} return accept; }
+            if (e.text == Key.RightArrow || e.text == Key.Return || e.text == Key.Space) {
+                root.go(root.step + 1); return accept;
+            }
+            return reject;
+        }
+        // Each page has its own illustration. Only the contents move, so
+        // rapid clicks always hit the same navigation controls.
+        Rectangle {
+            y: 0px; height: 240px; clip: true;
+            background: Palette.accent.mix(Palette.panel, Palette.light ? 10% : 8%);
+            for i in 3: Rectangle {
+                width: 262px + i * 136px; height: self.width; border-radius: self.width / 2;
+                border-width: 1px; border-color: Palette.accent.with-alpha(18% - i * 5%);
+            }
+            if root.cards.length == 3: Rectangle {
+                x: Motion.snap(root.direction * root.slide * 18px); opacity: 1 - root.slide;
+                if root.step == 0: Rectangle {
+                    for n in [0, 2, 1]: Rectangle {
+                        property <int> side: n - 1;
+                        width: self.side == 0 ? 134px : 116px; height: self.width * 88 / 63;
+                        x: Motion.snap((parent.width - self.width) / 2 + self.side * 112px);
+                        y: self.side == 0 ? 24px : 49px;
+                        transform-rotation: self.side * 12deg;
+                        border-radius: 8px; background: Palette.panel;
+                        drop-shadow-color: #060a1655; drop-shadow-blur: 12px; drop-shadow-offset-y: 5px;
+                        Art { item: root.cards[n]; labeled-elsewhere: true; }
+                    }
+                }
+                if root.step == 1: Rectangle {
+                    for card[i] in root.cards: Rectangle {
+                        x: parent.width / 2 - 144px + i * 100px; y: 33px; width: 88px; height: 123px;
+                        for j in 2: Rectangle {
+                            y: (j - 2) * 5px; width: parent.width - (2 - j) * 8px;
+                            background: Palette.accent.with-alpha(22% + j * 26%); border-radius: 7px;
+                        }
+                        Art { item: card; labeled-elsewhere: true; }
+                    }
+                    Action {
+                        width: 194px; height: 42px; y: 174px; glyph: @image-url("../assets/database.svg");
+                        in-modal: true; label: "Card list"; fire => {root.database();}
+                    }
+                }
+                if root.step == 2: TourDeck { card: root.cards[0]; copies <=> root.copies; }
+                if root.step == 3: TourSearch { card: root.cards[2]; }
+                if root.step == 4: TourDevices { cards: root.cards; }
+                if root.step == 5: TourThemes { cards: root.cards; choice: root.theme; pick(i) => {root.pick(i);} }
+            }
+            if root.step < 5: Action {
+                x: parent.width - self.width - 12px; y: 12px; width: 92px; plain: true;
+                in-modal: true; label: "Skip tour"; fire => {root.go(6);}
+            }
+        }
+        Rectangle {
+            y: 240px; height: 166px; opacity: 1 - root.slide;
+            Heading {
+                y: root.step == 1 ? 16px : 26px; height: 40px;
+                horizontal-alignment: center; font-size: 27px; text: root.titles[root.step];
+            }
+            Label {
+                x: 24px; width: parent.width - 48px; y: root.step == 1 ? 60px : 76px;
+                height: root.step == 1 ? 26px : 54px; color: Palette.muted;
+                font-size: 16px; horizontal-alignment: center; wrap: word-wrap;
+                text: root.descriptions[root.step];
+            }
+            if root.step == 1: Label {
+                y: 92px; height: 48px; width: parent.width - 64px;
+                text: "Card data from gcg-api (ODbL 1.0). Not affiliated with Bandai.\nCard names, text and images are copyright Bandai.";
+                font-size: 12px; color: Palette.muted; wrap: word-wrap; horizontal-alignment: center;
+            }
+        }
+        Rectangle {
+            x: 28px; width: parent.width - 56px; y: parent.height - 72px; height: 44px;
+            for name[i] in root.titles: Rectangle {
+                x: i * 30px; width: 30px;
+                accessible-role: button; accessible-checked: i == root.step;
+                accessible-label: "Step " + (i + 1) + " of 6, " + name;
+                accessible-action-default => {root.go(i);}
+                Rectangle {
+                    width: root.step == i ? 24px : 10px; height: 8px; border-radius: 4px;
+                    background: root.step == i || hit.has-hover ? Palette.accent : Palette.muted.with-alpha(48%);
+                    animate width, background { duration: Motion.medium; easing: ease-out; }
+                }
+                hit := TouchArea { mouse-cursor: pointer; clicked => {root.go(i);} }
+            }
+            Label {
+                x: 196px; width: 84px; color: Palette.muted; font-size: 13px;
+                text: "Step " + (root.step + 1) + " of 6";
+            }
+            if root.step > 0: Action {
+                x: parent.width - 244px; width: 100px; height: 44px;
+                in-modal: true; label: "Back"; glyph: @image-url("../assets/back.svg");
+                fire => {root.go(root.step - 1);}
+            }
+            Action {
+                x: parent.width - self.width; width: 132px; height: 44px; prominent: true;
+                in-modal: true; label: root.step == 5 ? "Start building" : "Next";
+                fire => {root.go(root.step + 1);}
+            }
+        }
+    }
+}
