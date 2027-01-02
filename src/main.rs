@@ -14,7 +14,9 @@ mod store;
 mod sweep;
 mod sync;
 mod theme;
-mod ui;
+mod ui {
+    slint::include_modules!();
+}
 mod view_art;
 mod window;
 use view_art::{Batch, Slot};

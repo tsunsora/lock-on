@@ -1,5 +1,3 @@
-slint::slint! {
-#[edition = "1.19"]
 import { TextEdit, Palette as Widgets } from "std-widgets.slint";
 
 import "../assets/lock-on-ui-bold.ttf";
@@ -5062,5 +5060,4 @@ export component App inherits Window {
         painted: root.launch-painted;
         done => { root.show-launch = false; }
     }
-}
 }
