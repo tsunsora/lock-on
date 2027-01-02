@@ -1,5 +1,5 @@
 //! One main-deck snapshot for the Windows rasterizer and Android Canvas.
-use super::lists;
+use super::lists::Lists;
 use crate::model::{Card, Catalog, Deck, Entry};
 use serde::Serialize;
 use std::{cmp::Reverse, collections::BTreeMap};
@@ -65,12 +65,18 @@ fn printing<'a>(card: Option<&'a Card>, entry: &'a Entry) -> (&'a str, &'a str) 
     )
 }
 
-pub fn layout<'a>(deck: &'a Deck, cat: &'a Catalog, order: i32) -> Result<Poster<'a>, String> {
+pub fn layout<'a>(
+    lists: &Lists,
+    deck: &'a Deck,
+    cat: &'a Catalog,
+    order: i32,
+) -> Result<Poster<'a>, String> {
     let mut cards = Vec::new();
     let mut colors = BTreeMap::<&str, i32>::new();
     let mut levels = BTreeMap::new();
     let mut counts = [0; 5];
-    for e in lists::sorted(deck, cat, order)
+    for e in lists
+        .sorted(deck, cat, order)
         .into_iter()
         .filter(|e| e.section == "MAIN")
     {
@@ -172,26 +178,31 @@ pub fn layout<'a>(deck: &'a Deck, cat: &'a Catalog, order: i32) -> Result<Poster
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lists::TEST_LISTS;
 
     #[test]
     fn unavailable_printing_keeps_the_base_card_caption_and_art() {
-        let mut cat: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        let mut cat: Catalog = serde_json::from_str(crate::SAMPLE).unwrap();
         cat.prepare();
         cat.cards[0].art = Some("lancer".into());
         let deck: Deck = serde_json::from_value(serde_json::json!({
             "entries":[{"cardNumber":"SMP-001","quantity":2,"printingId":"SMP-002"}]
         }))
         .unwrap();
-        let p = layout(&deck, &cat, 0).unwrap();
+        let p = layout(&TEST_LISTS, &deck, &cat, 0).unwrap();
         assert_eq!(p.cover, "lancer");
         assert_eq!(p.cards[0].art, "lancer");
         assert_eq!(p.cards[0].printing, "SMP-001");
-        assert!(lists::text(&deck, &cat, 0, true).contains("2 SMP-001\n"));
+        assert!(
+            TEST_LISTS
+                .text(&deck, &cat, 0, true)
+                .contains("2 SMP-001\n")
+        );
     }
 
     #[test]
     fn palette_and_legend_follow_main_copies_in_every_sort() {
-        let mut cat: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        let mut cat: Catalog = serde_json::from_str(crate::SAMPLE).unwrap();
         cat.prepare();
         cat.cards
             .iter_mut()
@@ -209,7 +220,7 @@ mod tests {
         }))
         .unwrap();
         for order in 0..=4 {
-            let p = layout(&deck, &cat, order).unwrap();
+            let p = layout(&TEST_LISTS, &deck, &cat, order).unwrap();
             assert_eq!((p.rgb, p.secondary), (color("RED"), color("BLUE")));
             assert_eq!(p.colors.len(), 2);
             let blue = p.cards.iter().find(|f| f.printing == "SMP-001").unwrap();
@@ -222,12 +233,15 @@ mod tests {
             assert_eq!(p.types.iter().map(|t| t.count).sum::<i32>(), 7);
         }
         deck.entries[0].quantity = 2;
-        assert_eq!(layout(&deck, &cat, 0).unwrap().rgb, color("BLUE"));
+        assert_eq!(
+            layout(&TEST_LISTS, &deck, &cat, 0).unwrap().rgb,
+            color("BLUE")
+        );
     }
 
     #[test]
     fn main_only_stats_and_selected_cover_survive_sorting() {
-        let mut cat: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        let mut cat: Catalog = serde_json::from_str(crate::SAMPLE).unwrap();
         cat.prepare();
         cat.cards
             .iter_mut()
@@ -246,7 +260,7 @@ mod tests {
         }))
         .unwrap();
         for order in 0..=4 {
-            let p = layout(&deck, &cat, order).unwrap();
+            let p = layout(&TEST_LISTS, &deck, &cat, order).unwrap();
             assert_eq!(p.cover, "alternate");
             assert_eq!(p.total, 6);
             assert_eq!(

@@ -32,7 +32,7 @@ fn validate(id: &str, d: &Deck) -> Result<(), String> {
 }
 
 // A tombstone is valid in revision history but never in an active-deck backup.
-pub(crate) fn validate_snapshot(d: &Deck) -> Result<(), String> {
+pub fn validate_snapshot(d: &Deck) -> Result<(), String> {
     if d.name.trim().is_empty() {
         return Err("Expected a deck name".into());
     }

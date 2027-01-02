@@ -1,4 +1,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
+use cards::CardTile;
+#[cfg(test)]
+use catalog::SAMPLE;
+use desktop::PresentAnalysis;
 mod abilities;
 mod archive;
 mod art;
@@ -7,8 +11,10 @@ mod catalog;
 mod exchange;
 mod grid;
 mod inspect;
+mod lists;
 mod model;
 mod panels;
+mod poster_data;
 mod rules;
 mod store;
 mod sweep;
@@ -564,7 +570,7 @@ impl State {
         }
         self.grid.borrow_mut().results = list
             .iter()
-            .map(|c| self.catalog.by_id[&c.card_number])
+            .map(|c| self.catalog.card_index(&c.card_number).unwrap())
             .collect();
         self.scroll_to(a, distance);
     }
@@ -1386,7 +1392,7 @@ impl State {
                 }
             }
             "text" => {
-                let text = exchange::text(self.deck(), &self.catalog, 0, false);
+                let text = exchange::LISTS.text(self.deck(), &self.catalog, 0, false);
                 show("Edit as text", 7);
                 a.set_original_list(text.as_str().into());
                 a.set_body(text.into());
@@ -1495,7 +1501,7 @@ impl State {
                         tile.in_side,
                     );
                 }
-                if !self.catalog.by_id.contains_key(tile.id.as_str()) {
+                if self.catalog.card_index(tile.id.as_str()).is_none() {
                     return Ok(());
                 }
                 self.inspect_in(a, &tile.id, None, tile.in_side);
@@ -1845,8 +1851,8 @@ fn wire(a: &App, state: State) -> Rc<RefCell<State>> {
 fn verify(s: &mut State, a: &App) -> Result<()> {
     let mut cases = 0;
     for r in &s.lib.decks {
-        let t = exchange::text(&r.deck, &s.catalog, 0, false);
-        let back = exchange::import(&t, &s.catalog, "Test")?.remove(0);
+        let t = exchange::LISTS.text(&r.deck, &s.catalog, 0, false);
+        let back = exchange::LISTS.import(&t, &s.catalog, "Test")?.remove(0);
         assert!(rules::changes(&r.deck, &back) == ["Same card counts"]);
         let mut bad = r.deck.clone();
         bad.entries[0].quantity += 1;
@@ -1862,7 +1868,7 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
     )
     .map_err(store::err)?;
     assert_eq!(
-        exchange::import(&backup, &s.catalog, "Test")?.len(),
+        exchange::LISTS.import(&backup, &s.catalog, "Test")?.len(),
         s.lib.decks.len()
     );
     s.verify_view_art(a);
@@ -2136,7 +2142,7 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
         .map_err(store::err)?;
     fs::write(
         s.profile.join("registration.html"),
-        exchange::sheet(s.deck(), &s.catalog, 0),
+        exchange::LISTS.sheet(s.deck(), &s.catalog, 0),
     )
     .map_err(store::err)?;
     let mut d = s.deck().clone();

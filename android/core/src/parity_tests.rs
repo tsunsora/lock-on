@@ -164,7 +164,7 @@ fn metadata_folders_and_versions() {
 fn card_actions_keep_variants_and_limits() {
     let mut s = start();
     let cat = s.catalog.as_mut().unwrap();
-    let i = cat.by_id["SMP-001"];
+    let i = cat.card_index("SMP-001").unwrap();
     cat.cards[i]
         .variants
         .push(("SMP-001-ALT".into(), "asset".into()));

@@ -1,6 +1,5 @@
 // Portable deck-list formats shared by Windows and Android.
 // Native storage, image rendering and file pickers stay with each platform.
-use super::{Result, err, validate};
 use crate::{
     model::{Catalog, Deck, Entry, list_id},
     transfer,
@@ -10,90 +9,115 @@ use regex::Regex;
 use serde_json::Value;
 use std::{collections::HashMap, sync::LazyLock};
 
+type Result<T> = std::result::Result<T, String>;
+fn err(e: impl ToString) -> String {
+    e.to_string()
+}
+
+/// Keep the caller's type order and validation boundary for all list formats.
+pub struct Lists {
+    pub types: &'static [&'static str],
+    pub validate: fn(&Deck) -> Result<()>,
+}
+
+#[cfg(test)]
+pub(crate) const TEST_LISTS: Lists = Lists {
+    types: &crate::model::TYPES,
+    // Check both import boundaries on every successful test parse.
+    validate: |deck| {
+        transfer::validate_snapshot(deck)?;
+        transfer::encode_refs([("check", deck)], 0).map(|_| ())
+    },
+};
+
 static CARD: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\b[A-Z]{1,6}\d*-\d+[a-z0-9_]*(?:-p\d+)?\b").unwrap());
 
-pub fn sorted<'a>(d: &'a Deck, c: &'a Catalog, order: i32) -> Vec<&'a Entry> {
-    let mut entries: Vec<_> = d.entries.iter().collect();
-    entries.sort_by_cached_key(|e| {
-        let card = c.card(&e.card_number);
-        let group = match e.section.as_str() {
-            "RESOURCE" => 1,
-            "CONSIDERING" => 2,
-            _ => 0,
-        };
-        let kind = super::TYPES
-            .iter()
-            .position(|t| card.is_some_and(|v| v.kind == **t))
-            .unwrap_or(9);
-        let l = card.and_then(|v| v.level).unwrap_or(99);
-        let k = card.and_then(|v| v.cost).unwrap_or(99);
-        let sort = match order {
-            1 => (k, l, ""),
-            2 => (0, 0, ""),
-            3 => (0, 0, card.map_or("", |v| v.name.as_str())),
-            4 => (-e.quantity, l, ""),
-            _ => (l, k, ""),
-        };
-        (group, kind, sort, e.card_number.as_str())
-    });
-    entries
-}
-pub fn text(d: &Deck, c: &Catalog, order: i32, compact: bool) -> String {
-    let mut t = format!("# {}\n", d.name.replace(['\r', '\n'], " "));
-    if !compact && !d.tags.is_empty() {
-        t += &format!(
-            "// Tags: {}\n",
-            d.tags.join(", ").replace(['\r', '\n'], " ")
-        )
-    }
-    let entries = sorted(d, c, order);
-    for (zone, heading) in [
-        ("MAIN", "Main deck"),
-        ("RESOURCE", "Resource deck"),
-        ("CONSIDERING", "Side deck"),
-    ] {
-        let count = d.count(zone);
-        if count == 0 || compact && zone == "CONSIDERING" {
-            continue;
-        }
-        t += &format!("// {heading} ({count})\n");
-        let mut kind = "";
-        for e in entries.iter().filter(|e| e.section == zone) {
+impl Lists {
+    pub fn sorted<'a>(&self, d: &'a Deck, c: &'a Catalog, order: i32) -> Vec<&'a Entry> {
+        let mut entries: Vec<_> = d.entries.iter().collect();
+        entries.sort_by_cached_key(|e| {
             let card = c.card(&e.card_number);
-            if !compact
-                && zone == "MAIN"
-                && let Some(v) = card
-                && kind != v.kind
-            {
-                kind = &v.kind;
-                t += &format!("// {}\n", kind.replace(['\r', '\n'], " "))
-            }
-            // A backup may name an unknown printing or a printing that now
-            // belongs to another card. Never export it as a different card.
-            let id = e
-                .printing_id
-                .as_deref()
-                .filter(|id| {
-                    CARD.find(id).is_some_and(|m| m.as_str() == *id)
-                        && c.list_entry(id).is_some_and(|(card, printing)| {
-                            card.card_number == e.card_number && printing == Some(*id)
-                        })
-                })
-                .unwrap_or(&e.card_number)
-                .split(['\r', '\n'])
-                .next()
-                .unwrap_or_default();
-            t += &format!("{} {id}", e.quantity);
-            if !compact && let Some(v) = card {
-                t.push(' ');
-                t += &v.name.replace(['\r', '\n'], " ")
-            }
-            t.push('\n');
-        }
+            let group = match e.section.as_str() {
+                "RESOURCE" => 1,
+                "CONSIDERING" => 2,
+                _ => 0,
+            };
+            let kind = self
+                .types
+                .iter()
+                .position(|t| card.is_some_and(|v| v.kind == **t))
+                .unwrap_or(9);
+            let l = card.and_then(|v| v.level).unwrap_or(99);
+            let k = card.and_then(|v| v.cost).unwrap_or(99);
+            let sort = match order {
+                1 => (k, l, ""),
+                2 => (0, 0, ""),
+                3 => (0, 0, card.map_or("", |v| v.name.as_str())),
+                4 => (-e.quantity, l, ""),
+                _ => (l, k, ""),
+            };
+            (group, kind, sort, e.card_number.as_str())
+        });
+        entries
     }
-    t
+    pub fn text(&self, d: &Deck, c: &Catalog, order: i32, compact: bool) -> String {
+        let mut t = format!("# {}\n", d.name.replace(['\r', '\n'], " "));
+        if !compact && !d.tags.is_empty() {
+            t += &format!(
+                "// Tags: {}\n",
+                d.tags.join(", ").replace(['\r', '\n'], " ")
+            )
+        }
+        let entries = self.sorted(d, c, order);
+        for (zone, heading) in [
+            ("MAIN", "Main deck"),
+            ("RESOURCE", "Resource deck"),
+            ("CONSIDERING", "Side deck"),
+        ] {
+            let count = d.count(zone);
+            if count == 0 || compact && zone == "CONSIDERING" {
+                continue;
+            }
+            t += &format!("// {heading} ({count})\n");
+            let mut kind = "";
+            for e in entries.iter().filter(|e| e.section == zone) {
+                let card = c.card(&e.card_number);
+                if !compact
+                    && zone == "MAIN"
+                    && let Some(v) = card
+                    && kind != v.kind
+                {
+                    kind = &v.kind;
+                    t += &format!("// {}\n", kind.replace(['\r', '\n'], " "))
+                }
+                // A backup may name an unknown printing or a printing that now
+                // belongs to another card. Never export it as a different card.
+                let id = e
+                    .printing_id
+                    .as_deref()
+                    .filter(|id| {
+                        CARD.find(id).is_some_and(|m| m.as_str() == *id)
+                            && c.list_entry(id).is_some_and(|(card, printing)| {
+                                card.card_number == e.card_number && printing == Some(*id)
+                            })
+                    })
+                    .unwrap_or(&e.card_number)
+                    .split(['\r', '\n'])
+                    .next()
+                    .unwrap_or_default();
+                t += &format!("{} {id}", e.quantity);
+                if !compact && let Some(v) = card {
+                    t.push(' ');
+                    t += &v.name.replace(['\r', '\n'], " ")
+                }
+                t.push('\n');
+            }
+        }
+        t
+    }
 }
+
 fn lz(input: &str) -> Option<String> {
     if input.len() > 200000 {
         return None;
@@ -248,15 +272,23 @@ fn json_list(v: &Value) -> Result<String> {
     }
     Ok(out)
 }
-pub fn import(input: &str, c: &Catalog, name: &str) -> Result<Vec<Deck>> {
-    import_with_origin(input, c, name).map(|(decks, _)| decks)
-}
-pub fn edit_list(input: &str, c: &Catalog, name: &str) -> Result<Vec<Deck>> {
-    parse(input, c, name, false).map(|(decks, _)| decks)
-}
-/// Preserve backup metadata even when a backup contains just one active deck.
-pub fn import_with_origin(input: &str, c: &Catalog, name: &str) -> Result<(Vec<Deck>, bool)> {
-    parse(input, c, name, true)
+impl Lists {
+    pub fn import(&self, input: &str, c: &Catalog, name: &str) -> Result<Vec<Deck>> {
+        self.import_with_origin(input, c, name)
+            .map(|(decks, _)| decks)
+    }
+    pub fn edit_list(&self, input: &str, c: &Catalog, name: &str) -> Result<Vec<Deck>> {
+        parse(self.validate, input, c, name, false).map(|(decks, _)| decks)
+    }
+    /// Preserve backup metadata even when a backup contains just one active deck.
+    pub fn import_with_origin(
+        &self,
+        input: &str,
+        c: &Catalog,
+        name: &str,
+    ) -> Result<(Vec<Deck>, bool)> {
+        parse(self.validate, input, c, name, true)
+    }
 }
 pub fn example(c: &Catalog) -> String {
     c.cards
@@ -275,7 +307,13 @@ pub fn example(c: &Catalog) -> String {
         .join("\n")
 }
 
-fn parse(input: &str, c: &Catalog, name: &str, allow_backup: bool) -> Result<(Vec<Deck>, bool)> {
+fn parse(
+    validate: fn(&Deck) -> Result<()>,
+    input: &str,
+    c: &Catalog,
+    name: &str,
+    allow_backup: bool,
+) -> Result<(Vec<Deck>, bool)> {
     if input.len() > transfer::MAX_BYTES {
         return Err("Import too large".into());
     }
@@ -546,48 +584,49 @@ fn parse(input: &str, c: &Catalog, name: &str, allow_backup: bool) -> Result<(Ve
     validate(&d)?;
     Ok((vec![d], false))
 }
-pub fn sheet(d: &Deck, c: &Catalog, order: i32) -> String {
-    fn esc(s: &str) -> String {
-        s.replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
+impl Lists {
+    pub fn sheet(&self, d: &Deck, c: &Catalog, order: i32) -> String {
+        fn esc(s: &str) -> String {
+            s.replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+        }
+        let mut t = format!(
+            "<!doctype html><html lang=en><meta charset=utf-8><title>{}</title><style>body{{font:14px system-ui;max-width:800px;margin:2em auto}}table{{width:100%;border-collapse:collapse}}td,th{{text-align:left;padding:5px;border-bottom:1px solid #aaa}}@media print{{button{{display:none}}}}</style><button onclick='print()'>Print</button><h1>{}</h1><p>Player ____________________ &nbsp; Event ____________________ &nbsp; Date __________</p><p>Main {} · Resources {} · Side {}</p><table><thead><tr><th>Section<th>Copies<th>Number<th>Card</thead>",
+            esc(&d.name),
+            esc(&d.name),
+            d.count("MAIN"),
+            d.count("RESOURCE"),
+            d.count("CONSIDERING")
+        );
+        for e in self.sorted(d, c, order) {
+            t += &format!(
+                "<tr><td>{}<td>{}<td>{}<td>{}</tr>",
+                if e.section == "CONSIDERING" {
+                    "SIDE"
+                } else {
+                    &e.section
+                },
+                e.quantity,
+                esc(&e.card_number),
+                esc(c.card(&e.card_number).map_or("", |v| &v.name))
+            )
+        }
+        t + "</table></html>"
     }
-    let mut t = format!(
-        "<!doctype html><html lang=en><meta charset=utf-8><title>{}</title><style>body{{font:14px system-ui;max-width:800px;margin:2em auto}}table{{width:100%;border-collapse:collapse}}td,th{{text-align:left;padding:5px;border-bottom:1px solid #aaa}}@media print{{button{{display:none}}}}</style><button onclick='print()'>Print</button><h1>{}</h1><p>Player ____________________ &nbsp; Event ____________________ &nbsp; Date __________</p><p>Main {} · Resources {} · Side {}</p><table><thead><tr><th>Section<th>Copies<th>Number<th>Card</thead>",
-        esc(&d.name),
-        esc(&d.name),
-        d.count("MAIN"),
-        d.count("RESOURCE"),
-        d.count("CONSIDERING")
-    );
-    for e in sorted(d, c, order) {
-        t += &format!(
-            "<tr><td>{}<td>{}<td>{}<td>{}</tr>",
-            if e.section == "CONSIDERING" {
-                "SIDE"
-            } else {
-                &e.section
-            },
-            e.quantity,
-            esc(&e.card_number),
-            esc(c.card(&e.card_number).map_or("", |v| &v.name))
-        )
-    }
-    t + "</table></html>"
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn hints_use_the_installed_catalog_and_count_blank_lines() {
-        let mut cat: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        let mut cat: Catalog = serde_json::from_str(crate::SAMPLE).unwrap();
         cat.cards[0].card_number = "LOCAL-012".into();
         cat.prepare();
         let hint = example(&cat);
         assert!(hint.contains("LOCAL-012"));
-        let decks = import(&hint, &cat, "").unwrap();
+        let decks = TEST_LISTS.import(&hint, &cat, "").unwrap();
         assert_eq!(decks[0].entries.len(), 2);
         assert!(
             decks[0]
@@ -595,7 +634,8 @@ mod tests {
                 .iter()
                 .all(|e| cat.card(&e.card_number).is_some())
         );
-        let problem = import("\u{feff}\r\n\r\n# Trial\r\nmystery", &cat, "")
+        let problem = TEST_LISTS
+            .import("\u{feff}\r\n\r\n# Trial\r\nmystery", &cat, "")
             .err()
             .unwrap();
         assert!(
@@ -603,7 +643,8 @@ mod tests {
             "{problem}"
         );
         assert!(
-            import("1 LOCAL-012\n0 LOCAL-012", &cat, "")
+            TEST_LISTS
+                .import("1 LOCAL-012\n0 LOCAL-012", &cat, "")
                 .err()
                 .unwrap()
                 .contains("Line 2")
@@ -612,7 +653,7 @@ mod tests {
 
     #[test]
     fn suffix_counts_are_checked_before_loose_card_matching() {
-        let mut cat: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        let mut cat: Catalog = serde_json::from_str(crate::SAMPLE).unwrap();
         cat.cards[0].name = "Side 7".into();
         cat.prepare();
         for line in [
@@ -625,26 +666,30 @@ mod tests {
             "Side 7 0",
             "SMP-001 Side 7 1.5",
         ] {
-            assert!(import(line, &cat, "").is_err(), "{line}");
+            assert!(TEST_LISTS.import(line, &cat, "").is_err(), "{line}");
         }
         for line in ["Side 7 x 3", "Side 7 3", "SMP-001 3x", "SMP-001 Side 7 × 3"] {
-            let d = import(line, &cat, "").unwrap().remove(0);
+            let d = TEST_LISTS.import(line, &cat, "").unwrap().remove(0);
             assert_eq!(d.copies("SMP-001", "MAIN"), 3, "{line}");
         }
         let list = "2 SMP-002\nSide 7\nSMP-002 3x\n[Side deck]\nSMP-002 x 1";
-        let d = import(list, &cat, "").unwrap().remove(0);
+        let d = TEST_LISTS.import(list, &cat, "").unwrap().remove(0);
         assert_eq!(d.entries.len(), 3);
         assert_eq!(d.entries[0].quantity, 5);
         assert_eq!(d.entries[1].card_number, "SMP-001");
         assert_eq!(d.count("CONSIDERING"), 1);
-        assert!(import("1000 SMP-002\n1 SMP-002", &cat, "").is_err());
+        assert!(
+            TEST_LISTS
+                .import("1000 SMP-002\n1 SMP-002", &cat, "")
+                .is_err()
+        );
     }
 
     #[test]
     fn structured_fields_cannot_inject_extra_cards_or_sections() {
-        let cat: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        let cat: Catalog = serde_json::from_str(crate::SAMPLE).unwrap();
         let input = r#"{"name":"Test\n2 SMP-002","main":["SMP-001"]}"#;
-        let d = import(input, &cat, "").unwrap().remove(0);
+        let d = TEST_LISTS.import(input, &cat, "").unwrap().remove(0);
         assert_eq!(d.name, "Test 2 SMP-002");
         assert_eq!(d.count("MAIN"), 1);
         for bad in [
@@ -653,20 +698,23 @@ mod tests {
             r#"{"format":"lock-on-backup","main":["SMP-001"]}"#,
             r#"{"format":"lock-on-backup","formatVersion":1,"exportedAt":0,"decks":[],"decks":[]}"#,
         ] {
-            assert!(import(bad, &cat, "").is_err(), "{bad}");
+            assert!(TEST_LISTS.import(bad, &cat, "").is_err(), "{bad}");
         }
     }
 
     #[test]
     fn text_and_qr_never_substitute_an_unrelated_printing() {
-        let mut cat: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        let mut cat: Catalog = serde_json::from_str(crate::SAMPLE).unwrap();
         cat.prepare();
-        let mut d = import("2 SMP-001", &cat, "Test").unwrap().remove(0);
+        let mut d = TEST_LISTS
+            .import("2 SMP-001", &cat, "Test")
+            .unwrap()
+            .remove(0);
         for printing in ["SMP-002", "SMP-002\n4 SMP-003"] {
             d.entries[0].printing_id = Some(printing.into());
             for compact in [false, true] {
-                let exported = text(&d, &cat, 0, compact);
-                let parsed = edit_list(&exported, &cat, "").unwrap().remove(0);
+                let exported = TEST_LISTS.text(&d, &cat, 0, compact);
+                let parsed = TEST_LISTS.edit_list(&exported, &cat, "").unwrap().remove(0);
                 assert_eq!(parsed.entries.len(), 1);
                 assert_eq!(parsed.copies("SMP-001", "MAIN"), 2);
             }
@@ -680,7 +728,7 @@ mod tests {
             ("abc-123_p1", "ABC-123-P1", Some("https://example.org/a")),
             ("ABC-123-P1", "ABC-123_P1", None),
         ] {
-            let mut file: Value = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+            let mut file: Value = serde_json::from_str(crate::SAMPLE).unwrap();
             file["cards"][0]["cardNumber"] = number.into();
             file["printings"] = serde_json::json!([{"cardNumber":"SMP-002","printingId":printing,"artworkUrl":artwork}]);
             // Already installed catalogs load directly, bypassing new-install validation.
@@ -691,14 +739,14 @@ mod tests {
                 number.to_ascii_uppercase(),
                 printing.to_ascii_lowercase()
             );
-            let d = import(&raw, &cat, "Test").unwrap().remove(0);
+            let d = TEST_LISTS.import(&raw, &cat, "Test").unwrap().remove(0);
             assert_eq!(d.copies(number, "MAIN"), 2);
             assert_eq!(d.entries[0].printing_id, None);
             assert_eq!(d.copies("SMP-002", "MAIN"), 3);
             assert_eq!(d.entries[1].printing_id.as_deref(), Some(printing));
             for compact in [false, true] {
-                let exported = text(&d, &cat, 0, compact);
-                let parsed = edit_list(&exported, &cat, "").unwrap().remove(0);
+                let exported = TEST_LISTS.text(&d, &cat, 0, compact);
+                let parsed = TEST_LISTS.edit_list(&exported, &cat, "").unwrap().remove(0);
                 assert_eq!(parsed.entries, d.entries, "{exported}");
             }
         }
@@ -706,19 +754,20 @@ mod tests {
 
     #[test]
     fn parallel_aliases_still_work_for_unambiguous_and_missing_ids() {
-        let mut file: Value = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        let mut file: Value = serde_json::from_str(crate::SAMPLE).unwrap();
         file["cards"][0]["cardNumber"] = "ABC-123-P1".into();
         file["cards"][2]["cardNumber"] = "smp-003".into();
         file["printings"] = serde_json::json!([{"cardNumber":"SMP-002","printingId":"SMP-002_p2","artworkUrl":"https://example.org/a"}]);
         let mut cat = Catalog::checked(&file, true).unwrap();
         cat.prepare();
-        let d = import(
-            "abc-123_p1\nsmp-002-P2\nsmp-003-p8\nxyz-789-p1",
-            &cat,
-            "Test",
-        )
-        .unwrap()
-        .remove(0);
+        let d = TEST_LISTS
+            .import(
+                "abc-123_p1\nsmp-002-P2\nsmp-003-p8\nxyz-789-p1",
+                &cat,
+                "Test",
+            )
+            .unwrap()
+            .remove(0);
         assert_eq!(d.copies("ABC-123-P1", "MAIN"), 1);
         assert_eq!(d.entries[1].printing_id.as_deref(), Some("SMP-002_p2"));
         assert_eq!(d.copies("smp-003", "MAIN"), 1);
@@ -727,7 +776,7 @@ mod tests {
 
     #[test]
     fn alternate_printing_tokens_use_the_same_lookup_on_export_and_import() {
-        let mut file: Value = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        let mut file: Value = serde_json::from_str(crate::SAMPLE).unwrap();
         for (id, keep) in [
             ("SMP-002-P1", true),
             ("SMP-001-p1", true),
@@ -737,10 +786,14 @@ mod tests {
             file["printings"] = serde_json::json!([{"cardNumber":"SMP-001","printingId":id,"artworkUrl":"https://example.org/a"}]);
             let mut cat = Catalog::checked(&file, true).unwrap();
             cat.prepare();
-            let mut d = import("2 SMP-001", &cat, "Test").unwrap().remove(0);
+            let mut d = TEST_LISTS
+                .import("2 SMP-001", &cat, "Test")
+                .unwrap()
+                .remove(0);
             d.entries[0].printing_id = Some(id.into());
             for compact in [false, true] {
-                let parsed = edit_list(&text(&d, &cat, 0, compact), &cat, "")
+                let parsed = TEST_LISTS
+                    .edit_list(&TEST_LISTS.text(&d, &cat, 0, compact), &cat, "")
                     .unwrap()
                     .remove(0);
                 assert_eq!(parsed.copies("SMP-001", "MAIN"), 2, "{id}");

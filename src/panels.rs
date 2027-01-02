@@ -1185,7 +1185,7 @@ impl State {
                 let body = a.get_body();
                 let name = a.get_first();
                 let (mut decks, backup) =
-                    match exchange::import_with_origin(&body, &self.catalog, name.trim()) {
+                    match exchange::LISTS.import_with_origin(&body, &self.catalog, name.trim()) {
                         Ok(v) => v,
                         Err(e) if cmd == "read-import" => {
                             a.set_import_backup(false);
@@ -1329,14 +1329,18 @@ impl State {
                 }
                 let order = self.panels.order;
                 a.set_order(order);
-                a.set_body(exchange::text(self.deck(), &self.catalog, order, false).into());
+                a.set_body(
+                    exchange::LISTS
+                        .text(self.deck(), &self.catalog, order, false)
+                        .into(),
+                );
                 self.panels.poster = None;
                 a.set_export_picture(Image::default());
                 a.set_export_preview(Image::default());
                 if cmd == "list-export" || cmd == "sort-export" && dialog == 30 {
                     let mut rows = vec![];
                     let mut previous = "";
-                    for e in exchange::sorted(self.deck(), &self.catalog, order) {
+                    for e in exchange::LISTS.sorted(self.deck(), &self.catalog, order) {
                         let c = self.catalog.card(&e.card_number);
                         let group = match e.section.as_str() {
                             "CONSIDERING" => "Side deck",
@@ -1407,7 +1411,10 @@ impl State {
                 }
             }
             "qr" | "save-qr" => {
-                let img = exchange::qr(&exchange::text(self.deck(), &self.catalog, 2, true), 900)?;
+                let img = exchange::qr(
+                    &exchange::LISTS.text(self.deck(), &self.catalog, 2, true),
+                    900,
+                )?;
                 if cmd == "save-qr" {
                     if let Some(dest) = rfd::FileDialog::new()
                         .set_file_name(format!("{} QR.png", a.get_export_file()))
@@ -1436,7 +1443,7 @@ impl State {
             )?,
             "sheet" => save(
                 &format!("{} registration.html", a.get_export_file()),
-                exchange::sheet(self.deck(), &self.catalog, self.panels.order),
+                exchange::LISTS.sheet(self.deck(), &self.catalog, self.panels.order),
                 a,
             )?,
             "image" => {

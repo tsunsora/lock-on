@@ -15,8 +15,11 @@ const TYPE_LABELS: [&str; 10] = [
     "EX Resource",
 ];
 
-impl Card {
-    pub(super) fn browser_tile(&self, art: Image) -> Tile {
+pub(super) trait CardTile {
+    fn browser_tile(&self, art: Image) -> Tile;
+}
+impl CardTile for Card {
+    fn browser_tile(&self, art: Image) -> Tile {
         let number = |n: Option<i32>| n.map(|v| v.to_string().into()).unwrap_or_default();
         let colors = self
             .colors
