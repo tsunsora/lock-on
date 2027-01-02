@@ -19,7 +19,7 @@ import { Art } from "art.slint";
 import { FilterButton, CardRange, FilterChoice } from "filters.slint";
 import { CardStats, CardFacts, BrowserDetails } from "details.slint";
 import { EditFeedback, EditRim, RollingCount, Stepper } from "quantity.slint";
-import { FanSlot, PracticeFace } from "practice.slint";
+import { PracticeHand } from "practice.slint";
 import { CardViewer, FullImage } from "viewers.slint";
 import { WelcomeTour } from "tour.slint";
 
@@ -701,7 +701,6 @@ export component App inherits Window {
             }
         }
     }
-    property <bool> playing: root.shields.length > 0;
     in-out property <int> dragging: -1;
     property <length> drag-x;
     property <length> drag-y;
@@ -2153,138 +2152,15 @@ export component App inherits Window {
                     root.main-count > 5000 ? "Practice supports up to 5,000 main deck cards." : "Card numbers are too large for practice.";
                 wrap:word-wrap;horizontal-alignment:center;
             }
-            if root.main-count >= 11 && root.hand.length>0: Rectangle {
-                if test-area.raised<0: Heading {x:0px;y:0px;height:36px;width:parent.width - 108px;text:root.playing ? "Turn " + (root.draws+1) + "  ·  " + root.remaining + " left" : "Opening hand";}
-                if test-area.raised>=0: Label {
-                    x:0px;y:0px;height:36px;width:parent.width - 108px;wrap:word-wrap;font-weight:600;
-                    text:root.hand[test-area.raised].title + (root.hand[test-area.raised].cost=="" ? "" : "  ·  Cost " + root.hand[test-area.raised].cost);
-                }
-                Action {x:parent.width - 96px; y:0px;width:96px;height:34px;label:"Restart";fire=>{root.act("section-game",0);}}
-                deal-clock := DeckCue { length:360ms; on-entry:true; }
-                draw-clock := DeckCue { length:260ms; }
-                shield-clock := DeckCue { length:360ms; }
-                test-area := ScrollView {
-                    x:0px;y:42px;width:parent.width;height:parent.height - (root.playing ? 96px : 178px);
-                    property <int> deal:root.deal-id;
-                    property <int> draws:root.draws;
-                    property <bool> revealed:root.playing && root.reveal;
-                    property <int> hovered:-1;
-                    property <int> focused-index:-1;
-                    property <int> raised:self.hovered >= 0 ? self.hovered : self.focused-index;
-                    property <length> play-width:self.visible-width - (root.playing ? Layout.scroll-gutter : 0px);
-                    property <length> span:min(540px,self.play-width - 12px);
-                    property <length> back-width:min(76px,(self.span - 40px)/6);
-                    // On short windows reserve the available space for the hand.
-                    // Shields become interactive after Keep and stay in the scroller.
-                    property <bool> show-shields:root.playing || self.height >= 216px + self.back-width*88/63;
-                    property <length> reserve:self.show-shields ? self.back-width*88/63 + 80px : 24px;
-                    property <length> face:Motion.snap(clamp((self.height - self.reserve)/1.7,
-                        80px,min(148px,self.span*0.30)));
-                    property <length> row-step:self.face*1.84 + 34px;
-                    property <length> shield-top:floor((root.hand.length - 1)/10)*self.row-step +
-                        (root.hand.length <= 5 ? self.face*1.70 + 20px : self.row-step);
-                    content-height:self.shield-top + (self.show-shields ? 56px + self.back-width*88/63 : 0px);
-                    content-width:self.visible-width;
-                    changed deal => {
-                        self.content-y=0px;
-                        deal-clock.play(); draw-clock.finish(); shield-clock.finish();
-                    }
-                    changed draws => {
-                        if self.draws > 0 {
-                            draw-clock.play();
-                            let bottom = self.shield-top - 4px;
-                            if bottom + self.content-y > self.visible-height {
-                                self.content-y = self.visible-height - bottom;
-                            }
-                        }
-                    }
-                    changed revealed => {
-                        if root.playing {
-                            shield-clock.play();
-                            if self.revealed { self.reveal-row(self.shield-top, self.content-height - self.shield-top); }
-                        }
-                    }
-                    for i in root.hand.length: FanSlot {
-                        index:i; cards:root.hand.length; width:test-area.face;
-                        span:test-area.span; row-height:test-area.row-step; area:test-area.play-width;
-                        z:test-area.raised==i ? 1 : 0;
-                        PracticeFace {
-                            property <bool> lifted:test-area.raised == i;
-                            property <duration> time:i < 5 ? deal-clock.elapsed - i*18ms
-                                : i==root.hand.length - 1 ? draw-clock.elapsed : draw-clock.length;
-                            card:root.hand[i]; drawn:max(0,i - 4);
-                            arrival:clamp(self.time/190ms,0,1);
-                            turn:clamp((self.time - 70ms)/190ms,0,1);
-                            y:self.lifted && !Motion.reduced ? -parent.height*0.08 : 0px;
-                            x:Motion.reduced || test-area.raised < 0 || floor(test-area.raised/10) != floor(i/10)
-                                ? 0px : clamp(i - test-area.raised,-1,1)*10px;
-                            transform-scale:self.lifted && !Motion.reduced ? 104% : 100%;
-                            animate x,y,transform-scale {duration:Motion.short; easing:ease-out;}
-                            if self.lifted: FocusLine {}
-                        }
-                    }
-                    for i in root.hand.length: FanSlot {
-                        index:i; cards:root.hand.length; width:test-area.face;
-                        span:test-area.span; row-height:test-area.row-step; area:test-area.play-width;
-                        z:2;
-                        pick := TouchArea {
-                            mouse-cursor:pointer;
-                            accessible-role:button; accessible-label:root.hand[i].title;
-                            accessible-action-default => { root.act("inspect-hand", i); }
-                            changed has-hover => {
-                                if self.has-hover { test-area.hovered=i; }
-                                else if test-area.hovered==i { test-area.hovered=-1; }
-                            }
-                            clicked=>{root.act("inspect-hand", i);}
-                        }
-                        key := ButtonKeys {
-                            changed has-focus => {
-                                if self.has-focus {
-                                    test-area.focused-index=i;
-                                    test-area.reveal-row(parent.y, parent.height);
-                                }
-                                else if test-area.focused-index==i { test-area.focused-index=-1; }
-                            }
-                            activate => {root.act("inspect-hand", i);}
-                        }
-                    }
-                    if test-area.show-shields: Rectangle {
-                        x:0px;y:test-area.shield-top;width:test-area.play-width;height:36px;
-                        Label {x:0px; text:"Shields   6";font-weight:600;}
-                        if !root.playing: Label {x:parent.width - self.width;color:Palette.muted;text:"Set when you keep";}
-                        if root.playing: Action {x:parent.width - 116px;width:116px;height:32px;
-                            label:root.reveal ? "Hide shields" : "Reveal shields";fire=>{root.reveal=!root.reveal;}}
-                    }
-                    for i in (test-area.show-shields ? 6 : 0): PracticeFace {
-                        property <float> progress:clamp((shield-clock.elapsed - i*18ms - (root.reveal ? 70ms : 0ms))/190ms,0,1);
-                        width:test-area.back-width;height:self.width*88/63;
-                        x:Motion.snap((test-area.play-width - 6*self.width - 40px)/2 + i*(self.width + 8px));
-                        y:test-area.shield-top + 46px;
-                        arrival:clamp((deal-clock.elapsed - i*18ms)/190ms,0,1);
-                        card:root.shields[i]; turn: !root.playing ? 0 : root.reveal ? self.progress : 1 - self.progress;
-                        if root.playing && root.reveal: Rectangle {
-                            accessible-role:button; accessible-label:"Shield " + (i+1) + ", " + root.shields[i].title;
-                            accessible-action-default => {root.act("inspect-shield", i);}
-                            TouchArea {mouse-cursor:pointer;clicked=>{root.act("inspect-shield", i);}}
-                            shield-key := ButtonKeys {
-                                property <bool> return-here;
-                                activate=>{self.return-here=true; root.act("inspect-shield", i);}
-                                changed enabled=>{if self.enabled && self.return-here {self.return-here=false; self.focus();}}
-                                changed has-focus=>{if self.has-focus {test-area.reveal-row(test-area.shield-top, test-area.content-height - test-area.shield-top);}}
-                            }
-                            if shield-key.has-focus: FocusLine {}
-                        }
-                    }
-                }
-                if !root.playing: Rectangle {
-                    x:0px;width:parent.width;y:parent.height - 132px;height:76px;
-                    Rectangle {y:0px;height:1px;background:Palette.line;}
-                    Label {x:0px;y:8px;height:24px;font-weight:600;color:Palette.accent;text:root.redrawn ? "Mulligan used" : "One mulligan available";}
-                    Label {x:0px;y:34px;height:42px;width:parent.width;wrap:word-wrap;vertical-alignment:top;color:Palette.muted;
-                        text:root.redrawn ? "Keep this hand to set six shields and start turn 1." : "Put all 5 cards on the bottom of your deck and draw 5 new cards.";}
-                }
-                if !root.playing && !root.redrawn: Action {x:0px;y:parent.height - 44px;width:parent.width/2 - 5px;label:"Mulligan";glyph:@image-url("../assets/hand.svg");fire=>{root.act("section-game",1);}}
-                Action {x:parent.width - self.width;y:parent.height - 44px;width:!root.playing && !root.redrawn ? parent.width/2 - 5px : parent.width;label:root.playing ? "Draw card" : "Keep hand";glyph:root.playing ? @image-url("../assets/cards.svg") : @image-url("../assets/check.svg");available:!root.playing || root.remaining>0;prominent:true;fire=>{root.act("section-game",root.playing ? 3 : 2);}}
+            if root.main-count >= 11 && root.hand.length>0: PracticeHand {
+                hand: root.hand;
+                shields: root.shields;
+                deal-id: root.deal-id;
+                draws: root.draws;
+                remaining: root.remaining;
+                redrawn: root.redrawn;
+                reveal <=> root.reveal;
+                act(command, index) => { root.act(command, index); }
             }
         }
         // Soften only the incoming content. No hit targets move during a switch.
