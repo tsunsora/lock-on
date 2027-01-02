@@ -1,9 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 use cards::CardTile;
-#[cfg(test)]
-use catalog::SAMPLE;
+use deck_core::{abilities, catalog_format, model, practice, rules, transfer};
 use desktop::PresentAnalysis;
-mod abilities;
 mod archive;
 mod art;
 mod cards;
@@ -11,16 +9,11 @@ mod catalog;
 mod exchange;
 mod grid;
 mod inspect;
-mod lists;
-mod model;
 mod panels;
-mod poster_data;
-mod rules;
 mod store;
 mod sweep;
 mod sync;
 mod theme;
-mod transfer;
 mod ui;
 mod view_art;
 mod window;
@@ -28,7 +21,6 @@ use view_art::{Batch, Slot};
 mod deck_ui;
 mod desktop;
 use model::{COLORS, Card, Catalog, Deck, Game, TYPES};
-mod practice;
 mod release;
 mod reset;
 mod update;
@@ -50,7 +42,6 @@ use std::{
 use store::{Library, Record, Result, Store, Version};
 use ui::{App, OptionRow, Palette, Tile, ToastKind};
 
-mod catalog_format;
 use catalog_format::release_rank;
 fn active(mask: i32, i: i32) -> bool {
     if i == 0 {

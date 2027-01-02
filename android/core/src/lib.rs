@@ -1,5 +1,4 @@
-#[path = "../../../src/abilities.rs"]
-mod abilities;
+use deck_core::{abilities, model, rules, transfer};
 mod catalog_tools;
 mod editor;
 mod exchange;
@@ -10,26 +9,6 @@ mod merge;
 mod parity_tests;
 mod practice;
 mod versions;
-#[cfg(test)]
-use catalog::SAMPLE;
-#[path = "../../../src/catalog_format.rs"]
-mod catalog_format;
-#[allow(dead_code)]
-#[path = "../../../src/lists.rs"]
-mod lists;
-#[path = "../../../src/poster_data.rs"]
-mod poster_data;
-
-#[allow(dead_code)]
-#[path = "../../../src/model.rs"]
-mod model;
-#[allow(dead_code)]
-#[path = "../../../src/rules.rs"]
-mod rules;
-#[allow(dead_code)]
-#[path = "../../../src/transfer.rs"]
-mod transfer;
-
 #[cfg(test)]
 mod catalog {
     pub const SAMPLE: &str = include_str!("../../../assets/sample-catalog.json");

@@ -78,7 +78,7 @@ cargo test --locked --manifest-path android/core/Cargo.toml
 
 | Area | Where to start |
 | --- | --- |
-| Shared Rust logic | [Card and deck models](src/model.rs), [deck rules](src/rules.rs), [backup formats](src/transfer.rs) |
+| Shared Rust logic | [Card and deck models](deck-core/src/model.rs), [deck rules](deck-core/src/rules.rs), [backup formats](deck-core/src/transfer.rs) |
 | Windows | [App](src/main.rs), [Slint UI](src/ui.rs), [SQLite storage](src/store.rs), [sync host](src/sync.rs) |
 | Android | [Rust library](android/core/src/lib.rs), [Android activity](android/src/MainActivity.java) |
 | Development | [Architecture](docs/ARCHITECTURE.md), [UI checks](docs/UI_PLAN.md), [catalog format](docs/CATALOG_FORMAT.md), [packaging](RELEASING.md) |

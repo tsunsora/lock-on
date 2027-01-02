@@ -1,7 +1,5 @@
-#[path = "../../../src/practice.rs"]
-mod common;
 use crate::model::{Catalog, Deck};
-pub use common::Practice;
+pub use deck_core::practice::Practice;
 use serde_json::json;
 
 pub fn request(p: &mut Practice, cat: &Catalog, deck: &Deck, arg: &str) -> Result<String, String> {

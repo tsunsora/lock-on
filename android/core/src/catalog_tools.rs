@@ -1,6 +1,6 @@
 use super::Session;
-use crate::catalog_format::{convert, release_rank};
 use crate::model::{Card, Catalog, Deck};
+use deck_core::catalog_format::{convert, release_rank};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{cmp::Reverse, collections::BTreeSet};

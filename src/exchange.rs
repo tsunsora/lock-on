@@ -1,12 +1,12 @@
 use crate::TYPES;
-pub use crate::lists::example;
-use crate::{lists::Lists, poster_data};
 use crate::{
     store::{Library, Result, err, now, validate},
     transfer,
 };
 #[cfg(test)]
 use base64::{Engine, engine::general_purpose::STANDARD};
+pub use deck_core::lists::example;
+use deck_core::{lists::Lists, poster_data};
 use image::{Rgb, RgbImage};
 use qrcode::QrCode;
 #[cfg(test)]

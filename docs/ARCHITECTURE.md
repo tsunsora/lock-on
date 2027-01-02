@@ -1,6 +1,6 @@
 # Lock On architecture
 
-[Windows](../src/main.rs) and [Android](../android/core/src/lib.rs) share Rust modules for catalog parsing, card search, deck rules, practice hands, lists and backup validation. The Android library imports the same files from [src](../src) and exposes the operations through JNI. Its [Java activity](../android/src/MainActivity.java) owns Android views, permissions, file pickers and lifecycle events. The Windows UI uses [Slint](../src/ui.rs) with a [native window](../src/window.rs).
+[Windows](../src/main.rs) and [Android](../android/core/src/lib.rs) use [deck-core](../deck-core/src/lib.rs) for catalog parsing, search, deck rules, abilities, practice hands, list and image exports, backup validation and revision fingerprints. Each app supplies its list ordering and import checks. Windows keeps its display preferences and palette separate from the catalog. Android exposes operations through JNI. Its [Java activity](../android/src/MainActivity.java) owns Android views, permissions, file pickers and lifecycle events. The Windows UI uses [Slint](../src/ui.rs) with a [native window](../src/window.rs).
 
 ## Local storage
 
@@ -10,7 +10,7 @@
 - Android sends edits through a serial JNI queue. [History](../android/core/src/history.rs) keeps prior snapshots immutable except for the last unpublished group of quantity edits. [Rust](../android/core/src/journal.rs) validates the changed snapshot and accounts for the exact encoded size of the history and active backup. [LibraryJournal](../android/src/LibraryJournal.java) commits the new or amended revisions, metadata, selected index, settings and catalog path together in private SQLite storage. Large records span multiple rows for Android cursor compatibility. After a failed write the activity reloads the last commit.
 - First launch after upgrade reads the previous private library and leaves the old files intact. Only a successful initial transaction makes the new database authoritative. Older app versions cannot see subsequent edits. Opening another deck records its ID and the current commit generation in private preferences. A later commit invalidates the hint. Startup uses the saved index when the hint is missing, stale or no longer valid.
 - The [catalog format](CATALOG_FORMAT.md) describes cards, printings and optional rulesets. Both apps can start with the bundled sample. The full release adds the card catalog and artwork for offline use.
-- [Rules](../src/rules.rs) check decks against the selected ruleset. [Transfer validation](../src/transfer.rs) also allows incomplete decks and unknown card numbers so a saved list can move between different catalogs.
+- [Rules](../deck-core/src/rules.rs) check decks against the selected ruleset. [Transfer validation](../deck-core/src/transfer.rs) also allows incomplete decks and unknown card numbers so a saved list can move between different catalogs.
 
 ### Browsing and editing
 

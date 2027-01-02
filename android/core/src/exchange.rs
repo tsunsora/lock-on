@@ -16,7 +16,7 @@ fn validate(d: &Deck) -> Result<()> {
     transfer::encode_refs([("check", d)], 0).map(|_| ())
 }
 
-use crate::{lists::Lists, poster_data};
+use deck_core::{lists::Lists, poster_data};
 
 pub(crate) const LISTS: Lists = Lists {
     types: &TYPES,
@@ -114,7 +114,7 @@ pub(super) fn request(cat: &Catalog, deck: &Deck, arg: &str, n: i32) -> Result<S
         return Err("Unknown list order".into());
     }
     match arg {
-        "example" => Ok(json!({"text":crate::lists::example(cat)}).to_string()),
+        "example" => Ok(json!({"text":deck_core::lists::example(cat)}).to_string()),
         "text" => Ok(
             json!({"text":LISTS.text(deck,cat,n,false), "source":snapshot_key(deck)?}).to_string(),
         ),

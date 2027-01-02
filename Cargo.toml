@@ -4,7 +4,12 @@ version = "26.12.81"
 edition = "2024"
 publish = false
 
+[workspace]
+members = [".", "deck-core"]
+default-members = [".", "deck-core"]
+
 [dependencies]
+deck-core = { path = "deck-core" }
 material-colors = "0.5.0"
 slint = { version = "=1.19.0", default-features = false, features = ["std", "compat-1-18", "backend-winit", "renderer-femtovg", "renderer-software", "renderer-skia-software"] }
 serde = { version = "1", features = ["derive"] }
@@ -53,6 +58,9 @@ opt-level = 3
 opt-level = 3
 
 [profile.release.package.lock-on]
+opt-level = 2
+
+[profile.release.package.deck-core]
 opt-level = 2
 
 [target."cfg(windows)".dependencies]

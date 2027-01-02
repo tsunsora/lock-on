@@ -710,7 +710,7 @@ impl Card {
 }
 
 pub fn benchmark(catalog: &Catalog, base: &Path) -> std::io::Result<()> {
-    let cases: Vec<_> = include_str!("../fixtures/queries.txt").lines().collect();
+    let cases: Vec<_> = include_str!("../../fixtures/queries.txt").lines().collect();
     let run = |line: &str| {
         let mut fields = line.split('|');
         catalog.search(
