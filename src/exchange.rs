@@ -5,14 +5,19 @@ use crate::{
 };
 #[cfg(test)]
 use base64::{Engine, engine::general_purpose::STANDARD};
+pub use deck_core::lists::example;
+use deck_core::{lists::Lists, poster_data};
 use image::{Rgb, RgbImage};
 use qrcode::QrCode;
 #[cfg(test)]
 use serde_json::Value;
 use std::{fs, io::Write, path::Path};
-#[path = "lists.rs"]
-mod lists;
-pub use lists::{edit_list, example, import, import_with_origin, sheet, sorted, text};
+
+pub const LISTS: Lists = Lists {
+    types: &TYPES,
+    validate,
+};
+
 pub fn backup(lib: &Library) -> Result<String> {
     if lib.decks.iter().any(|r| r.conflict) {
         return Err("Resolve deck conflicts before exporting a backup.".into());
@@ -56,8 +61,6 @@ pub fn qr(s: &str, size: u32) -> Result<RgbImage> {
 }
 #[path = "poster.rs"]
 mod poster;
-#[path = "poster_data.rs"]
-mod poster_data;
 pub use poster::{poster, thumbnail};
 
 #[cfg(test)]
@@ -68,6 +71,31 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn list_order_for_token_and_extra_card_types() {
+        let mut cat: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        cat.cards[0].kind = "EX_BASE".into();
+        cat.cards[1].kind = "UNIT_TOKEN".into();
+        cat.prepare();
+        let d: Deck = serde_json::from_value(serde_json::json!({
+            "name":"Trial","entries":[
+                {"cardNumber":"SMP-001","quantity":1},
+                {"cardNumber":"SMP-002","quantity":1}
+            ]
+        }))
+        .unwrap();
+        assert_eq!(LISTS.sorted(&d, &cat, 2)[0].card_number, "SMP-002");
+    }
+
+    #[test]
+    fn list_import_checks_the_existing_size_boundary() {
+        let cat: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        // Each NUL expands to six bytes in a JSON backup.
+        let title = "\0".repeat(transfer::MAX_BYTES / 6);
+        let result = LISTS.import("1 SMP-001", &cat, &title);
+        assert!(result.is_ok());
+    }
+
+    #[test]
     fn lists_accept_counts_after_the_card_and_names_that_look_like_numbers() {
         let mut c: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
         c.cards[0].name = "Gundam NT-1".into();
@@ -76,7 +104,7 @@ mod tests {
         c.prepare();
         let ids: Vec<_> = c.cards[..3].iter().map(|v| v.card_number.clone()).collect();
         let read = |text: &str| {
-            let deck = import(text, &c, "").unwrap().remove(0);
+            let deck = LISTS.import(text, &c, "").unwrap().remove(0);
             deck.entries
                 .iter()
                 .map(|e| (e.card_number.clone(), e.quantity))
@@ -110,7 +138,7 @@ mod tests {
         assert_eq!(read(&format!("{a}, {b}")), [(a.clone(), 1), (b.clone(), 1)]);
         // Cards from a newer catalog stay in the list.
         assert_eq!(read("GD99-001 x2"), [("GD99-001".into(), 2)]);
-        assert!(import(&format!("{a} x0"), &c, "").is_err());
+        assert!(LISTS.import(&format!("{a} x0"), &c, "").is_err());
     }
 
     #[test]
@@ -119,11 +147,13 @@ mod tests {
         let mut data: Value =
             serde_json::from_str(include_str!("../fixtures/kotlin-backup.json")).unwrap();
         data["decks"].as_array_mut().unwrap().truncate(1);
-        let (decks, backup) = import_with_origin(&data.to_string(), &c, "Other").unwrap();
+        let (decks, backup) = LISTS
+            .import_with_origin(&data.to_string(), &c, "Other")
+            .unwrap();
         assert!(backup);
         assert_eq!(decks.len(), 1);
         assert_eq!(json!(decks[0]), data["decks"][0]["snapshot"]);
-        let (decks, backup) = import_with_origin("4 SMP-001", &c, "Other").unwrap();
+        let (decks, backup) = LISTS.import_with_origin("4 SMP-001", &c, "Other").unwrap();
         assert!(!backup);
         assert_eq!(decks[0].name, "Other");
     }
@@ -146,7 +176,9 @@ mod tests {
             serde_json::from_str(include_str!("../fixtures/kotlin-backup.json")).unwrap();
         // A source ID matching a local deck must never grant overwrite semantics.
         incoming["decks"][1]["deckId"] = json!(original.id);
-        let decks = import(&format!("\u{feff}  {incoming}"), &c, "").unwrap();
+        let decks = LISTS
+            .import(&format!("\u{feff}  {incoming}"), &c, "")
+            .unwrap();
         assert_eq!(decks.len(), 2);
         db.import(&decks).unwrap();
         db.import(&decks).unwrap();
@@ -180,11 +212,15 @@ mod tests {
     fn invalid_backups_cannot_be_reinterpreted_as_loose_text() {
         let c: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
         let text = r#"{"format":"lock-on-backup","formatVersion":1,"exportedAt":1,"decks":[{"deckId":"a","snapshot":{"name":"SMP-001"}}]}"#;
-        assert!(edit_list(text, &c, "").is_err());
-        assert!(import(&text[..text.len() - 1], &c, "").is_err());
-        assert!(import(&text.replace("lock-on-backup", "unknown"), &c, "").is_err());
+        assert!(LISTS.edit_list(text, &c, "").is_err());
+        assert!(LISTS.import(&text[..text.len() - 1], &c, "").is_err());
+        assert!(
+            LISTS
+                .import(&text.replace("lock-on-backup", "unknown"), &c, "")
+                .is_err()
+        );
         assert_eq!(
-            import("[Side deck]\n1 SMP-001", &c, "").unwrap()[0].count("CONSIDERING"),
+            LISTS.import("[Side deck]\n1 SMP-001", &c, "").unwrap()[0].count("CONSIDERING"),
             1
         );
     }
@@ -199,11 +235,11 @@ mod tests {
             r#"[{"cardNumber":"SMP-001","copies":"oops"}]"#,
             r#"["SMP-001",{"qty":2}]"#,
         ] {
-            assert!(import(bad, &c, "").is_err(), "{bad}");
+            assert!(LISTS.import(bad, &c, "").is_err(), "{bad}");
         }
         for good in ["3xSMP-001", "3 × SMP-001", r#"{"main":{"SMP-001":"3"}}"#] {
             assert_eq!(
-                import(good, &c, "").unwrap()[0].copies("SMP-001", "MAIN"),
+                LISTS.import(good, &c, "").unwrap()[0].copies("SMP-001", "MAIN"),
                 3
             );
         }
@@ -214,7 +250,7 @@ mod tests {
         let data = r#"{"d":{"deck":{"SMP-001":3},"extra":{"SMP-002":2}}}"#;
         let bare = STANDARD.encode(data);
         for s in [data, bare.trim_end_matches('=')] {
-            let d = import(s, &c, "").unwrap().remove(0);
+            let d = LISTS.import(s, &c, "").unwrap().remove(0);
             assert_eq!(d.count("MAIN"), 3);
             assert_eq!(d.count("CONSIDERING"), 2);
         }
@@ -228,19 +264,24 @@ mod tests {
             .push((format!("{number}_p1"), String::new()));
         let rows =
             format!("{number};{number}, {number}\n1 {number}-p1\n=== Side Deck ===\n2 {number}_P9");
-        let d = import(&rows, &c, "").unwrap().remove(0);
+        let d = LISTS.import(&rows, &c, "").unwrap().remove(0);
         assert_eq!(d.name, "Imported deck");
         assert_eq!(d.entries.len(), 2);
         assert_eq!(d.entries[0].quantity, 4);
         assert_eq!(d.entries[0].printing_id, Some(format!("{number}_p1")));
         assert_eq!(d.copies(&number, "CONSIDERING"), 2);
-        assert!(import(&format!("99999999999999 {number}"), &c, "").is_err());
+        assert!(
+            LISTS
+                .import(&format!("99999999999999 {number}"), &c, "")
+                .is_err()
+        );
         for card in &mut c.cards {
             card.name = "Zaku Ⅱ".into();
         }
         c.prepare();
         assert!(
-            import("4 Zaku II", &c, "")
+            LISTS
+                .import("4 Zaku II", &c, "")
                 .err()
                 .unwrap()
                 .contains("Use a card number")
@@ -249,24 +290,26 @@ mod tests {
     #[test]
     fn roundtrip() {
         let c: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
-        let d = import(
-            "# Alpha\n4 x SMP-001\n// Side deck\n2 SMP-001",
-            &c,
-            "Example",
-        )
-        .unwrap()
-        .remove(0);
+        let d = LISTS
+            .import(
+                "# Alpha\n4 x SMP-001\n// Side deck\n2 SMP-001",
+                &c,
+                "Example",
+            )
+            .unwrap()
+            .remove(0);
         assert_eq!(d.count("MAIN"), 4);
         assert_eq!(d.count("CONSIDERING"), 2);
-        let t = text(&d, &c, 0, false);
-        assert_eq!(import(&t, &c, "Test").unwrap()[0].entries, d.entries);
+        let t = LISTS.text(&d, &c, 0, false);
+        assert_eq!(LISTS.import(&t, &c, "Test").unwrap()[0].entries, d.entries);
         assert_eq!(qr(&t, 400).unwrap().width(), 400);
-        let x = import(
-            r#"{"slots":[["SMP-001",{"count":3}]],"sideboardSlots":["SMP-002"]}"#,
-            &c,
-            "Imported",
-        )
-        .unwrap();
+        let x = LISTS
+            .import(
+                r#"{"slots":[["SMP-001",{"count":3}]],"sideboardSlots":["SMP-002"]}"#,
+                &c,
+                "Imported",
+            )
+            .unwrap();
         assert_eq!(x[0].count("MAIN"), 3);
         assert_eq!(x[0].count("CONSIDERING"), 1);
     }

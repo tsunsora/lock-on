@@ -16,11 +16,12 @@ fn validate(d: &Deck) -> Result<()> {
     transfer::encode_refs([("check", d)], 0).map(|_| ())
 }
 
-#[path = "../../../src/lists.rs"]
-#[allow(dead_code)]
-pub(crate) mod lists;
-#[path = "../../../src/poster_data.rs"]
-mod poster_data;
+use deck_core::{lists::Lists, poster_data};
+
+pub(crate) const LISTS: Lists = Lists {
+    types: &TYPES,
+    validate,
+};
 
 // Android draws the grid at an integer scale, with a four-module quiet zone.
 fn qr(text: &str) -> Result<String> {
@@ -37,7 +38,7 @@ fn preview(cat: &Catalog, input: &str) -> Result<String> {
     if input.len() > 1024 * 1024 {
         return Err("Use Import backup for files larger than 1 MiB".into());
     }
-    let decks = lists::import(input, cat, "")?;
+    let decks = LISTS.import(input, cat, "")?;
     let mut summary = Vec::new();
     let mut copies = Vec::new();
     for d in decks {
@@ -76,7 +77,7 @@ pub(super) fn replace_list(cat: &Catalog, deck: &mut Deck, arg: &str) -> Result<
         return Err("The deck changed. Reopen the text editor first.".into());
     }
     let text = form["text"].as_str().ok_or("Missing card list")?;
-    let mut parsed = lists::edit_list(text, cat, &deck.name)?;
+    let mut parsed = LISTS.edit_list(text, cat, &deck.name)?;
     if parsed.len() != 1 {
         return Err("Use Import to add multiple decks.".into());
     }
@@ -107,25 +108,25 @@ pub(super) fn request(cat: &Catalog, deck: &Deck, arg: &str, n: i32) -> Result<S
     if n == 6 {
         let mut candidate = deck.clone();
         replace_list(cat, &mut candidate, arg)?;
-        return Ok(json!({"preview":lists::text(&candidate,cat,0,false)}).to_string());
+        return Ok(json!({"preview":LISTS.text(&candidate,cat,0,false)}).to_string());
     }
     if !(0..=4).contains(&n) {
         return Err("Unknown list order".into());
     }
     match arg {
-        "example" => Ok(json!({"text":lists::example(cat)}).to_string()),
+        "example" => Ok(json!({"text":deck_core::lists::example(cat)}).to_string()),
         "text" => Ok(
-            json!({"text":lists::text(deck,cat,n,false), "source":snapshot_key(deck)?}).to_string(),
+            json!({"text":LISTS.text(deck,cat,n,false), "source":snapshot_key(deck)?}).to_string(),
         ),
-        "sheet" => Ok(json!({"html":lists::sheet(deck,cat,n)}).to_string()),
+        "sheet" => Ok(json!({"html":LISTS.sheet(deck,cat,n)}).to_string()),
         "qr" | "poster" => {
-            let compact = lists::text(deck, cat, n, true);
+            let compact = LISTS.text(deck, cat, n, true);
             let grid = qr(&compact);
             if arg == "qr" {
                 return Ok(json!({"grid":grid?,"text":compact}).to_string());
             }
             let mut poster =
-                serde_json::to_value(poster_data::layout(deck, cat, n)?).map_err(err)?;
+                serde_json::to_value(poster_data::layout(&LISTS, deck, cat, n)?).map_err(err)?;
             poster["grid"] = grid.unwrap_or_default().into();
             Ok(poster.to_string())
         }
@@ -136,6 +137,31 @@ pub(super) fn request(cat: &Catalog, deck: &Deck, arg: &str, n: i32) -> Result<S
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn list_order_for_token_and_extra_card_types() {
+        let mut cat: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        cat.cards[0].kind = "EX_BASE".into();
+        cat.cards[1].kind = "UNIT_TOKEN".into();
+        cat.prepare();
+        let d: Deck = serde_json::from_value(serde_json::json!({
+            "name":"Trial","entries":[
+                {"cardNumber":"SMP-001","quantity":1},
+                {"cardNumber":"SMP-002","quantity":1}
+            ]
+        }))
+        .unwrap();
+        assert_eq!(LISTS.sorted(&d, &cat, 2)[0].card_number, "SMP-001");
+    }
+
+    #[test]
+    fn list_import_checks_the_existing_size_boundary() {
+        let cat: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        // Each NUL expands to six bytes in a JSON backup.
+        let title = "\0".repeat(transfer::MAX_BYTES / 6);
+        let result = LISTS.import("1 SMP-001", &cat, &title);
+        assert_eq!(result.err().unwrap(), "Backup exceeds 32 MiB");
+    }
+
     #[test]
     fn import_hint_uses_valid_numbers_and_active_copy_limits() {
         let mut cat: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
@@ -167,7 +193,8 @@ mod tests {
         for order in 0..5 {
             let v: Value =
                 serde_json::from_str(&request(&cat, &imported, "text", order).unwrap()).unwrap();
-            let parsed = lists::import(v["text"].as_str().unwrap(), &cat, "")
+            let parsed = LISTS
+                .import(v["text"].as_str().unwrap(), &cat, "")
                 .unwrap()
                 .remove(0);
             assert_eq!(parsed.entries, imported.entries);
@@ -180,7 +207,7 @@ mod tests {
         assert_eq!(poster["total"], 4);
         assert_eq!(
             poster["grid"],
-            qr(&lists::text(&imported, &cat, 0, true)).unwrap()
+            qr(&LISTS.text(&imported, &cat, 0, true)).unwrap()
         );
         assert!(
             request(&cat, &imported, "sheet", 0)

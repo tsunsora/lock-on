@@ -1,11 +1,9 @@
 use super::Session;
 use crate::model::{Card, Catalog, Deck};
+use deck_core::catalog_format::{convert, release_rank};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{cmp::Reverse, collections::BTreeSet};
-#[path = "../../../src/catalog_format.rs"]
-mod common;
-pub use common::release_rank;
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -142,7 +140,7 @@ pub fn handle(s: &mut Session, op: &str, arg: &str, n: i32) -> Result<Option<Str
         "catalogConvert" => {
             let raw = serde_json::from_str(arg).map_err(|_| "Invalid card feed")?;
             return Ok(Some(
-                common::convert(&raw, n.try_into().map_err(|_| "Invalid version")?)?.to_string(),
+                convert(&raw, n.try_into().map_err(|_| "Invalid version")?)?.to_string(),
             ));
         }
         "catalogRules" => {

@@ -61,7 +61,7 @@ pub struct Catalog {
     #[serde(default)]
     pub version: serde_json::Value,
     #[serde(skip)]
-    pub(super) by_id: HashMap<String, usize>,
+    by_id: HashMap<String, usize>,
     #[serde(skip)]
     search_index: OnceLock<SearchIndex>,
     #[serde(skip)]
@@ -84,22 +84,16 @@ pub struct Catalog {
     pub printing_labels: HashMap<String, String>,
     #[serde(default)]
     pub rules: crate::rules::Rules,
-    #[serde(default)]
-    pub theme: String,
-    #[serde(default)]
-    pub start: String,
-    #[serde(default)]
-    pub black: bool,
-    #[serde(default)]
-    pub art: bool,
-    #[serde(skip)]
-    pub system_light: bool,
-    #[serde(skip)]
-    pub colors: crate::CatalogColors,
-    #[serde(skip)]
-    pub scale: f32,
-    #[serde(skip)]
-    pub auto_colors: bool,
+    // Preserve type checks for older catalog fields. Display preferences
+    // come from the active profile and never from an imported catalog.
+    #[serde(default, rename = "theme")]
+    _theme: String,
+    #[serde(default, rename = "start")]
+    _start: String,
+    #[serde(default, rename = "black")]
+    _black: bool,
+    #[serde(default, rename = "art")]
+    _art: bool,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -277,7 +271,7 @@ impl Catalog {
                 }
             }
             let mut sets: Vec<_> = sets.into_iter().map(str::to_owned).collect();
-            sets.sort_by_key(|s| crate::release_rank(s, true));
+            sets.sort_by_key(|s| crate::catalog_format::release_rank(s, true));
             let stats = stats.map(|values| match (values.first(), values.last()) {
                 (Some(&first), Some(&last)) if last.saturating_sub(first) < 32 => {
                     (first..=last).map(|n| n.to_string()).collect()
@@ -315,7 +309,7 @@ impl Catalog {
         self.by_release = (0..self.cards.len()).collect();
         self.by_release.sort_by_cached_key(|&i| {
             let n = &self.cards[i].card_number;
-            (crate::release_rank(n, false), n)
+            (crate::catalog_format::release_rank(n, false), n)
         });
         // Rebuilding the search indexes must not discard previously indexed printings.
         if self.printings.is_empty() {
@@ -374,6 +368,9 @@ impl Catalog {
             }
         }
     }
+    pub fn card_index(&self, id: &str) -> Option<usize> {
+        self.by_id.get(id).copied()
+    }
     pub fn card(&self, id: &str) -> Option<&Card> {
         if self.by_id.is_empty() {
             return self.cards.iter().find(|c| c.card_number == id);
@@ -396,7 +393,7 @@ impl Catalog {
             .flatten()
             .map(|&i| &self.cards[i])
     }
-    pub(crate) fn list_entry(&self, id: &str) -> Option<(&Card, Option<&str>)> {
+    pub fn list_entry(&self, id: &str) -> Option<(&Card, Option<&str>)> {
         if let Some(card) = self.card(id) {
             return Some((card, None));
         }
@@ -523,7 +520,7 @@ impl SearchIndex {
     }
 }
 
-pub(crate) fn fold(s: &str) -> String {
+pub fn fold(s: &str) -> String {
     if s.is_ascii() {
         return s.to_ascii_lowercase();
     }
@@ -713,7 +710,7 @@ impl Card {
 }
 
 pub fn benchmark(catalog: &Catalog, base: &Path) -> std::io::Result<()> {
-    let cases: Vec<_> = include_str!("../fixtures/queries.txt").lines().collect();
+    let cases: Vec<_> = include_str!("../../fixtures/queries.txt").lines().collect();
     let run = |line: &str| {
         let mut fields = line.split('|');
         catalog.search(
@@ -763,13 +760,12 @@ pub fn benchmark(catalog: &Catalog, base: &Path) -> std::io::Result<()> {
 mod tests {
     use super::*;
     fn data() -> Catalog {
-        serde_json::from_str(include_str!("../assets/sample-catalog.json")).unwrap()
+        serde_json::from_str(crate::SAMPLE).unwrap()
     }
     #[test]
     fn new_catalogs_reject_ambiguous_printings_and_rules() {
         use serde_json::json;
-        let mut file: serde_json::Value =
-            serde_json::from_str(include_str!("../assets/sample-catalog.json")).unwrap();
+        let mut file: serde_json::Value = serde_json::from_str(crate::SAMPLE).unwrap();
         file["printings"] = json!([{"printingId":"SMP-001","cardNumber":"SMP-001"},
                                    {"printingId":"SMP-001_p1","cardNumber":"SMP-001"}]);
         assert!(Catalog::checked(&file, true).is_ok());
@@ -791,8 +787,7 @@ mod tests {
     #[test]
     fn new_catalogs_check_card_numbers_and_printings_in_the_same_namespace() {
         use serde_json::json;
-        let mut file: serde_json::Value =
-            serde_json::from_str(include_str!("../assets/sample-catalog.json")).unwrap();
+        let mut file: serde_json::Value = serde_json::from_str(crate::SAMPLE).unwrap();
         file["cards"][0]["cardNumber"] = json!("ABC-123-P1");
         file["printings"] = json!([{"printingId":"ABC-123-P1","cardNumber":"ABC-123-P1"},
                                    {"printingId":"ABC-123-PROMO","cardNumber":"SMP-002"},
@@ -903,12 +898,12 @@ mod tests {
     #[test]
     fn prefilter_matches_linear_scan() {
         let mut data = data();
-        let first = serde_json::from_str::<Catalog>(crate::catalog::SAMPLE)
+        let first = serde_json::from_str::<Catalog>(crate::SAMPLE)
             .unwrap()
             .cards
             .remove(0);
         for i in 0..130 {
-            let mut card = serde_json::from_str::<Catalog>(crate::catalog::SAMPLE)
+            let mut card = serde_json::from_str::<Catalog>(crate::SAMPLE)
                 .unwrap()
                 .cards
                 .remove(0);

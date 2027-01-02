@@ -1,7 +1,4 @@
-// Android evaluates device colors in the view layer. The shared catalog has no desktop theme here.
-type CatalogColors = ();
-#[path = "../../../src/abilities.rs"]
-mod abilities;
+use deck_core::{abilities, model, rules, transfer};
 mod catalog_tools;
 mod editor;
 mod exchange;
@@ -12,18 +9,6 @@ mod merge;
 mod parity_tests;
 mod practice;
 mod versions;
-use catalog_tools::release_rank;
-
-#[allow(dead_code)]
-#[path = "../../../src/model.rs"]
-mod model;
-#[allow(dead_code)]
-#[path = "../../../src/rules.rs"]
-mod rules;
-#[allow(dead_code)]
-#[path = "../../../src/transfer.rs"]
-mod transfer;
-
 #[cfg(test)]
 mod catalog {
     pub const SAMPLE: &str = include_str!("../../../assets/sample-catalog.json");
@@ -1116,7 +1101,9 @@ mod mobile_tests {
                 .iter()
                 .map(|c| style.replace("ID", &c.card_number).replace("NAME", &c.name))
                 .collect();
-            let decks = exchange::lists::import(&list.join("\n"), cat, "").expect(style);
+            let decks = exchange::LISTS
+                .import(&list.join("\n"), cat, "")
+                .expect(style);
             let entries = &decks[0].entries;
             assert_eq!(entries.len(), cards.len(), "{style}");
             for (e, c) in entries.iter().zip(cards) {
@@ -1152,7 +1139,8 @@ mod mobile_tests {
         assert!(!unique.is_empty() && !shared.is_empty());
         check(&unique, "3 NAME", 3);
         check(&unique, "NAME x3", 3);
-        let error = exchange::lists::import(&shared[0].name, cat, "")
+        let error = exchange::LISTS
+            .import(&shared[0].name, cat, "")
             .err()
             .unwrap();
         assert!(error.contains("Use a card number"), "{error}");

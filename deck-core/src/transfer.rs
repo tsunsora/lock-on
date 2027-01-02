@@ -32,7 +32,7 @@ fn validate(id: &str, d: &Deck) -> Result<(), String> {
 }
 
 // A tombstone is valid in revision history but never in an active-deck backup.
-pub(crate) fn validate_snapshot(d: &Deck) -> Result<(), String> {
+pub fn validate_snapshot(d: &Deck) -> Result<(), String> {
     if d.name.trim().is_empty() {
         return Err("Expected a deck name".into());
     }
@@ -241,8 +241,8 @@ pub fn active_from_archive(text: &str) -> Result<Vec<(String, Deck)>, String> {
 mod tests {
     use super::*;
     use serde_json::{Value, json};
-    const BACKUP: &str = include_str!("../fixtures/kotlin-backup.json");
-    const ARCHIVE: &str = include_str!("../fixtures/kotlin-archive.json");
+    const BACKUP: &str = include_str!("../../fixtures/kotlin-backup.json");
+    const ARCHIVE: &str = include_str!("../../fixtures/kotlin-archive.json");
     #[test]
     fn extension_numbers_survive_repeated_serialization() {
         let mut decks = decode(BACKUP).unwrap();

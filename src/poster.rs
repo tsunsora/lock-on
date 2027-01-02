@@ -1,7 +1,8 @@
 //! The saved PNG is also the source of the fit preview and zoom viewer.
 use super::{
+    LISTS,
     poster_data::{self, Face, Poster},
-    qr, text,
+    qr,
 };
 use crate::{
     art,
@@ -623,8 +624,8 @@ fn footer(img: &mut RgbaImage, font: &FontArc, data: &Poster, y: u32, code: &ima
 }
 
 pub fn poster(d: &Deck, c: &Catalog, order: i32, dir: &Path) -> Result<RgbaImage> {
-    let data = poster_data::layout(d, c, order)?;
-    let code = qr(&text(d, c, order, true), QR)?;
+    let data = poster_data::layout(&LISTS, d, c, order)?;
+    let code = qr(&LISTS.text(d, c, order, true), QR)?;
     let fonts = Lettering::new()?;
     let bottom = HEADER + data.cards.len().div_ceil(5) as u32 * ROW;
     let mut img = RgbaImage::from_pixel(WIDTH, bottom + FOOTER, BG);
@@ -686,14 +687,14 @@ mod tests {
         assert_eq!(img.dimensions(), (WIDTH, bottom + FOOTER));
         assert_eq!(*img.get_pixel(MARGIN + 20, HEADER + ROW + 40), BG);
         assert_eq!(*img.get_pixel(WIDTH / 2, HEADER + ROW + 40), PANEL);
-        let data = poster_data::layout(&deck, &cat, 0).unwrap();
+        let data = poster_data::layout(&LISTS, &deck, &cat, 0).unwrap();
         assert_eq!(
             *img.get_pixel(MARGIN + 10, HEADER + 575),
             rgb(data.cards[0].rgb)
         );
         assert_eq!(*img.get_pixel(396, bottom + 165), rgb(data.types[0].rgb));
         assert_eq!(*img.get_pixel(262, bottom + 170), rgb(data.types[0].rgb));
-        let qr = qr(&text(&deck, &cat, 0, true), QR).unwrap();
+        let qr = qr(&LISTS.text(&deck, &cat, 0, true), QR).unwrap();
         for (x, y, expected) in qr.enumerate_pixels() {
             if (18..QR - 18).contains(&x) || (18..QR - 18).contains(&y) {
                 assert_eq!(

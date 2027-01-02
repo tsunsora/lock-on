@@ -45,7 +45,7 @@ cargo test --manifest-path android/core/Cargo.toml --locked
 ./android/build.ps1 -Sample -TestProfile -Emulator
 ```
 
-The script verifies the APK signature and prints the output path. The first build writes `android/out/Lock-On-QA.apk`. Later builds preserve that file and write a new APK under a unique subdirectory in `android/out/`. Use the path printed by the current build. Omit `-Emulator` for an ARM64-only APK.
+The test command also runs the deck-core unit tests with the Android lockfile and features. The script verifies the APK signature and prints the output path. The first build writes `android/out/Lock-On-QA.apk`. Later builds preserve that file and write a new APK under a unique subdirectory in `android/out/`. Use the path printed by the current build. Omit `-Emulator` for an ARM64-only APK.
 
 ### Full catalog and releases
 

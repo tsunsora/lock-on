@@ -21,7 +21,7 @@ For a new catalog, use a disposable profile. The Windows executable's `--prepare
 Run from the repository root with the offline files in place. Use the version of the built Windows executable for the ZIP and MSI filenames.
 
 ```powershell
-cargo fmt --check
+cargo fmt --all --check
 cargo fmt --manifest-path android/core/Cargo.toml --check
 cargo test --release --locked
 cargo test --locked --manifest-path android/core/Cargo.toml -- --include-ignored

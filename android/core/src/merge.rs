@@ -2,9 +2,7 @@ use crate::history::{History, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-#[path = "../../../src/revision_fingerprint.rs"]
-mod revision_fingerprint;
-use revision_fingerprint::fingerprint;
+use deck_core::revision_fingerprint::fingerprint;
 
 pub fn index(history: &History) -> Result<String> {
     #[derive(Serialize)]

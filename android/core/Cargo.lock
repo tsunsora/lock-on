@@ -74,6 +74,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "deck-core"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "memchr",
+ "rand",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -166,6 +179,7 @@ name = "lockon_mobile"
 version = "26.12.81"
 dependencies = [
  "base64",
+ "deck-core",
  "jni",
  "memchr",
  "qrcode",

@@ -38,7 +38,18 @@ pub fn system_accent() -> Option<u32> {
     None
 }
 
-pub fn load(db: &Store) -> Result<Catalog> {
+pub struct Display {
+    pub theme: String,
+    pub start: String,
+    pub black: bool,
+    pub art: bool,
+    pub system_light: bool,
+    pub colors: crate::theme::Colors,
+    pub scale: f32,
+    pub auto_colors: bool,
+}
+
+pub fn load(db: &Store) -> Result<(Catalog, Display)> {
     let text = db.get("catalog", SAMPLE)?;
     let prefs = prefs(db)?;
     let mut c: Catalog = serde_json::from_str(&text).map_err(err)?;
@@ -50,13 +61,13 @@ pub fn load(db: &Store) -> Result<Catalog> {
                 .ok_or("Missing built-in rulesets")?,
         );
     }
-    apply_preferences(&mut c, &prefs)?;
+    let display = apply_preferences(&mut c, &prefs)?;
     c.prepare();
-    Ok(c)
+    Ok((c, display))
 }
 
 // Preference edits do not invalidate printing hashes, the index or decoded artwork.
-pub fn apply_preferences(c: &mut Catalog, prefs: &Value) -> Result<()> {
+pub fn apply_preferences(c: &mut Catalog, prefs: &Value) -> Result<Display> {
     let list = c.rulesets.as_deref().unwrap_or_default();
     if let Some(r) = list
         .iter()
@@ -65,31 +76,64 @@ pub fn apply_preferences(c: &mut Catalog, prefs: &Value) -> Result<()> {
     {
         c.rules = serde_json::from_value(r.clone()).map_err(err)?;
     }
-    c.art = prefs["showArtwork"] != "false";
-    c.black = prefs["settings.pureBlack"] == "true";
-    c.theme = prefs["settings.theme"].as_str().unwrap_or("SYSTEM").into();
-    c.start = prefs["settings.start"].as_str().unwrap_or("DECKS").into();
-    c.auto_colors = prefs["settings.autoDeckColors"] != "false";
-    c.scale = match prefs["settings.size"].as_str() {
-        Some("SMALL") => 0.9,
-        Some("LARGE") => 1.12,
-        Some("LARGER") => 1.25,
-        _ => 1.,
-    };
     #[cfg(windows)]
-    {
-        c.system_light = windows_registry::CURRENT_USER
-            .open(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
-            .and_then(|key| key.get_u32("AppsUseLightTheme"))
-            .unwrap_or(0)
-            != 0;
-    }
-    c.colors = crate::theme::Colors::from_preferences(prefs, system_accent);
-    Ok(())
+    let system_light = windows_registry::CURRENT_USER
+        .open(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        .and_then(|key| key.get_u32("AppsUseLightTheme"))
+        .unwrap_or(0)
+        != 0;
+    #[cfg(not(windows))]
+    let system_light = false;
+    Ok(Display {
+        art: prefs["showArtwork"] != "false",
+        black: prefs["settings.pureBlack"] == "true",
+        theme: prefs["settings.theme"].as_str().unwrap_or("SYSTEM").into(),
+        start: prefs["settings.start"].as_str().unwrap_or("DECKS").into(),
+        auto_colors: prefs["settings.autoDeckColors"] != "false",
+        scale: match prefs["settings.size"].as_str() {
+            Some("SMALL") => 0.9,
+            Some("LARGE") => 1.12,
+            Some("LARGER") => 1.25,
+            _ => 1.,
+        },
+        system_light,
+        colors: crate::theme::Colors::from_preferences(prefs, system_accent),
+    })
 }
 pub fn check(file: &Value) -> Result<String> {
     Catalog::checked(file, false)?;
     Ok(file.to_string())
+}
+
+#[test]
+fn catalog_keeps_preference_field_type_checks() {
+    for (key, value) in [
+        ("theme", json!(0)),
+        ("start", json!(true)),
+        ("art", json!(1)),
+        ("black", json!("no")),
+    ] {
+        let mut sample: Value = serde_json::from_str(SAMPLE).unwrap();
+        sample[key] = value;
+        assert!(check(&sample).is_err(), "{key}");
+    }
+}
+
+#[test]
+fn preference_changes_keep_card_data_and_replace_the_palette() {
+    let mut c: Catalog = serde_json::from_str(SAMPLE).unwrap();
+    c.prepare();
+    let cards = c.cards.as_ptr();
+    for (color, seed) in [("123456", 0x123456), ("abcdef", 0xabcdef)] {
+        let prefs = json!({"settings.themeColor":color,"settings.theme":"LIGHT",
+            "settings.pureBlack":"true","settings.size":"LARGE","showArtwork":"false"});
+        let display = apply_preferences(&mut c, &prefs).unwrap();
+        assert_eq!(display.colors.seed(), Some(seed));
+        assert_eq!(display.theme, "LIGHT");
+        assert!(display.black && !display.art);
+        assert_eq!(display.scale, 1.12);
+        assert_eq!(cards, c.cards.as_ptr());
+    }
 }
 
 #[test]
@@ -131,7 +175,7 @@ pub fn metadata(db: &Store, loaded: &Catalog, generation: u64) -> Result<Value> 
 fn metadata_uses_the_installed_generation() {
     let dir = std::env::temp_dir().join(crate::store::id());
     let db = Store::open(&dir, &[], None).unwrap();
-    let loaded = load(&db).unwrap();
+    let (loaded, _) = load(&db).unwrap();
     let generation = db.catalog_generation().unwrap();
     let v = metadata(&db, &loaded, generation).unwrap();
     let sample = raw(&db).unwrap();

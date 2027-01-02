@@ -1,5 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
-mod abilities;
+use cards::CardTile;
+use deck_core::{abilities, catalog_format, model, practice, rules, transfer};
+use desktop::PresentAnalysis;
 mod archive;
 mod art;
 mod cards;
@@ -7,23 +9,18 @@ mod catalog;
 mod exchange;
 mod grid;
 mod inspect;
-mod model;
 mod panels;
-mod rules;
 mod store;
 mod sweep;
 mod sync;
 mod theme;
-mod transfer;
 mod ui;
 mod view_art;
 mod window;
-use theme::Colors as CatalogColors;
 use view_art::{Batch, Slot};
 mod deck_ui;
 mod desktop;
 use model::{COLORS, Card, Catalog, Deck, Game, TYPES};
-mod practice;
 mod release;
 mod reset;
 mod update;
@@ -45,7 +42,6 @@ use std::{
 use store::{Library, Record, Result, Store, Version};
 use ui::{App, OptionRow, Palette, Tile, ToastKind};
 
-mod catalog_format;
 use catalog_format::release_rank;
 fn active(mask: i32, i: i32) -> bool {
     if i == 0 {
@@ -205,6 +201,7 @@ struct State {
     panels: panels::Panels,
     updates: update::Updates,
     catalog: Catalog,
+    display: catalog::Display,
     loaded_catalog: u64,
     lib: Library,
     library_index: RefCell<desktop::LibraryIndex>,
@@ -242,7 +239,7 @@ impl State {
         &self.record().deck
     }
     fn art(&self, key: Option<&String>, full: bool) -> Image {
-        if !self.catalog.art {
+        if !self.display.art {
             return Image::default();
         }
         key.map(|k| self.images.borrow_mut().get(&self.art_dir, k, full))
@@ -377,12 +374,12 @@ impl State {
     }
 
     fn warm(&self) -> Option<art::Pending> {
-        if !self.catalog.art {
+        if !self.display.art {
             return None;
         }
         // Only decode covers when the application opens to the library.
-        if self.catalog.start == "CARDS"
-            || self.catalog.start == "LAST" && !self.prefs.last.is_empty()
+        if self.display.start == "CARDS"
+            || self.display.start == "LAST" && !self.prefs.last.is_empty()
             || !self.prefs.folder.is_empty()
             || self.prefs.filter != 0
             || self.prefs.sort != 0
@@ -564,17 +561,17 @@ impl State {
         }
         self.grid.borrow_mut().results = list
             .iter()
-            .map(|c| self.catalog.by_id[&c.card_number])
+            .map(|c| self.catalog.card_index(&c.card_number).unwrap())
             .collect();
         self.scroll_to(a, distance);
     }
 
     fn render_at(&self, a: &App, _page: i32, distance: f32) {
         let screen = a.get_screen();
-        let light = self.catalog.theme == "LIGHT"
-            || self.catalog.theme == "SYSTEM" && self.catalog.system_light;
+        let light = self.display.theme == "LIGHT"
+            || self.display.theme == "SYSTEM" && self.display.system_light;
         self.drain_warmup(a, true);
-        self.catalog.colors.apply(a, light, self.catalog.black);
+        self.display.colors.apply(a, light, self.display.black);
         self.refresh_tabs(a);
         if screen != 2 {
             self.page_art(a, Batch::default());
@@ -902,7 +899,7 @@ impl State {
         }
     }
     fn apply_deck_colors(&mut self, a: &App) {
-        if self.catalog.auto_colors
+        if self.display.auto_colors
             && !self.colors_applied
             && rules::colors(self.deck(), &self.catalog).len() >= self.catalog.rules.max_colors
         {
@@ -1386,7 +1383,7 @@ impl State {
                 }
             }
             "text" => {
-                let text = exchange::text(self.deck(), &self.catalog, 0, false);
+                let text = exchange::LISTS.text(self.deck(), &self.catalog, 0, false);
                 show("Edit as text", 7);
                 a.set_original_list(text.as_str().into());
                 a.set_body(text.into());
@@ -1495,7 +1492,7 @@ impl State {
                         tile.in_side,
                     );
                 }
-                if !self.catalog.by_id.contains_key(tile.id.as_str()) {
+                if self.catalog.card_index(tile.id.as_str()).is_none() {
                     return Ok(());
                 }
                 self.inspect_in(a, &tile.id, None, tile.in_side);
@@ -1845,8 +1842,8 @@ fn wire(a: &App, state: State) -> Rc<RefCell<State>> {
 fn verify(s: &mut State, a: &App) -> Result<()> {
     let mut cases = 0;
     for r in &s.lib.decks {
-        let t = exchange::text(&r.deck, &s.catalog, 0, false);
-        let back = exchange::import(&t, &s.catalog, "Test")?.remove(0);
+        let t = exchange::LISTS.text(&r.deck, &s.catalog, 0, false);
+        let back = exchange::LISTS.import(&t, &s.catalog, "Test")?.remove(0);
         assert!(rules::changes(&r.deck, &back) == ["Same card counts"]);
         let mut bad = r.deck.clone();
         bad.entries[0].quantity += 1;
@@ -1862,7 +1859,7 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
     )
     .map_err(store::err)?;
     assert_eq!(
-        exchange::import(&backup, &s.catalog, "Test")?.len(),
+        exchange::LISTS.import(&backup, &s.catalog, "Test")?.len(),
         s.lib.decks.len()
     );
     s.verify_view_art(a);
@@ -1981,19 +1978,19 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
     assert_ne!(a.get_sync_shown(), shown);
     s.native(a, "pref-sync", 0)?;
     assert_eq!(a.get_sync_shown(), shown);
-    let black = s.catalog.black;
+    let black = s.display.black;
     s.native(a, "pref-black", 0)?;
-    assert_ne!(s.catalog.black, black);
+    assert_ne!(s.display.black, black);
     s.native(a, "pref-black", 0)?;
-    assert_eq!(s.catalog.black, black);
-    let art = s.catalog.art;
+    assert_eq!(s.display.black, black);
+    let art = s.display.art;
     s.native(a, "pref-artwork", 0)?;
-    assert_ne!(s.catalog.art, art);
+    assert_ne!(s.display.art, art);
     s.navigate(a, 1);
     assert!(!a.get_cards().iter().any(|tile| tile.filled));
     s.native(a, "settings", 0)?;
     s.native(a, "pref-artwork", 0)?;
-    assert_eq!(s.catalog.art, art);
+    assert_eq!(s.display.art, art);
     s.poll(a)?;
     assert_eq!(
         s.catalog.cards.as_ptr(),
@@ -2127,7 +2124,7 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
     // the color limit turns the filter on, and manually disabling it survives edits.
     assert_eq!(
         s.only,
-        s.catalog.auto_colors
+        s.display.auto_colors
             && rules::colors(s.deck(), &s.catalog).len() >= s.catalog.rules.max_colors
     );
     let p = exchange::poster(s.deck(), &s.catalog, 0, &s.art_dir)?;
@@ -2136,7 +2133,7 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
         .map_err(store::err)?;
     fs::write(
         s.profile.join("registration.html"),
-        exchange::sheet(s.deck(), &s.catalog, 0),
+        exchange::LISTS.sheet(s.deck(), &s.catalog, 0),
     )
     .map_err(store::err)?;
     let mut d = s.deck().clone();
@@ -2163,7 +2160,7 @@ fn verify(s: &mut State, a: &App) -> Result<()> {
         })
         .map(|c| c.card_number.clone());
     if let Some(other) = other
-        && s.catalog.auto_colors
+        && s.display.auto_colors
         && s.catalog.rules.max_colors == 2
         && rules::colors(s.deck(), &s.catalog).len() == 1
     {
@@ -2516,7 +2513,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
     };
     let sync_ready = start.elapsed();
     let lib = db.library()?;
-    let catalog = catalog::load(&db)?;
+    let (catalog, display) = catalog::load(&db)?;
     let prefs = if testing {
         Prefs::default()
     } else {
@@ -2535,6 +2532,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
         art_dir: base.join("artwork"),
         panels: Default::default(),
         catalog,
+        display,
         loaded_catalog: lib.catalog_generation,
         lib,
         library_index: Default::default(),
@@ -2569,7 +2567,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
         .tabs
         .retain(|t| state.lib.decks.iter().any(|r| r.id == *t));
     if small {
-        state.catalog.theme = "LIGHT".into();
+        state.display.theme = "LIGHT".into();
     }
     let prefetch = state.warm();
     let a = App::new()?;
@@ -2614,7 +2612,7 @@ fn run(base: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     let last = state.prefs.last.clone();
-    match state.catalog.start.as_str() {
+    match state.display.start.as_str() {
         "CARDS" => state.navigate(&a, 1),
         "LAST" if last == "cards" => state.navigate(&a, 1),
         "LAST" if last == "settings" => state.navigate(&a, 3),

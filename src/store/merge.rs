@@ -1,7 +1,5 @@
 use super::*;
-#[path = "../revision_fingerprint.rs"]
-mod revision_fingerprint;
-use revision_fingerprint::fingerprint;
+use deck_core::revision_fingerprint::fingerprint;
 
 // At most 70 bytes per [position, SHA-256] pair, below the 24 MiB transport
 // limit even if both libraries are disjoint. Larger plans use v1 replay.

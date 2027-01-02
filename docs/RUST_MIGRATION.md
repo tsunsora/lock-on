@@ -63,7 +63,7 @@ If anything is missing, pause edits and keep both exports. Check the original li
 
 ## What travels in version 1
 
-The [backup reader](../src/transfer.rs) and [deck model](../src/model.rs) define the contract. The file identifies itself as `lock-on-backup` with `formatVersion` 1. Each item has a `deckId` and a `snapshot`.
+The [backup reader](../deck-core/src/transfer.rs) and [deck model](../deck-core/src/model.rs) define the contract. The file identifies itself as `lock-on-backup` with `formatVersion` 1. Each item has a `deckId` and a `snapshot`.
 
 | Data | Transfer and verification |
 | --- | --- |

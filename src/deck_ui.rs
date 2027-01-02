@@ -207,7 +207,8 @@ impl State {
         Ok(())
     }
     pub(super) fn text_input(&self, a: &App) -> Result<Deck> {
-        let mut decks = exchange::edit_list(&a.get_body(), &self.catalog, &self.deck().name)?;
+        let mut decks =
+            exchange::LISTS.edit_list(&a.get_body(), &self.catalog, &self.deck().name)?;
         if decks.len() != 1 {
             return Err("Use Import for multiple decks.".into());
         }

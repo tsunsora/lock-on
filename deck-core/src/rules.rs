@@ -449,7 +449,7 @@ mod test {
 
     #[test]
     fn quantity_controls_stop_at_the_storage_limit() {
-        let mut cat: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        let mut cat: Catalog = serde_json::from_str(crate::SAMPLE).unwrap();
         cat.rules.max_copies = 1500;
         let c = &cat.cards[0];
         for side in [false, true] {
@@ -466,7 +466,7 @@ mod test {
     }
     #[test]
     fn links_cover_every_trait_command_pilots_and_name_aliases() {
-        let mut cat: Catalog = serde_json::from_str(crate::catalog::SAMPLE).unwrap();
+        let mut cat: Catalog = serde_json::from_str(crate::SAMPLE).unwrap();
         cat.cards.truncate(6);
         for (i, (name, kind, link, traits, text)) in [
             (
@@ -550,8 +550,7 @@ mod test {
     }
     #[test]
     fn validation_keeps_rule_order_and_colors_without_building_charts() {
-        let mut cat: Catalog =
-            serde_json::from_str(include_str!("../assets/sample-catalog.json")).unwrap();
+        let mut cat: Catalog = serde_json::from_str(crate::SAMPLE).unwrap();
         cat.rules.main_deck_size = 3;
         let mut d = Deck::default();
         for i in [0, 1, 4] {
@@ -590,8 +589,7 @@ mod test {
     }
     #[test]
     fn draft_and_side() {
-        let mut cat: Catalog =
-            serde_json::from_str(include_str!("../assets/sample-catalog.json")).unwrap();
+        let mut cat: Catalog = serde_json::from_str(crate::SAMPLE).unwrap();
         cat.rules.main_deck_size = 4;
         cat.rules.banned.push("SMP-002".into());
         let mut d = Deck::default();

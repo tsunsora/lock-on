@@ -174,9 +174,9 @@ impl State {
         // arriving during this refresh will still be visible on the next poll.
         let lib = self.db.library()?;
         let catalog_changed = self.loaded_catalog != lib.catalog_generation;
-        let old_art = self.catalog.art;
+        let old_art = self.display.art;
         if catalog_changed {
-            self.catalog = catalog::load(&self.db)?;
+            (self.catalog, self.display) = catalog::load(&self.db)?;
             self.loaded_catalog = lib.catalog_generation;
             self.images.borrow_mut().clear();
             self.grid.borrow_mut().reset(a);
@@ -184,11 +184,12 @@ impl State {
             self.detail_art(a, Batch::default());
             a.set_detail(Tile::default());
         } else {
-            catalog::apply_preferences(&mut self.catalog, &catalog::prefs(&self.db)?)?;
+            self.display =
+                catalog::apply_preferences(&mut self.catalog, &catalog::prefs(&self.db)?)?;
         }
         self.apply_scale(a);
         self.reload(a, lib);
-        if catalog_changed || self.catalog.art != old_art {
+        if catalog_changed || self.display.art != old_art {
             self.refresh_practice_art(a);
         }
         if a.get_screen() != 3 {
@@ -384,7 +385,7 @@ impl State {
         Ok(())
     }
     pub(super) fn apply_scale(&self, a: &App) {
-        let scale = self.panels.scale * self.catalog.scale;
+        let scale = self.panels.scale * self.display.scale;
         if (scale - a.window().scale_factor()).abs() > 0.01 {
             use slint::platform::WindowEvent;
             let window = a.window();
@@ -437,7 +438,7 @@ impl State {
     }
     pub(super) fn settings(&self, a: &App) -> Result<()> {
         let v = catalog::prefs(&self.db)?;
-        a.set_start_choice(selected(&START, &self.catalog.start, 0));
+        a.set_start_choice(selected(&START, &self.display.start, 0));
         a.set_default_sort(selected(
             &SORT,
             v["settings.cardSort"].as_str().unwrap_or(""),
@@ -446,9 +447,9 @@ impl State {
         a.set_device_name(self.db.get("device", "Lock On Desktop")?.into());
         a.set_renamed(self.panels.renamed);
         a.set_sync_shown(self.db.get("syncShown", "true")? != "false");
-        a.set_theme_choice(selected(&THEMES, &self.catalog.theme, 0));
+        a.set_theme_choice(selected(&THEMES, &self.display.theme, 0));
         a.set_system_colors(theme::system_colors(&v));
-        a.set_pure_black(self.catalog.black);
+        a.set_pure_black(self.display.black);
         a.set_usable_accent(catalog::system_accent().is_some());
         let color = theme::theme_color(&v).to_ascii_uppercase();
         a.set_swatch(selected(&SWATCHES, &color, -1));
@@ -486,8 +487,8 @@ impl State {
         let motion = selected(&MOTION, v["settings.motion"].as_str().unwrap_or(""), 0);
         a.set_motion(motion);
         a.set_reduce_motion(motion == 1 || motion == 0 && system_reduces_motion());
-        a.set_show_artwork(self.catalog.art);
-        a.set_auto_colors(self.catalog.auto_colors);
+        a.set_show_artwork(self.display.art);
+        a.set_auto_colors(self.display.auto_colors);
         a.set_weekly_checks(v["settings.catalogChecks"] != "false");
         a.set_catalog_update(self.db.get("catalogUpdate", "false")? == "true");
         a.set_catalog_count(self.catalog.cards.len() as i32);
@@ -520,7 +521,7 @@ impl State {
             "pref-style" => v["settings.colorStyle"] = pick(&STYLES)?,
             "pref-size" => v["settings.size"] = pick(&SIZES)?,
             "pref-motion" => v["settings.motion"] = pick(&MOTION)?,
-            "pref-black" => v["settings.pureBlack"] = json!((!self.catalog.black).to_string()),
+            "pref-black" => v["settings.pureBlack"] = json!((!self.display.black).to_string()),
             "pref-system-colors" => {
                 v["settings.systemColors"] = json!((!a.get_system_colors()).to_string())
             }
@@ -529,9 +530,9 @@ impl State {
                 let code = hex_color(&a.get_theme_hex()).ok_or(INVALID_COLOR)?;
                 v["settings.themeColor"] = json!(code);
             }
-            "pref-artwork" => v["showArtwork"] = json!((!self.catalog.art).to_string()),
+            "pref-artwork" => v["showArtwork"] = json!((!self.display.art).to_string()),
             "pref-deck-colors" => {
-                v["settings.autoDeckColors"] = json!((!self.catalog.auto_colors).to_string())
+                v["settings.autoDeckColors"] = json!((!self.display.auto_colors).to_string())
             }
             "pref-weekly" => {
                 v["settings.catalogChecks"] = json!((!a.get_weekly_checks()).to_string())
@@ -638,7 +639,7 @@ impl State {
         if !fresh || self.loaded_catalog != self.lib.catalog_generation || a.get_screen() != 3 {
             self.refresh_data(a)?;
         } else {
-            catalog::apply_preferences(&mut self.catalog, &v)?;
+            self.display = catalog::apply_preferences(&mut self.catalog, &v)?;
             if cmd == "pref-size" {
                 self.apply_scale(a);
             }
@@ -1184,7 +1185,7 @@ impl State {
                 let body = a.get_body();
                 let name = a.get_first();
                 let (mut decks, backup) =
-                    match exchange::import_with_origin(&body, &self.catalog, name.trim()) {
+                    match exchange::LISTS.import_with_origin(&body, &self.catalog, name.trim()) {
                         Ok(v) => v,
                         Err(e) if cmd == "read-import" => {
                             a.set_import_backup(false);
@@ -1328,14 +1329,18 @@ impl State {
                 }
                 let order = self.panels.order;
                 a.set_order(order);
-                a.set_body(exchange::text(self.deck(), &self.catalog, order, false).into());
+                a.set_body(
+                    exchange::LISTS
+                        .text(self.deck(), &self.catalog, order, false)
+                        .into(),
+                );
                 self.panels.poster = None;
                 a.set_export_picture(Image::default());
                 a.set_export_preview(Image::default());
                 if cmd == "list-export" || cmd == "sort-export" && dialog == 30 {
                     let mut rows = vec![];
                     let mut previous = "";
-                    for e in exchange::sorted(self.deck(), &self.catalog, order) {
+                    for e in exchange::LISTS.sorted(self.deck(), &self.catalog, order) {
                         let c = self.catalog.card(&e.card_number);
                         let group = match e.section.as_str() {
                             "CONSIDERING" => "Side deck",
@@ -1387,7 +1392,7 @@ impl State {
                         view.height.saturating_sub(inset),
                     );
                     self.work(a, move || {
-                        let catalog = catalog::load(&db)?;
+                        let (catalog, _) = catalog::load(&db)?;
                         let img = exchange::poster(&deck, &catalog, order, &dir)?;
                         let preview = exchange::thumbnail(&img, bounds)?;
                         let pixels = |i: &image::RgbaImage| {
@@ -1406,7 +1411,10 @@ impl State {
                 }
             }
             "qr" | "save-qr" => {
-                let img = exchange::qr(&exchange::text(self.deck(), &self.catalog, 2, true), 900)?;
+                let img = exchange::qr(
+                    &exchange::LISTS.text(self.deck(), &self.catalog, 2, true),
+                    900,
+                )?;
                 if cmd == "save-qr" {
                     if let Some(dest) = rfd::FileDialog::new()
                         .set_file_name(format!("{} QR.png", a.get_export_file()))
@@ -1435,7 +1443,7 @@ impl State {
             )?,
             "sheet" => save(
                 &format!("{} registration.html", a.get_export_file()),
-                exchange::sheet(self.deck(), &self.catalog, self.panels.order),
+                exchange::LISTS.sheet(self.deck(), &self.catalog, self.panels.order),
                 a,
             )?,
             "image" => {

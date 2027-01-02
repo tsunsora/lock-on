@@ -30,7 +30,8 @@ jobs:
             ~/.cargo/registry/cache
           key: cargo-${{ hashFiles('Cargo.lock') }}
 
-      - run: cargo test --release --locked
+      - name: Test Windows and deck-core
+        run: cargo test --release --locked
 
       - &save-crates
         if: github.event_name == 'push' && steps.crates.outputs.cache-hit != 'true'
@@ -50,7 +51,8 @@ jobs:
         with:
           path: *registry
           key: cargo-${{ hashFiles('android/core/Cargo.lock') }}
-      - run: cargo test --locked --manifest-path android/core/Cargo.toml
+      - name: Test Android and deck-core with the mobile lockfile
+        run: cargo test --locked --manifest-path android/core/Cargo.toml
       - *save-crates
 
   android-app:

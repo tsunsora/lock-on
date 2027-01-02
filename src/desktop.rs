@@ -209,8 +209,11 @@ fn shares(data: Vec<(String, i32, Color)>) -> Vec<ui::Bar> {
         .collect()
 }
 
-impl Analysis {
-    pub(super) fn present(&self, a: &App) {
+pub(super) trait PresentAnalysis {
+    fn present(&self, a: &App);
+}
+impl PresentAnalysis for Analysis {
+    fn present(&self, a: &App) {
         let (costs, avg) = curve(&self.costs, true);
         a.set_cost_bars(items(costs));
         a.set_average_cost(avg.into());
