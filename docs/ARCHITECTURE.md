@@ -1,6 +1,12 @@
 # Lock On architecture
 
-[Windows](../src/main.rs) and [Android](../android/core/src/lib.rs) use [deck-core](../deck-core/src/lib.rs) for catalog parsing, search, deck rules, abilities, practice hands, list and image exports, backup validation and revision fingerprints. Each app supplies its list ordering and import checks. Windows keeps its display preferences and palette separate from the catalog. Android exposes operations through JNI. Its [Java activity](../android/src/MainActivity.java) owns Android views, permissions, file pickers and lifecycle events. The Windows UI uses [Slint](../src/ui.rs) with a [native window](../src/window.rs).
+[Windows](../src/main.rs) and [Android](../android/core/src/lib.rs) use [deck-core](../deck-core/src/lib.rs) for catalog parsing, search, deck rules, abilities, practice hands, list and image exports, backup validation and revision fingerprints. Each app supplies its list ordering and import checks. Windows keeps its display preferences and palette separate from the catalog. Android exposes operations through JNI. Its [Java activity](../android/src/MainActivity.java) owns Android views, permissions, file pickers and lifecycle events. The Windows UI uses [Slint](../ui/app.slint) with a [native window](../src/window.rs).
+
+## Windows interface
+
+[Startup](../src/main.rs) opens the profile and creates the main window. [Event wiring](../src/events.rs) connects Slint callbacks to [commands](../src/actions.rs), [navigation and tabs](../src/navigation.rs) and [deck editing](../src/editing.rs). [Rendering](../src/render.rs) builds the models that Slint displays.
+
+[The build script](../build.rs) compiles [app.slint](../ui/app.slint) and embeds its images and font. The window owns navigation, shared focus and overlapping panels. It imports the [theme](../ui/theme.slint), [shared controls](../ui/controls.slint) and [screen components](../ui/), including the [empty library](../ui/empty-library.slint), [practice hand](../ui/practice.slint) and [welcome tour](../ui/tour.slint).
 
 ## Local storage
 
