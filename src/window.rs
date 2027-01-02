@@ -20,7 +20,7 @@ pub(super) fn poll(state: &mut super::State, app: &super::App) -> super::Result<
             app.set_reduce_motion(reduce);
         }
     }
-    let c = &mut state.catalog;
+    let c = &mut state.display;
     let mut changed = false;
     #[cfg(windows)]
     if c.theme == "SYSTEM"

@@ -97,7 +97,7 @@ impl State {
         let mut images = Batch::default();
         a.set_detail(c.browser_tile(images.image(self, key, Slot::Face)));
         a.set_detail_thumbnail(
-            key.filter(|_| self.catalog.art)
+            key.filter(|_| self.display.art)
                 .and_then(|k| self.images.borrow_mut().cached(k, art::Kind::Preview))
                 .unwrap_or_default(),
         );

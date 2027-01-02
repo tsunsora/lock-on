@@ -22,7 +22,7 @@ impl Slot {
     }
 
     fn cached(&self, cache: &mut art::Cache, state: &State, key: &str) -> Option<Image> {
-        let scale = state.panels.scale * state.catalog.scale;
+        let scale = state.panels.scale * state.display.scale;
         match self {
             Self::Row(_) if !state.prefs.deck_grid => cache.thumbnail(key, 30. * scale),
             Self::Printing(_) => cache.thumbnail(key, 56. * scale),
@@ -70,7 +70,7 @@ pub(super) struct Batch {
 
 impl Batch {
     pub fn image(&mut self, state: &State, key: Option<&String>, slot: Slot) -> Image {
-        let Some(key) = key.filter(|_| state.catalog.art) else {
+        let Some(key) = key.filter(|_| state.display.art) else {
             return Image::default();
         };
         let mut cache = state.images.borrow_mut();
@@ -130,7 +130,7 @@ impl State {
     // While the library is idle, prepare one screen of small images, with
     // the likely deck first. Only the cache receives these speculative jobs.
     pub(super) fn prepare_editor(&self, a: &App, id: &str) {
-        if !self.catalog.art || a.get_screen() != 0 {
+        if !self.display.art || a.get_screen() != 0 {
             return;
         }
         let Some(record) = self.lib.decks.iter().find(|r| r.id == id) else {
@@ -144,7 +144,7 @@ impl State {
             Some((card, e.section == "CONSIDERING"))
         });
         let colors = rules::colors(deck, &self.catalog);
-        let restrict = self.catalog.auto_colors
+        let restrict = self.display.auto_colors
             && !colors.is_empty()
             && colors.len() >= self.catalog.rules.max_colors;
         let results = self
@@ -192,7 +192,7 @@ impl State {
     // List rows use small thumbnails. On a layout switch, keep the deck
     // model and its scroll anchor, but bind the image size for the new view.
     pub(super) fn refresh_deck_art(&self, a: &App) {
-        if !self.catalog.art || a.get_screen() != 2 {
+        if !self.display.art || a.get_screen() != 2 {
             return;
         }
         let deck = self.deck();
@@ -283,7 +283,7 @@ impl State {
                 .unwrap()
                 .deck;
             let key = self.cover(deck).and_then(|c| self.art_key(c, deck));
-            if self.catalog.art && key.is_some_and(|k| self.art_dir.join(k).is_file()) {
+            if self.display.art && key.is_some_and(|k| self.art_dir.join(k).is_file()) {
                 assert!(tile.filled && tile.art.size().width > 0);
             }
         }
@@ -294,7 +294,7 @@ impl State {
         self.act(a, "toggle-view", 0).unwrap();
         finish(self);
         assert!(rows == a.get_rows());
-        if 30. * self.panels.scale * self.catalog.scale <= 72. {
+        if 30. * self.panels.scale * self.display.scale <= 72. {
             assert!(rows.iter().all(|tile| tile.art.size().width <= 72));
         }
         self.act(a, "toggle-view", 0).unwrap();

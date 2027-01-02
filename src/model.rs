@@ -84,22 +84,16 @@ pub struct Catalog {
     pub printing_labels: HashMap<String, String>,
     #[serde(default)]
     pub rules: crate::rules::Rules,
-    #[serde(default)]
-    pub theme: String,
-    #[serde(default)]
-    pub start: String,
-    #[serde(default)]
-    pub black: bool,
-    #[serde(default)]
-    pub art: bool,
-    #[serde(skip)]
-    pub system_light: bool,
-    #[serde(skip)]
-    pub colors: crate::CatalogColors,
-    #[serde(skip)]
-    pub scale: f32,
-    #[serde(skip)]
-    pub auto_colors: bool,
+    // Preserve type checks for older catalog fields. Display preferences
+    // come from the active profile and never from an imported catalog.
+    #[serde(default, rename = "theme")]
+    _theme: String,
+    #[serde(default, rename = "start")]
+    _start: String,
+    #[serde(default, rename = "black")]
+    _black: bool,
+    #[serde(default, rename = "art")]
+    _art: bool,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

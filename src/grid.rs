@@ -143,7 +143,7 @@ impl Layout {
 impl State {
     fn grid_art(&self, a: &App, cache: &mut art::Cache, key: &str) -> Option<Image> {
         if a.get_card_list() {
-            cache.thumbnail(key, 48. * self.panels.scale * self.catalog.scale)
+            cache.thumbnail(key, 48. * self.panels.scale * self.display.scale)
         } else {
             cache.cached(key, art::Kind::Preview)
         }
@@ -240,7 +240,7 @@ impl State {
             let slot = i % capacity;
             let c = &self.catalog.cards[grid.results[i]];
             let mut art = Image::default();
-            if self.catalog.art
+            if self.display.art
                 && let Some(key) = (if editing {
                     self.art_key(c, self.deck())
                 } else {
@@ -283,7 +283,7 @@ impl State {
         grid.preview = None;
         // Show the existing thumbnail immediately. Replacing the receiver drops
         // any late result from a previous hover, even for another printing.
-        let image = key.filter(|_| self.catalog.art).and_then(|key| {
+        let image = key.filter(|_| self.display.art).and_then(|key| {
             if let Some(full) = cache.cached(key, art::Kind::Full) {
                 return Some(full);
             }
