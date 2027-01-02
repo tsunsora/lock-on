@@ -16,6 +16,8 @@ For a new catalog, use a disposable profile. The Windows executable's `--prepare
 
 ## Build and test
 
+[CI](.github/workflows/ci.yml) runs both Rust test suites and the JVM tests on pull requests and pushes to `main`. It also builds a sample test APK for ARM64 and x86-64. Run the ignored full-catalog and live download tests locally. The Android journal test needs a device or emulator. Packaging, signing and upgrade checks remain local.
+
 Run from the repository root with the offline files in place. Use the version of the built Windows executable for the ZIP and MSI filenames.
 
 ```powershell
