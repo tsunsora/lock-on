@@ -21,6 +21,7 @@ import { CardStats, CardFacts, BrowserDetails } from "details.slint";
 import { EditFeedback, EditRim, RollingCount, Stepper } from "quantity.slint";
 import { PracticeHand } from "practice.slint";
 import { CardViewer, FullImage } from "viewers.slint";
+import { EmptyLibrary } from "empty-library.slint";
 import { WelcomeTour } from "tour.slint";
 
 import "../assets/lock-on-ui-bold.ttf";
@@ -1151,36 +1152,13 @@ export component App inherits Window {
             }
         }
     }
-    if root.screen == 0 && root.empty-library: Rectangle {
+    if root.screen == 0 && root.empty-library: EmptyLibrary {
         x:root.page-drift; y:56px; height:root.height - 56px;
-        Rectangle {
-            property <int> covers: min(3,root.library-cards.length);
-            property <length> start: self.covers > 0 ? 184px : 0px;
-            width:368px; height:self.start + 264px;
-            fan-cue := DeckCue { length:226ms; on-entry:!root.show-launch; }
-            for i in self.covers: Image {
-                // Paint the center card last. A partial catalog may supply only one or two.
-                property <int> slot: parent.covers == 3 ? [0,2,1][i] : i;
-                property <float> side: self.slot - (parent.covers - 1) / 2;
-                property <float> remaining: pow(1 - clamp((fan-cue.elapsed - i*18ms) / 190ms, 0, 1), 3);
-                width:104px; height:145px;
-                x:Motion.snap((parent.width - self.width)/2 + self.side * (76px - 40px * self.remaining));
-                y:Motion.snap(4px + abs(self.side)*16px + 8px*self.remaining);
-                transform-rotation:self.side * 12deg * (1 - self.remaining);
-                source:root.library-cards[self.slot].art;
-            }
-            Heading { y:parent.start; height:36px; font-size:24px; text:"Your first deck"; horizontal-alignment:center; }
-            for title[i] in ["New deck","Paste a list","Get decks from a device"]: Action {
-                y:parent.start + 56px + i*52px; width:parent.width; height:44px; label:title; prominent:i==0;
-                glyph:[@image-url("../assets/plus.svg"),@image-url("../assets/paste.svg"),@image-url("../assets/sync.svg")][i];
-                fire=>{if(i==1){root.act("new",0);root.act("paste",0);}else{root.act(i==0 ? "new" : "sync",0);}}
-            }
-            Action {
-                y:parent.start + 220px; width:parent.width; height:40px; plain:true; ink:Palette.accent;
-                label:root.catalog-count > 0 ? "Browse " + root.catalog-count + (root.catalog-count == 1 ? " card" : " cards") : "Browse cards";
-                glyph:@image-url("../assets/cards.svg"); fire=>{root.navigate(1);}
-            }
-        }
+        library-cards: root.library-cards;
+        show-launch: root.show-launch;
+        catalog-count: root.catalog-count;
+        act(command, index) => { root.act(command, index); }
+        navigate(screen) => { root.navigate(screen); }
     }
     if root.screen==2: Rectangle {
         x:12px + root.page-drift; y:100px; width:root.browser-width + 24px; height:root.height - 112px;
