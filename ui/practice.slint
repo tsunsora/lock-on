@@ -1,0 +1,53 @@
+import { Palette, Motion } from "theme.slint";
+import { Tile } from "models.slint";
+import { Label } from "controls.slint";
+import { CardBack, Art } from "art.slint";
+
+// Hand artwork and hit regions share the resting layout. The moving copy
+// comes to the front without taking over its neighbours' pointer regions.
+export component FanSlot inherits Rectangle {
+    in property <int> index;
+    in property <int> cards;
+    in property <length> span;
+    in property <length> row-height;
+    in property <length> area;
+    property <int> fan-number: floor(index/10);
+    property <float> middle: (min(10,cards - fan-number * 10) - 1) / 2;
+    property <float> position: mod(index,10) - middle;
+    property <angle> tilt: min(4deg,16deg/max(1,middle));
+    property <float> swing: sin(middle * tilt);
+    // Reserve room for the outer corners when their neighbour lifts.
+    property <length> step: clamp((span - 12px - self.width - 2.4 * self.height * swing)/max(1,middle * 2),0px,self.width*0.62);
+    x:Motion.snap((area - self.width)/2 + position * step);
+    y:Motion.snap(fan-number*row-height + self.height*0.10 + self.width*0.5*swing + 6px*abs(position) + 3px);
+    height:self.width*88/63;
+    transform-origin: {x:self.width / 2, y:self.height * 1.2};
+    transform-rotation:tilt*position;
+    animate x,y,transform-rotation {duration:Motion.medium; easing:ease-out;}
+}
+
+export component PracticeFace inherits Rectangle {
+    in property <Tile> card;
+    in property <float> turn;
+    in property <float> arrival;
+    in property <int> drawn;
+    property <float> fraction:1 - pow(1 - root.arrival,3);
+    opacity:root.fraction;
+    Rectangle {
+        y:(1 - root.fraction)*12px;
+        transform-scale-x: max(0.01,abs(cos(180deg * root.turn)))*100%;
+        if root.turn <= 0.5: CardBack {
+            border-radius: Motion.snap(min(8px, self.width * 0.065)); clip: true;
+        }
+        if root.turn > 0.5: Art {
+            item:root.card;
+            if root.drawn > 0: Rectangle {
+                x:5px; y:root.card.filled ? parent.height - 25px : (parent.height - self.height) / 2;
+                width:min(62px,parent.width - 10px);height:20px;
+                border-radius:6px;background:Palette.fill;
+                Label {width:parent.width;height:parent.height;text:"Draw " + root.drawn;
+                    horizontal-alignment:center;font-size:11px;font-weight:600;color:Palette.on-fill;}
+            }
+        }
+    }
+}

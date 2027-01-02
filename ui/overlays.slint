@@ -1,0 +1,75 @@
+import { Palette, Motion } from "theme.slint";
+import { ToastKind } from "models.slint";
+import { Label, Action } from "controls.slint";
+
+// Match Android's launch surface. Only the light spreads, and the entire
+// surface dissolves as one layer so the mark never moves over live controls.
+export component Launch inherits Rectangle {
+    in property <bool> painted;
+    callback done();
+    // Windows has no system splash. Let the first frame stay visible through
+    // the native window entrance before starting the same reveal as Android.
+    property <bool> revealing;
+    Timer {
+        interval: 260ms;
+        running: root.painted && !root.revealing;
+        triggered => { root.revealing = true; }
+    }
+    property <duration> duration: 420ms;
+    property <float> progress: revealing ? 1 : 0;
+    animate progress { duration: root.duration; easing: cubic-bezier(0.4, 0, 0.2, 1); }
+    Timer { interval: root.duration; running: root.revealing; triggered => { root.done(); } }
+    property <length> glow: 120px + 104px * progress;
+    opacity: 1 - progress;
+    background: @radial-gradient(circle root.glow, Palette.surface.mix(Palette.accent, 84%), Palette.surface);
+    Image {
+        source: @image-url("../assets/lock-on-window.png");
+        width: 96px; height: self.width;
+        x: Motion.snap((root.width - self.width) / 2);
+        y: Motion.snap((root.height - self.height) / 2);
+    }
+}
+
+export component Toast inherits Rectangle {
+    in property <string> message;
+    in property <ToastKind> kind;
+    in property <length> max-width-hint;
+    callback dismiss();
+    callback undo();
+    property <bool> failed: kind == ToastKind.error;
+    property <bool> reversible: kind == ToastKind.undo;
+    property <bool> note: kind == ToastKind.info || kind == ToastKind.working;
+    property <length> space: reversible ? 204px : 112px;
+    property <color> tint: failed ? (Palette.light ? #ab293c : #ffb4b7) : Palette.accent;
+    width: Motion.snap(min(max-width-hint, 540px, max(180px, copy.preferred-width + space)));
+    height: Motion.snap(max(56px, min(132px, copy.preferred-height + 28px)));
+    border-radius: 15px;
+    background: Palette.light ? Palette.surface : Palette.control.mix(Palette.ink, 95%);
+    drop-shadow-color: Palette.light ? #10152334 : #00000066;
+    drop-shadow-blur: 18px;
+    drop-shadow-offset-y: 5px;
+    TouchArea { }
+    Rectangle {
+        x: 14px; width: 30px; height: self.width; border-radius: 15px;
+        background: root.tint.with-alpha(Palette.light ? 12% : 16%);
+        Image {
+            width: 18px; height: 18px; colorize: root.tint;
+            source: root.failed ? @image-url("../assets/alert.svg")
+                : root.note ? @image-url("../assets/info.svg") : @image-url("../assets/check.svg");
+        }
+    }
+    copy := Label {
+        x: 56px; width: root.width - root.space; height: root.height - 20px;
+        text: root.message; font-size: 15px; font-weight: 600; wrap: word-wrap;
+    }
+    if root.reversible: Action {
+        x: root.width - 136px; width: 84px; height: 36px;
+        selected: true; glyph: @image-url("../assets/undo.svg"); icon-size: 16px;
+        label: "Undo"; fire => { root.undo(); }
+    }
+    Action {
+        x: root.width - 44px; width: 36px; height: 36px;
+        label: "Dismiss notification"; icon-only: true; plain: true; quiet: true;
+        glyph: @image-url("../assets/x.svg"); fire => { root.dismiss(); }
+    }
+}

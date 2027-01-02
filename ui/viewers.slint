@@ -1,0 +1,165 @@
+import { Palette, Motion } from "theme.slint";
+import { Tile } from "models.slint";
+import { Label, Arrival, Action } from "controls.slint";
+import { Art } from "art.slint";
+
+// Keep the hit box flat while the image turns so the pointer never chases an edge.
+export component CardViewer inherits Rectangle {
+    in property <float> exit-progress;
+    in property <Tile> card;
+    in property <image> projection;
+    in property <length> size;
+    in property <color> rim;
+    in property <float> tilt-x;
+    in property <float> tilt-y;
+    callback aim(float, float);
+    callback close();
+    property <bool> ready;
+    property <float> entry: root.ready || Motion.reduced ? 1 : 0;
+    animate entry { duration: Motion.long; easing: cubic-bezier(0.2, 0, 0, 1); }
+    property <float> appear: root.entry * (1 - root.exit-progress);
+    Timer { running: !root.ready; interval: 1ms; triggered => { root.ready = true; } }
+    background: #000.with-alpha(62% * root.appear);
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.close(); }
+        scroll-event(e) => { return accept; }
+    }
+    face := Rectangle {
+        height: Motion.snap(root.size);
+        width: Motion.snap(self.height * 63 / 88);
+        x: Motion.snap((root.width - self.width) / 2);
+        y: Motion.snap((root.height - self.height - 44px) / 2);
+        property <float> scale: 0.94 + 0.06 * root.appear;
+        Rectangle {
+            // Reuse one shadow throughout the entrance.
+            opacity: root.appear;
+            width: face.width * 0.9;
+            height: face.height * 0.93;
+            border-radius: self.width * 0.05;
+            background: #00000012;
+            drop-shadow-color: #00000066;
+            drop-shadow-blur: 32px;
+        }
+        if root.projection.width > 0: Image {
+            opacity: root.appear;
+            // The projector already interpolates the source. Present its pixels
+            // 1:1 except during entry or when the high-DPI size cap applies.
+            property <bool> native-size: root.appear == 1 && root.size <= 1920 * Motion.pixel;
+            width: self.native-size ? root.projection.width * Motion.pixel : Motion.snap(face.width * 1.08 * face.scale);
+            height: self.native-size ? root.projection.height * Motion.pixel : Motion.snap(face.height * 1.05 * face.scale);
+            image-rendering: self.native-size ? ImageRendering.pixelated : ImageRendering.smooth;
+            x: Motion.snap((face.width - self.width) / 2);
+            y: Motion.snap((face.height - self.height) / 2);
+            image-fit: fill;
+            source: root.projection;
+        }
+        if root.projection.width == 0: Rectangle {
+            opacity: root.appear;
+            // Keep the live text and vector symbols for artwork-free cards.
+            width: face.width * face.scale;
+            height: face.height * face.scale;
+            x: (face.width - self.width) / 2 + root.tilt-x * 4px;
+            y: (face.height - self.height) / 2 + root.tilt-y * 5px;
+            transform-scale-x: 100% - root.tilt-x * root.tilt-x * 3%;
+            transform-scale-y: 100% - root.tilt-y * root.tilt-y * 3%;
+            transform-rotation: root.tilt-x * root.tilt-y * 1.7deg;
+            border-radius: self.width * 0.05;
+            clip: true;
+            background: Palette.surface;
+            Art { item: root.card; }
+            Rectangle { border-color: root.rim; border-width: 2px; border-radius: parent.border-radius; }
+        }
+        TouchArea {
+            changed has-hover => { if (!self.has-hover) { root.aim(0, 0); } }
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.cancel || (e.kind == PointerEventKind.up && e.touch-finger-id != 0)
+                    || self.mouse-x < 0px || self.mouse-x > self.width || self.mouse-y < 0px || self.mouse-y > self.height) {
+                    root.aim(0, 0);
+                } else if (e.kind == PointerEventKind.move || e.kind == PointerEventKind.down) {
+                    root.aim(2 * self.mouse-x / self.width - 1, 2 * self.mouse-y / self.height - 1);
+                }
+            }
+        }
+    }
+    Label {
+        opacity: root.appear;
+        x: 24px; width: root.width - 48px; y: face.y + face.height + 20px; height: 24px;
+        horizontal-alignment: center; font-size: 16px; font-weight: 600; color: #ffffffe6; text: root.card.title;
+    }
+    Action {
+        opacity: root.appear;
+        x: root.width - 56px; y: 12px; width: 44px; height: 44px; border-radius: 22px;
+        label: "Close"; icon-only: true; icon-size: 22px; glyph: @image-url("../assets/x.svg");
+        ink: white; background: #00000094; fire => { root.close(); }
+    }
+}
+
+// Offset is measured from the centre. Bound it after each move, including
+// resizes, to keep a small image centred and a large image inside its margins.
+export component FullImage inherits Arrival {
+    in property <image> picture;
+    in property <image> fitted;
+    in-out property <float> zoom:1;
+    callback close();
+    background:#000000d4; clip:true;
+    property <length> base:min(1080px,root.width - 48px);
+    property <float> aspect:root.picture.height/max(1,root.picture.width);
+    property <float> fit:clamp((root.height - 48px)/(root.base*max(0.001,root.aspect)),0.05,1);
+    property <length> dx;
+    property <length> dy;
+    property <length> room-x:max(0px,(root.base*root.fit*root.zoom - root.width)/2 + 24px);
+    property <length> room-y:max(0px,(root.base*root.aspect*root.fit*root.zoom - root.height)/2 + 24px);
+    function pan(x:length,y:length) {
+        root.dx=clamp(x,-root.room-x,root.room-x);
+        root.dy=clamp(y,-root.room-y,root.room-y);
+    }
+    function zoom-at(value:float,px:length,py:length) {
+        let next=clamp(value,1,4/root.fit);
+        let ratio=next/root.zoom;
+        let x=(px - root.width/2)*(1 - ratio) + clamp(root.dx,-root.room-x,root.room-x)*ratio;
+        let y=(py - root.height/2)*(1 - ratio) + clamp(root.dy,-root.room-y,root.room-y)*ratio;
+        root.zoom=next;
+        root.pan(x,y);
+    }
+    poster := Image {
+        source:root.zoom==1 && self.width<=root.fitted.width*Motion.pixel + 1px ? root.fitted : root.picture;
+        image-fit:contain;
+        width:Motion.snap(root.base*root.fit*root.zoom);height:Motion.snap(root.base*root.fit*root.zoom*root.aspect);
+        x:Motion.snap((parent.width - self.width)/2 + clamp(root.dx,-root.room-x,root.room-x));
+        y:Motion.snap((parent.height - self.height)/2 + clamp(root.dy,-root.room-y,root.room-y));
+    }
+    TouchArea {
+        property <length> start-x;
+        property <length> start-y;
+        property <bool> dragged;
+        property <bool> over-image: self.mouse-x>=poster.x && self.mouse-x<poster.x+poster.width && self.mouse-y>=poster.y && self.mouse-y<poster.y+poster.height;
+        mouse-cursor:root.zoom>1 && self.over-image ? move : pointer;
+        pointer-event(e)=>{if(e.kind==PointerEventKind.down){self.dragged=false;self.start-x=root.dx;self.start-y=root.dy;}}
+        moved=>{
+            if(self.pressed && (self.dragged || abs(self.mouse-x - self.pressed-x)>4px || abs(self.mouse-y - self.pressed-y)>4px)){
+                self.dragged=true;
+                root.pan(self.start-x + self.mouse-x - self.pressed-x,self.start-y + self.mouse-y - self.pressed-y);
+            }
+        }
+        clicked=>{
+            if(!self.dragged){
+                if(!self.over-image){root.close();}
+                else{root.zoom-at(root.zoom>1 ? 1 : 2.5/root.fit,self.mouse-x,self.mouse-y);}
+            }
+        }
+        scroll-event(e)=>{
+            if(e.modifiers.control && e.delta-y!=0px){
+                root.zoom-at(root.zoom*(e.delta-y>0px ? 1.2 : 1/1.2),self.mouse-x,self.mouse-y);
+            }else{root.pan(root.dx+e.delta-x,root.dy+e.delta-y);}
+            return accept;
+        }
+    }
+    Rectangle {
+        width:212px;height:48px;x:parent.width - 224px;y:12px;border-radius:12px;background:Palette.panel.with-alpha(95%);
+        Action {x:4px;width:44px;plain:true;glyph:@image-url("../assets/minus.svg");icon-only:true;label:"Zoom out";available:root.zoom>1;fire=>{root.zoom-at(root.zoom/1.5,root.width/2,root.height/2);}}
+        Label {x:48px;width:72px;horizontal-alignment:center;text:round(root.zoom*100)+"%";}
+        Action {x:120px;width:44px;plain:true;glyph:@image-url("../assets/plus.svg");icon-only:true;label:"Zoom in";available:root.zoom<4/root.fit;fire=>{root.zoom-at(root.zoom*1.5,root.width/2,root.height/2);}}
+        Action {x:164px;width:44px;plain:true;glyph:@image-url("../assets/x.svg");icon-only:true;label:"Close full size";fire=>{root.close();}}
+    }
+}

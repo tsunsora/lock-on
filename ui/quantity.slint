@@ -1,0 +1,117 @@
+import { Palette, Motion } from "theme.slint";
+import { Tile } from "models.slint";
+import { Label, ButtonKeys, FocusLine, IconHint } from "controls.slint";
+
+// One clock for an edit across the catalog, deck and count readout. A recycled
+// row must match both the card number and its deck section to get the pulse.
+export global EditFeedback {
+    in-out property <string> card;
+    in-out property <bool> side;
+    in-out property <int> delta;
+    in-out property <duration> began;
+    out property <duration> elapsed: card != "" && !Motion.reduced
+        ? clamp(animation-tick() - began, 0ms, 230ms) : 230ms;
+}
+
+export component EditRim inherits Rectangle {
+    in property <Tile> item;
+    visible: EditFeedback.card != "" && root.item.id == EditFeedback.card
+        && root.item.in-side == EditFeedback.side;
+    border-width: 2px;
+    border-color: EditFeedback.delta > 0 ? (Palette.light ? #007969 : #76d3c5) : (Palette.light ? #b32644 : #ff939e);
+    opacity: min(1, (230ms - EditFeedback.elapsed) / 90ms);
+}
+
+export component RollingCount inherits Rectangle {
+    in property <int> count;
+    in property <bool> changing;
+    in property <bool> trailing;
+    in property <color> ink: Palette.accent;
+    property <float> progress: changing ? min(1, EditFeedback.elapsed / 140ms) : 1;
+    property <length> offset: EditFeedback.delta > 0 ? 10px : -10px;
+    clip: true;
+    if root.progress < 1: Label {
+        y: -root.offset * root.progress; width: parent.width; height:parent.height;
+        text: max(0,root.count - EditFeedback.delta);
+        color:root.ink; font-size:17px; font-weight:700;
+        horizontal-alignment: root.trailing ? right : center;
+        opacity: 1 - root.progress;
+    }
+    Label {
+        y: root.offset * pow(1 - root.progress, 2); width:parent.width; height:parent.height;
+        text:root.count; color:root.ink; font-size:17px; font-weight:700;
+        horizontal-alignment: root.trailing ? right : center;
+        opacity:min(1,root.progress*2);
+        transform-scale: EditFeedback.delta > 0 ? 100% + 5% * sin(180deg * root.progress) : 100%;
+    }
+}
+
+// The same 18px plus/minus marks repeat throughout both editor panes.
+// Draw their round-ended strokes directly and dim just the ink at the limit.
+component QuantityButton inherits Rectangle {
+    in property <bool> add;
+    in property <bool> available: true;
+    in property <string> title;
+    in property <string> caption;
+    in property <bool> in-modal;
+    property <string> label: !available ? "Copy limit reached for" : add ? "Add one" : "Remove one";
+    callback fire();
+    accessible-role: button;
+    accessible-label: label + " " + title;
+    accessible-action-default => { if (root.available) { root.fire(); } }
+    property <bool> first: caption != "";
+    property <bool> targeted: touch.has-hover || key.has-focus;
+    property <color> surface: first && available ? (targeted ? Palette.selected : Palette.control) : Palette.button;
+    property <color> foreground: first && targeted && available ? Palette.accent : Palette.ink;
+    // Dim against the actual button surface. Both strokes then have the
+    // same color at their intersection, including at the copy limit.
+    property <color> ink: available ? foreground : foreground.mix(surface, 44%);
+    border-radius: 8px;
+    background: !available ? surface : touch.pressed ? surface.mix(ink, 84%)
+        : touch.has-hover ? surface.mix(ink, 91.5%) : surface;
+    animate background { duration: touch.pressed ? 0ms : Motion.short; easing: cubic-bezier(0.2, 0, 0, 1); }
+    property <length> group-width: first ? min(self.width, 26px + caption-text.preferred-width) : 18px;
+    Rectangle {
+        x: Motion.snap((parent.width - root.group-width) / 2); width: 18px; height: 18px;
+        Rectangle { width: 13.5px; height: 1.5px; border-radius: 0.75px; background: root.ink; }
+        if root.add: Rectangle { width: 1.5px; height: 13.5px; border-radius: 0.75px; background: root.ink; }
+    }
+    caption-text := Label {
+        visible: root.first; text: root.caption; font-weight: 500; color: root.ink;
+        x: Motion.snap((parent.width - root.group-width) / 2) + 26px;
+        width: max(0px, root.group-width - 26px); y: -1px; height: parent.height;
+    }
+    if !root.first || !root.available: Tooltip {
+        IconHint { label: root.available ? root.label : "Copy limit reached"; }
+    }
+    touch := TouchArea { enabled: root.available; mouse-cursor: pointer; clicked => { root.fire(); } }
+    key := ButtonKeys { in-modal: root.in-modal; available: root.available && root.visible; activate => { root.fire(); } }
+    if key.has-focus: FocusLine {}
+}
+
+export component Stepper inherits Rectangle {
+    in property <Tile> item;
+    in property <bool> in-modal;
+    property <string> description: (item.title == "Missing card" ? item.id : item.title)
+        + ", " + item.count + " in " + (item.in-side ? "Side" : "Main")
+        + (item.limit > 0 ? ", limit " + item.limit : "")
+        + (item.tag == "Off-color" ? ", off-color" : "");
+    callback adjust(int);
+    height: 40px; border-radius: 8px; background: Palette.button;
+    if root.item.count == 0: QuantityButton {
+        add: true; title: root.description; in-modal: root.in-modal;
+        caption: root.item.tag == "" ? "Add" : root.item.tag;
+        available: root.item.limit > 0; fire => { root.adjust(1); }
+    }
+    if root.item.count > 0: Rectangle {
+        QuantityButton { x: 0px; width: parent.width / 3; title: root.description; in-modal: root.in-modal; fire => { root.adjust(-1); } }
+        RollingCount {
+            width:parent.width / 3; count:root.item.count;
+            changing:root.item.id == EditFeedback.card && root.item.in-side == EditFeedback.side;
+        }
+        QuantityButton {
+            x: parent.width - self.width; width: parent.width / 3; title: root.description; in-modal: root.in-modal;
+            add: true; available: root.item.count < root.item.limit; fire => { root.adjust(1); }
+        }
+    }
+}

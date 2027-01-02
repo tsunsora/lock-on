@@ -1,0 +1,173 @@
+import { Palette, Layout, Motion } from "theme.slint";
+import { Ability, OptionRow, Tile } from "models.slint";
+import { Label, Heading, ButtonKeys, FocusLine, Action } from "controls.slint";
+import { ScrollView } from "scroll.slint";
+import { Art } from "art.slint";
+
+// Keep timing, restrictions and the text they govern together. Body-only
+// effects use the same text measure without reserving an empty heading.
+export component CardStats inherits Rectangle {
+    in property <[OptionRow]> numbers;
+    in property <int> columns: max(1, numbers.length);
+    height: ceil(numbers.length / columns) * 54px;
+    for number[i] in root.numbers: Rectangle {
+        width: parent.width / root.columns; height: 48px;
+        x: mod(i, root.columns) * self.width; y: floor(i / root.columns) * 54px;
+        Label { y: 0px; height: 18px; text: number.label; font-size: 13px; color: Palette.muted; }
+        Heading { y: 18px; height: 26px; text: number.action; font-size: 20px; }
+    }
+}
+
+component CardAbility inherits Rectangle {
+    in property <Ability> ability;
+    property <bool> titled: ability.title != "";
+    property <bool> stacked: qualifier.text != "" && timing.preferred-width + qualifier.preferred-width + 16px > root.width;
+    height: description.y + description.height;
+    timing := Text {
+        x: 0px; y: 0px; width: min(self.preferred-width, root.width);
+        height: root.titled ? max(20px, self.preferred-height) : 0px; wrap: word-wrap;
+        color: Palette.accent; font-size: 15px; font-weight: 600;
+        text: root.ability.title;
+    }
+    qualifier := Text {
+        x: root.stacked ? 0px : parent.width - self.width;
+        y: root.stacked ? timing.height + 4px : 0px;
+        width: min(self.preferred-width, root.width); wrap: word-wrap;
+        height: root.stacked ? self.preferred-height : timing.height;
+        color: Palette.muted; font-size: 13px; font-weight: 500; vertical-alignment: center;
+        text: root.ability.limit + (root.ability.cost == "" ? "" :
+            (root.ability.limit == "" ? "" : "    ") + "Cost " + root.ability.cost);
+    }
+    payment := Rectangle {
+        x: 0px; y: root.titled ? qualifier.y + qualifier.height : 0px;
+        visible: root.ability.payment != "";
+        height: self.visible ? 7px + max(label.preferred-height, action.preferred-height) : 0px;
+        label := Text {
+            x: 0px; y: 7px; width: self.preferred-width; height: self.preferred-height;
+            text: root.ability.cost == "" ? "Cost" : "Additional cost";
+            color: Palette.muted; font-size: 13px; font-weight: 600;
+        }
+        action := Text {
+            x: label.width + 10px; y: 7px; width: parent.width - self.x; height: self.preferred-height;
+            text: root.ability.payment; wrap: word-wrap; color: Palette.ink; font-size: 14px;
+        }
+    }
+    description := Text {
+        x: 0px; y: payment.y + payment.height + (root.titled && self.text != "" ? 6px : 0px);
+        width: parent.width; height: self.text == "" ? 0px : self.preferred-height;
+        wrap: word-wrap; text: root.ability.body; color: Palette.ink; font-size: 16px;
+    }
+}
+
+// Identical reading order in the browser and the deck inspector.
+export component CardFacts inherits VerticalLayout {
+    in property <[Ability]> abilities;
+    in property <string> errata;
+    in property <[OptionRow]> metadata;
+    spacing: 14px;
+    for rule in root.abilities: CardAbility { ability: rule; }
+    if root.errata != "": Text {
+        text: root.errata; color: Palette.muted; wrap: word-wrap; font-size: 13px;
+    }
+    if root.metadata.length > 0 && (root.abilities.length > 0 || root.errata != ""): Rectangle {
+        height: 1px; background: Palette.line;
+    }
+    if root.metadata.length > 0: VerticalLayout {
+        spacing: 6px;
+        for line in root.metadata: Rectangle {
+            height: max(20px, description.preferred-height);
+            Label {x: 0px; width: 65px; text: line.label; color: Palette.muted; font-size: 13px; font-weight: 600; height: 20px;}
+            description := Text {x: 74px; y: 0px; width: parent.width - 74px; text: line.action; color: Palette.ink; font-size: 14px; wrap: word-wrap;}
+        }
+    }
+}
+
+export component BrowserDetails inherits Rectangle {
+    in property <Tile> card;
+    in property <image> thumbnail;
+    in property <[OptionRow]> numbers;
+    in property <[OptionRow]> metadata;
+    in property <[Ability]> abilities;
+    in property <string> errata;
+    in property <[Tile]> printings;
+    in property <int> chosen;
+    callback close();
+    callback inspect();
+    callback select-print(int);
+    border-radius: 14px;
+    background: Palette.light ? #ffffff : Palette.panel;
+    title := Heading {
+        x: 20px; y: 12px; width: parent.width - 123px; height: max(40px, min(60px, self.preferred-height));
+        font-size: 20px;
+        text: root.card.id == "" ? "No card selected" : root.card.title; wrap: word-wrap;
+    }
+    Action {x: parent.width - 94px; y: 16px; width: 74px; height: 36px; label: "Close"; fire => { root.close(); }}
+    body := ScrollView {
+        visible: root.card.id != "";
+        x: 20px; width: parent.width - 28px;
+        y: max(66px, title.y + title.height + 10px); height: parent.height - self.y - 12px;
+        content-width: self.visible-width;
+        content-height: column.preferred-height;
+        column := VerticalLayout {
+            x:0px; y:0px; width: body.visible-width - Layout.scroll-gutter; height: self.preferred-height;
+            spacing: 16px;
+            Rectangle {
+                height: max(face.height + 16px, summary.height + 12px);
+                face := Art {
+                    labeled-elsewhere: true;
+                    x: 0px; y: 8px; width: Motion.snap((parent.width - 12px) * 5 / 9 - 16px);
+                    height: Motion.snap(self.width * 88 / 63); item: root.card;
+                    source: self.width <= root.thumbnail.width * Motion.pixel ? root.thumbnail : root.card.art;
+                    TouchArea {mouse-cursor: pointer; clicked => { root.inspect(); }}
+                }
+                summary := Rectangle {
+                    x: face.width + 16px; y: 8px; width: parent.width - self.x; height: stats.y + stats.height;
+                    if root.card.colors != "": Rectangle {
+                        x: 0px; y: 5px; width: 12px; height: 12px; border-radius: 6px; background: root.card.tint;
+                    }
+                    kind := Text {
+                        x: root.card.colors == "" ? 0px : 20px; y: 0px; width: parent.width - self.x;
+                        height: max(22px, self.preferred-height); wrap: word-wrap; vertical-alignment: center;
+                        text: root.card.colors + (root.card.colors == "" ? "" : " ") + root.card.kind;
+                        color: Palette.ink; font-weight: 600; font-size: 15px;
+                    }
+                    Label { y: kind.height; height: 22px; text: root.card.id; color: Palette.muted; }
+                    stats := CardStats { y: kind.height + 38px; columns: 2; numbers: root.numbers; }
+                }
+            }
+            CardFacts { abilities: root.abilities; errata: root.errata; metadata: root.metadata; }
+            if root.printings.length > 1: print-grid := Rectangle {
+                property <int> fit: max(1, floor((self.width + 8px) / 84px));
+                property <int> rows: ceil(root.printings.length / self.fit);
+                property <int> cols: self.rows <= 1 ? self.fit : ceil(root.printings.length / self.rows);
+                property <length> cell: (self.width + 8px) / self.cols;
+                height: self.rows * 132px;
+                for printing[i] in root.printings: Rectangle {
+                    x: mod(i,parent.cols) * parent.cell; y: floor(i / parent.cols) * 132px;
+                    width: parent.cell - 8px; height: 124px;
+                    background: i == root.chosen ? Palette.selected : hover.has-hover ? Palette.control : transparent;
+                    animate background { duration: Motion.short; }
+                    accessible-role: button; accessible-label: printing.caption; accessible-checked: i == root.chosen;
+                    function choose() { if i == root.chosen { root.inspect(); } else { root.select-print(i); } }
+                    accessible-action-default => { self.choose(); }
+                    art-key := ButtonKeys {
+                        activate => { parent.choose(); }
+                        changed has-focus => {
+                            if self.has-focus { body.reveal-row(print-grid.y + parent.y, parent.height); }
+                        }
+                    }
+                    if art-key.has-focus: FocusLine {}
+                    border-radius: 8px; border-width: i == root.chosen ? 1px : 0px; border-color: Palette.accent;
+                    Art {item: printing; y: 8px; width: 56px; height: 78px; thumbnail: true;}
+                    Label {x: 4px; width: parent.width - 8px; y: 89px; height: 30px;
+                        text: printing.tag; font-size: 11px; horizontal-alignment: center; wrap: word-wrap;}
+                    hover := TouchArea {
+                        mouse-cursor: pointer; clicked => { parent.choose(); }
+                    }
+                }
+            }
+        }
+    }
+    property <string> card-id: root.card.id;
+    changed card-id => { body.content-y = 0px; }
+}
